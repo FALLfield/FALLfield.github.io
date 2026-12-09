@@ -1,0 +1,651 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#1a1b18">
+<title>Motion study / 035</title>
+<style>
+  :root {
+    color-scheme: dark;
+    --shell: #1a1b18;
+    --chrome: #181916;
+    --rule: #383934;
+    --light: #e7e6dd;
+    --muted: #aaa99e;
+    --accent: #ffa544;
+    --mono: "IBM Plex Mono", "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+    font-family: Inter, Arial, Helvetica, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body {
+    height: 100vh; height: 100dvh; overflow: hidden;
+    display: grid; grid-template-rows: 58px minmax(0, 1fr) 58px;
+    background: var(--shell); color: var(--light);
+  }
+  button { color: inherit; font: inherit; cursor: pointer; border: 0; background: none; }
+  button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
+  .topbar, .transport {
+    display: flex; align-items: center; padding: 0 clamp(18px, 2.6vw, 46px);
+    background: var(--chrome); z-index: 2;
+  }
+  .topbar { border-bottom: 1px solid var(--rule); justify-content: space-between; }
+  .identity, .view-info, .live, .ratio, .loop { display: flex; align-items: center; }
+  .identity { gap: 14px; }
+  .identity h1 { margin: 0; font-size: 17px; font-weight: 550; letter-spacing: -.045em; }
+  .slash { color: #626358; font-size: 19px; font-weight: 300; }
+  .study-id, .view-info, .rail-heading, .scene-no, .clock, .loop {
+    font: 10px/1.2 var(--mono); letter-spacing: .065em;
+  }
+  .study-id { color: var(--muted); }
+  .view-info { gap: 22px; text-transform: uppercase; font-size: 9px; }
+  .ratio { gap: 8px; color: var(--muted); }
+  .ratio::before { content: ""; width: 6px; height: 11px; border: 1px solid currentColor; }
+  .live { gap: 8px; padding-left: 20px; border-left: 1px solid var(--rule); }
+  .lamp { width: 5px; height: 5px; border-radius: 50%; background: var(--accent); }
+  .paused .lamp { background: #97998d; }
+  .workspace {
+    position: relative; min-height: 0; display: grid; place-items: center;
+    isolation: isolate; overflow: hidden; container-type: size;
+    background-color: #20211e;
+    background-image: radial-gradient(ellipse at center, transparent 28%, #17181580 100%),
+                      radial-gradient(#95988929 .65px, transparent .9px);
+    background-size: 100% 100%, 8px 8px;
+  }
+  .scene-nav {
+    position: absolute; left: clamp(24px, 3.4vw, 62px); top: 50%; transform: translateY(-50%);
+    width: 146px;
+  }
+  .rail-heading { margin: 0 0 16px 0; color: #a9aaa1; font-size: 9px; letter-spacing: .16em; }
+  .scene-nav button {
+    width: 100%; display: flex; gap: 12px; align-items: baseline; text-align: left;
+    padding: 10px 0; color: #a2a399; font-size: 12px;
+  }
+  .scene-no { font-size: 9px; color: #84877d; }
+  .scene-nav button[aria-current="step"] { color: #f2eee2; }
+  .scene-nav button[aria-current="step"] .scene-no { color: var(--accent); }
+  .scene-nav button[aria-current="step"]::before {
+    content: ""; position: absolute; margin: 5px 0 0 -13px;
+    width: 5px; height: 5px; background: var(--accent);
+  }
+  .scene-nav button:hover { color: white; }
+  .mount { position: relative; height: min(calc(100cqh - 52px), calc((100cqw - 72px) * 16 / 9)); aspect-ratio: 9 / 16; }
+  .poster {
+    height: 100%; width: 100%; position: relative; overflow: hidden; container-type: inline-size;
+    background: #12130f; color: #f0efdf; box-shadow: 0 9px 32px #0005, 0 0 0 1px #f8f6d51b;
+    --ink: #f0efdf; --sub: #c5c4ad; --hair: #747662; --highlight: #ffae45;
+  }
+  .poster.paper { background: #e7e1ce; color: #22231c; --ink: #22231c; --sub: #45453a; --hair: #79786b; --highlight: #22231c; }
+  .crop { position: absolute; width: 10px; height: 10px; color: #777a6e; pointer-events: none; opacity: .8; }
+  .crop::before, .crop::after { content: ""; position: absolute; top: 50%; left: 50%; background: currentColor; transform: translate(-50%,-50%); }
+  .crop::before { width: 9px; height: 1px; }
+  .crop::after { width: 1px; height: 9px; }
+  .tl { top: -12px; left: -12px; } .tr { top: -12px; right: -12px; }
+  .bl { bottom: -12px; left: -12px; } .br { bottom: -12px; right: -12px; }
+  .scale {
+    position: absolute; top: 5%; bottom: 5%; left: calc(100% + 21px); width: 8px;
+    opacity: .45;
+    background: repeating-linear-gradient(to bottom, #8b8f7e 0 1px, transparent 1px 10%) left top / 8px 100% no-repeat,
+                repeating-linear-gradient(to bottom, #6c7162 0 1px, transparent 1px 2%) left top / 3px 100% no-repeat;
+  }
+  canvas { display: block; }
+  #plot, #grain, .black-frame { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+  #grain { z-index: 3; mix-blend-mode: soft-light; opacity: .21; }
+  .paper #grain { mix-blend-mode: multiply; opacity: .19; }
+  .plate-meta, .notes, .imprint-id {
+    position: absolute; left: 6.7%; right: 6.7%; font-family: var(--mono);
+  }
+  .plate-meta {
+    top: 3.7%; display: flex; justify-content: space-between; align-items: center;
+    padding-bottom: 2.45cqw; border-bottom: 1px solid var(--hair);
+    font-size: 2.05cqw; line-height: 1; letter-spacing: .085em;
+  }
+  .series { display: flex; align-items: center; gap: 1.65cqw; }
+  .series::before { content: ""; width: 1.45cqw; height: 1.45cqw; background: var(--highlight); }
+  .plate-meta span:last-child { color: var(--sub); }
+  .display-type {
+    position: absolute; top: 9%; left: 6.1%; right: 5%; margin: 0; font-family: Inter, Arial, Helvetica, sans-serif;
+    font-weight: 600; font-size: 18.2cqw; letter-spacing: -.085em; line-height: .82;
+  }
+  .display-type .line { display: block; }
+  .period { color: var(--highlight); }
+  .paper .display-type { left: 10%; font-size: 18.8cqw; line-height: .8; }
+  .notes { top: 80.6%; border-top: 1px solid var(--hair); padding-top: 2.5cqw; }
+  .notation { display: flex; justify-content: space-between; align-items: center; font-size: 1.93cqw; line-height: 1.1; letter-spacing: .1em; color: var(--sub); }
+  .notation .tag { color: var(--highlight); }
+  .caption { margin: 2.1cqw 0 0; font-size: 3.18cqw; letter-spacing: -.045em; line-height: 1.2; white-space: pre-line; }
+  .imprint-id {
+    bottom: 3.65%; display: flex; justify-content: space-between; align-items: flex-end;
+    font-size: 1.8cqw; line-height: 1; letter-spacing: .1em; color: var(--sub);
+  }
+  .barcode {
+    width: 18.6cqw; height: 3.2cqw; color: var(--ink);
+    background: repeating-linear-gradient(90deg, currentColor 0 .4cqw, transparent .4cqw .8cqw,
+      currentColor .8cqw 1.8cqw, transparent 1.8cqw 2.15cqw, currentColor 2.15cqw 2.4cqw,
+      transparent 2.4cqw 3.1cqw, currentColor 3.1cqw 3.8cqw, transparent 3.8cqw 4.4cqw);
+  }
+  .paper .plate-meta, .paper .notes, .paper .imprint-id { left: 10.5%; right: 10.5%; }
+  .black-frame { z-index: 4; background: #080907; visibility: hidden; }
+  .blackout .black-frame { visibility: visible; }
+  .transport { gap: clamp(12px, 1.7vw, 30px); border-top: 1px solid var(--rule); }
+  .icon-button { display: grid; place-items: center; padding: 0; width: 32px; height: 32px; border-radius: 3px; }
+  .play-toggle { background: #e4e5d9; color: #22231e; flex: none; }
+  .play-toggle:hover { background: #fffcef; }
+  svg { display: block; }
+  .play-symbol, .paused .pause-symbol { display: none; }
+  .paused .play-symbol { display: block; }
+  .clock { white-space: nowrap; font-variant-numeric: tabular-nums; font-size: 10px; letter-spacing: .045em; }
+  .total { color: var(--muted); }
+  .timeline { position: relative; flex: 1; height: 28px; display: grid; align-items: center; }
+  .track { height: 3px; position: relative; background: #51534a; }
+  .fill { position: absolute; inset: 0; background: var(--accent); transform-origin: left; transform: scaleX(0); }
+  .head { position: absolute; top: -3px; left: 0; width: 3px; height: 9px; background: var(--light); transform: translateX(-50%); }
+  .cut-mark { position: absolute; top: -2px; height: 7px; width: 2px; background: var(--chrome); }
+  .timeline input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+  .timeline:focus-within { outline: 1px solid var(--accent); outline-offset: 3px; }
+  .loop { gap: 8px; padding: 7px 0; color: var(--light); font-size: 10px; }
+  .loop svg { color: var(--accent); }
+  .loop[aria-pressed="false"], .loop[aria-pressed="false"] svg { color: #97998c; }
+  .expand { margin-left: 1px; color: #c9cabd; }
+  .expand:hover { color: var(--accent); }
+  body.focus-mode { grid-template-rows: 0 minmax(0, 1fr) 50px; }
+  .focus-mode .topbar, .focus-mode .scene-nav { visibility: hidden; }
+  @media (max-width: 800px) { .scene-nav { display: none; } }
+  @media (max-width: 540px) {
+    body { grid-template-rows: 46px minmax(0, 1fr) 50px; }
+    .mount { height: min(calc(100cqh - 30px), calc((100cqw - 32px) * 16 / 9)); }
+    .scale { display: none; }
+    .transport { gap: 12px; } .loop span { display: none; }
+    .view-info { gap: 10px; } .live { padding-left: 10px; }
+    .identity { gap: 8px; } .identity h1 { font-size: 15px; }
+    .study-id { font-size: 9px; } .icon-button { width: 28px; height: 28px; }
+  }
+  @media (min-width: 801px) and (max-aspect-ratio: 1/1) { .scene-nav { display: none; } }
+  @media (max-height: 460px) and (orientation: landscape) {
+    body { grid-template-rows: 35px minmax(0, 1fr) 36px; } .mount { height: calc(100cqh - 24px); }
+    .icon-button { width: 26px; height: 26px; }
+  }
+</style>
+</head>
+<body>
+<header class="topbar">
+  <div class="identity"><h1>Motion study</h1><span class="slash" aria-hidden="true">/</span><span class="study-id">STY–035</span></div>
+  <div class="view-info"><span class="ratio">9:16</span><span class="live"><i class="lamp"></i><span id="status">Playing</span></span></div>
+</header>
+<main class="workspace">
+  <nav class="scene-nav" aria-label="Sequence chapters">
+    <p class="rail-heading">SEQUENCE</p>
+    <button type="button" data-scene="0" aria-current="step"><span class="scene-no">01</span>Particle field</button>
+    <button type="button" data-scene="1"><span class="scene-no">02</span>Node network</button>
+    <button type="button" data-scene="2"><span class="scene-no">03</span>Paper imprint</button>
+  </nav>
+  <div class="mount">
+    <i class="crop tl" aria-hidden="true"></i><i class="crop tr" aria-hidden="true"></i>
+    <i class="crop bl" aria-hidden="true"></i><i class="crop br" aria-hidden="true"></i><i class="scale" aria-hidden="true"></i>
+    <article class="poster" aria-label="Animated study of a particle field, a connected network, and a printed dot matrix">
+      <canvas id="plot" width="540" height="960" aria-hidden="true"></canvas>
+      <div class="plate-meta"><span class="series">PLOT SERIES / 035</span><span id="plate">PLATE 01</span></div>
+      <h2 class="display-type" id="title"><span class="line">Signal</span><span class="line">field<span class="period">.</span></span></h2>
+      <div class="notes">
+        <div class="notation"><span class="tag" id="figure">[ FIG. 01 ]</span><span id="medium">PARTICLE STUDY</span></div>
+        <p class="caption" id="caption">Individual points,<br>one continuous field.</p>
+      </div>
+      <div class="imprint-id"><span id="count">12,288 PTS</span><i class="barcode" aria-hidden="true"></i></div>
+      <canvas id="grain" width="540" height="960" aria-hidden="true"></canvas><i class="black-frame" aria-hidden="true"></i>
+    </article>
+  </div>
+</main>
+<footer class="transport" aria-label="Playback controls">
+  <button class="icon-button play-toggle" id="play" type="button" aria-label="Pause animation" title="Play or pause (Space)">
+    <svg class="pause-symbol" width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M3 2h3v12H3zm7 0h3v12h-3z"/></svg>
+    <svg class="play-symbol" width="15" height="15" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M4 2l10 6-10 6z"/></svg>
+  </button>
+  <span class="clock"><span id="clock">00:00</span><span class="total"> / 00:14</span></span>
+  <div class="timeline">
+    <div class="track" aria-hidden="true"><div class="fill"></div><i class="cut-mark" style="left:42.857%"></i><i class="cut-mark" style="left:68.571%"></i><i class="head"></i></div>
+    <input id="seek" type="range" min="0" max="14" value="0" step="0.01" aria-label="Animation time in seconds">
+  </div>
+  <button class="loop" id="loop" type="button" aria-label="Loop playback" aria-pressed="true" title="Toggle loop">
+    <svg width="16" height="16" viewBox="0 0 20 20" stroke="currentColor" fill="none" stroke-width="1.4" aria-hidden="true"><path d="M3 9V7a2 2 0 012-2h11m-3-3 3 3-3 3M17 11v2a2 2 0 01-2 2H4m3 3-3-3 3-3"/></svg><span>Loop</span>
+  </button>
+  <button class="expand icon-button" id="expand" type="button" aria-label="Enter fullscreen" title="Toggle fullscreen">
+    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="M2 6V2h4m4 0h4v4m0 4v4h-4m-4 0H2v-4"/></svg>
+  </button>
+</footer>
+<script>
+/* FallArt 约定：URL 参数 ?t=<秒> 跳到该时间点并暂停；?t= 不带值或没有该参数时正常播放。
+   做法：接管 performance.now 与 requestAnimationFrame，用虚拟时钟从 0 快进到 t（不改 demo 自身逻辑）。 */
+(function () {
+  var q = new URLSearchParams(location.search);
+  if (!q.has('t')) return;
+  var raw = (q.get('t') || '').trim();
+  if (raw === '') return;
+  var target = parseFloat(raw);
+  if (!isFinite(target) || target < 0) return;
+  var STEP = 1000 / 30, targetMs = target * 1000;
+  var vnow = 0, frozen = false, cbs = new Map(), nextId = 1;
+  var nativeRAF = window.requestAnimationFrame.bind(window);
+  performance.now = function () { return vnow; };
+  if (window.Date) { var base = Date.now(); Date.now = function () { return base + vnow; }; }
+  window.requestAnimationFrame = function (cb) { var id = nextId++; cbs.set(id, cb); return id; };
+  window.cancelAnimationFrame = function (id) { cbs.delete(id); };
+  function runFrame() { var list = Array.from(cbs.values()); cbs.clear(); list.forEach(function (cb) { try { cb(vnow); } catch (e) { console.error(e); } }); }
+  function advance() {
+    if (vnow >= targetMs) { frozen = true; runFrame(); return; }
+    vnow = Math.min(targetMs, vnow + STEP);
+    runFrame();
+    setTimeout(advance, 0);
+  }
+  function start() { setTimeout(advance, 0); }
+  if (document.readyState === 'complete') start(); else window.addEventListener('load', start);
+})();
+
+</script>
+<script>
+/* FallArt 约定：响应 prefers-reduced-motion。
+   系统开启「减弱动效」时：demo 停在代表帧（data-reduced-motion-t，默认 6 秒）并暂停；未开启时不改变 demo 行为。
+   做法与 seek.js 相同：接管 performance.now / requestAnimationFrame，用虚拟时钟从 0 快进到代表帧后冻结。
+   若 URL 带 ?t=<秒>（seek.js 接管），本脚本不介入。 */
+(function () {
+  var q = new URLSearchParams(location.search);
+  if (q.has('t') && (q.get('t') || '').trim() !== '') return;
+  var mq = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+  if (!mq || !mq.matches) return;
+  var attr = document.documentElement.getAttribute('data-reduced-motion-t');
+  var target = parseFloat(attr);
+  if (!isFinite(target) || target < 0) target = 6;
+  var STEP = 1000 / 30, targetMs = target * 1000;
+  var vnow = 0, cbs = new Map(), nextId = 1;
+  performance.now = function () { return vnow; };
+  window.requestAnimationFrame = function (cb) { var id = nextId++; cbs.set(id, cb); return id; };
+  window.cancelAnimationFrame = function (id) { cbs.delete(id); };
+  function runFrame() { var list = Array.from(cbs.values()); cbs.clear(); list.forEach(function (cb) { try { cb(vnow); } catch (e) { console.error(e); } }); }
+  function markPausedUI() {
+    // 统一把播放控件显示成暂停态（各 demo 的控件写法不同，这里按常见约定逐一设置）
+    try {
+      document.body.classList.add('paused');
+      var btns = document.querySelectorAll('#play, #playback, .play-toggle');
+      btns.forEach(function (b) {
+        b.classList.add('paused');
+        b.setAttribute('data-paused', 'true');
+        var zh = /[\u4e00-\u9fff]/.test(b.getAttribute('aria-label') || '');
+        var lab = zh ? '继续播放' : 'Play';
+        b.setAttribute('aria-label', lab); b.title = lab;
+      });
+      document.querySelectorAll('#status, .status, #live-label, #play-label').forEach(function (el) {
+        el.setAttribute('data-paused', '');
+        var leaf = el.children.length ? el.lastElementChild : el;
+        var t = (leaf.textContent || '').trim();
+        if (/^(Playing|Live|PLAYING)$/i.test(t)) leaf.textContent = 'Paused';
+        else if (/^(Pause|PAUSE)$/.test(t)) leaf.textContent = 'Still';
+      });
+    } catch (e) { console.error(e); }
+  }
+  function advance() {
+    if (vnow >= targetMs) { runFrame(); document.documentElement.setAttribute('data-reduced-motion', 'frozen'); markPausedUI(); return; }
+    vnow = Math.min(targetMs, vnow + STEP);
+    runFrame();
+    setTimeout(advance, 0);
+  }
+  function start() { setTimeout(advance, 0); }
+  if (document.readyState === 'complete') start(); else window.addEventListener('load', start);
+})();
+
+</script>
+<script>
+'use strict';
+
+// All drawing coordinates use the same 540 by 960 printing plate.
+const W = 540, H = 960, DURATION = 14;
+const TAU = 2 * Math.PI;
+const $ = (s) => document.querySelector(s);
+const poster = $('.poster'), canvas = $('#plot'), ctx = canvas.getContext('2d');
+const titles = [
+  ['Signal', 'field'], ['Node', 'mesh'], ['Form', 'Form', 'Form']
+];
+const media = ['PARTICLE STUDY', 'NETWORK STUDY', 'PRINT STUDY'];
+const captions = ['Individual points,\none continuous field.', 'Between each node,\na thread of signal.', 'A field of signals,\nheld on paper.'];
+const counts = ['12,288 PTS', '15 NODES', '05 × 03 DOTS'];
+const sceneStarts = [0, 6.2, 9.6];
+const nav = [...document.querySelectorAll('[data-scene]')];
+
+function seeded(seed) {
+  let state = seed;
+  return () => {
+    state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+    return state / 4294967296;
+  };
+}
+function clamp(x, lo = 0, hi = 1) { return Math.min(hi, Math.max(lo, x)); }
+function smooth(x) { x = clamp(x); return x * x * (3 - 2 * x); }
+function mix(a, b, t) { return a + (b - a) * t; }
+function dot(x, y, r) {
+  ctx.moveTo(x + r, y);
+  ctx.arc(x, y, r, 0, TAU);
+}
+function line(x, y, a, b) { ctx.moveTo(x, y); ctx.lineTo(a, b); }
+function cross(x, y, r) { line(x-r,y,x+r,y); line(x,y-r,x,y+r); }
+
+// One fixed grain plate keeps the ink from sparkling on paused or repeated frames.
+const grain = $('#grain').getContext('2d');
+const noise = grain.createImageData(W, H);
+const grainRandom = seeded(3507);
+for (let i = 0; i < noise.data.length; i += 4) {
+  const grey = Math.floor(55 + grainRandom() * 200);
+  noise.data[i] = noise.data[i+1] = noise.data[i+2] = grey;
+  noise.data[i+3] = 255;
+}
+grain.putImageData(noise, 0, 0);
+grain.strokeStyle = 'rgba(68,59,36,.25)';
+grain.lineWidth = .65;
+grain.beginPath();
+for (let i = 0; i < 2200; i++) {
+  const x = grainRandom()*W, y = grainRandom()*H;
+  grain.moveTo(x,y);
+  grain.lineTo(x + grainRandom()*4-2, y + grainRandom()*3);
+}
+grain.stroke();
+
+const nodes = [
+  [90,430,27], [186,376,39], [315,408,24], [425,356,19], [463,468,34],
+  [155,489,15], [257,485,46], [349,551,22], [90,610,36], [205,593,26],
+  [440,608,31], [300,655,34], [183,701,19], [388,704,17], [65,530,14]
+];
+const edges = [
+  [0,1],[0,5],[0,14],[1,2],[1,5],[1,6],[2,3],[2,4],[2,6],[3,4],
+  [4,7],[4,10],[5,6],[5,9],[5,14],[6,7],[6,9],[7,10],[7,11],
+  [8,9],[8,12],[8,14],[9,11],[9,12],[10,13],[11,12],[11,13]
+];
+const samples = [];
+const palette = ['#73331c','#9a3c1b','#bd481b','#de571d','#f06a24','#ff852b',
+                 '#ff9d31','#ffb43c','#ffc946','#ffdb59','#ffe577','#fff19a'];
+const random = seeded(35);
+const ny = 64, nx = 192;
+for (let j=0; j<ny; j++) {
+  for (let i=0; i<nx; i++) {
+    const u = TAU*(i + .25*(j%2))/nx, v = TAU*j/ny;
+    const cu = Math.cos(u), su = Math.sin(u), cv = Math.cos(v), sv = Math.sin(v);
+    const tube = 54 + 14*Math.cos(u-.9) + 6*Math.sin(3*u);
+    const radius = 146 + 15*Math.sin(3*u+.2) + tube*cv;
+    const x = radius*cu, y = radius*su;
+    const z = 74*Math.sin(2*u-.75) + 19*Math.cos(3*u) + tube*1.17*sv;
+    const projectedY = .68*y - .79*z;
+    const px = 1.12*(.91*x + .414*projectedY);
+    const py = .86*1.12*(-.414*x + .91*projectedY);
+    const phase = .5 + .5*Math.cos(u-.22 + .85*sv);
+    const face = .68*sv - .73*su*cv;
+    const band = .5 + .5*Math.cos(3*v + 1.8*su);
+    const heat = clamp(.10 + .43*phase + .22*band + .24*face + random()*.09);
+    const group = (i + 7*j) % nodes.length;
+    const a = random()*TAU, radiusInCloud = Math.sqrt(random());
+    const dx = Math.cos(a)*radiusInCloud, dy = Math.sin(a)*radiusInCloud;
+    samples.push({
+      px, py, z: .74*y+.68*z, su, cu, sv, group, dx, dy,
+      size: (.69 + .49*(face+1)/2 + .17*random())*(face < -.16 ? .67 : 1),
+      color: Math.round(heat*(palette.length-1)),
+      delay: random()*.23
+    });
+  }
+}
+// Accumulate dots of like ink into paths. Motion requires no per-frame noise or sorting.
+const probes = [samples[7*nx+150], samples[55*nx+48]];
+samples.sort((a,b) => a.color-b.color);
+const dust = Array.from({length: 128}, () => [25+random()*490, 320+random()*408, .48+random()*.65]);
+const centers = nodes.map(() => [0,0]);
+function moveNodes(t) {
+  for (let k=0; k<nodes.length; k++) {
+    centers[k][0] = nodes[k][0] + 3.8*Math.sin(t*1.5+k);
+    centers[k][1] = nodes[k][1] + 3.2*Math.cos(t*1.1+k*1.8);
+  }
+}
+function networkLines(t, opacity, paper) {
+  ctx.save();
+  ctx.globalAlpha = opacity;
+  ctx.strokeStyle = paper ? '#6b6756' : '#b67e35';
+  ctx.lineWidth = .95;
+  ctx.beginPath();
+  for (const [a,b] of edges) line(...centers[a],...centers[b]);
+  ctx.stroke();
+  ctx.fillStyle = paper ? '#23241d' : '#ffe193';
+  ctx.beginPath();
+  edges.forEach(([a,b], k) => {
+    const p = (t*.36 + k*.247)%1;
+    dot(mix(centers[a][0],centers[b][0],p), mix(centers[a][1],centers[b][1],p), 2.15);
+  });
+  ctx.fill();
+  ctx.restore();
+}
+function registration(paper) {
+  ctx.save();
+  ctx.strokeStyle = paper ? '#7d7b6c' : '#797b6c';
+  ctx.lineWidth = .8;
+  const left = paper ? 57 : 36, right = W-left;
+  ctx.beginPath();
+  const top = paper ? 420 : 317;
+  for (const x of [left,right]) for (const y of [top,736]) cross(x,y,4.8);
+  for (let i=0; i<=42; i++) {
+    const x = mix(left+13,right-13,i/42);
+    line(x,736,x,736-(i%7 === 0 ? 6 : 2));
+  }
+  ctx.stroke();
+  ctx.restore();
+}
+function drawPaper() {
+  ctx.save();
+  ctx.lineWidth = .9;
+  ctx.setLineDash([3,4]);
+  ctx.strokeStyle = '#8e8978';
+  ctx.beginPath();
+  line(36,0,36,H); line(W-36,0,W-36,H); line(0,885,W,885);
+  ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.fillStyle = '#24251f';
+  ctx.beginPath();
+  for (let y=22; y<H; y+=40) { dot(17,y,5.8); dot(W-17,y,5.8); }
+  ctx.fill();
+  ctx.restore();
+}
+function microLabel(x,y,txt,direction,vertical=-1) {
+  ctx.strokeStyle = '#b2ad89';
+  ctx.lineWidth = .8; ctx.beginPath();
+  const baseline = y+18*vertical;
+  line(x,y,x+direction*22,baseline); line(x+direction*22,baseline,x+direction*43,baseline);
+  ctx.stroke();
+  ctx.fillStyle = '#d0c8a3';
+  ctx.font = '10px monospace';
+  ctx.textAlign = direction > 0 ? 'right' : 'left';
+  ctx.fillText(txt,x+direction*43,baseline+(vertical>0 ? 12 : -5));
+}
+function drawPlot(t, scene) {
+  ctx.clearRect(0,0,W,H);
+  const paper = scene===2;
+  if (paper) drawPaper();
+  registration(paper);
+  if (!paper) {
+    ctx.fillStyle = '#a493643f';
+    ctx.beginPath();
+    for (const [x,y,r] of dust) dot(x,y,r);
+    ctx.fill();
+  }
+  moveNodes(t);
+  const unfolding = smooth((t-6.2)/1.0);
+  const gather = smooth((t-9.66)/1.36);
+  if (scene===1) networkLines(t,unfolding,false);
+  if (paper && gather<1) networkLines(t,1-gather,true);
+
+  // Gently shear the projected contour rows. The viewpoint itself stays locked.
+  const wobble = Math.sin(t*.94), breath = Math.sin(t*1.16);
+  const turn = Math.sin(t*.63)*.062, cs = Math.cos(turn), sn = Math.sin(turn);
+  const fieldX = p => p.px + 6*p.su*breath + 2.5*p.sv*wobble;
+  const fieldY = p => p.py + 7*p.cu*wobble + p.z*.025*breath;
+  let ink = '';
+  ctx.beginPath();
+  for (const p of samples) {
+    const n = nodes[p.group], c = centers[p.group];
+    let x, y, r;
+    if (!paper) {
+      const fx=fieldX(p), fy=fieldY(p);
+      x = 240 + cs*fx - sn*fy;
+      y = 510 + sn*fx + cs*fy;
+      r = p.size;
+      if (scene===1) {
+        const progress = smooth((t-6.2-p.delay)/.87);
+        x = mix(x,c[0]+p.dx*n[2],progress);
+        y = mix(y,c[1]+p.dy*n[2],progress);
+        r = mix(r,.65+.38*p.size,progress);
+      }
+    } else {
+      const progress = smooth((t-9.66-p.delay)/1.13);
+      const gx = 109 + (p.group%5)*80.5, gy = 481 + Math.floor(p.group/5)*97;
+      x = mix(c[0]+p.dx*n[2], gx+p.dx*25, progress);
+      y = mix(c[1]+p.dy*n[2], gy+p.dy*25, progress);
+      r = mix(.98, 1.82, progress);
+    }
+    const color = paper ? '#282920' : palette[p.color];
+    if (ink!==color) { ctx.fill(); ink = ctx.fillStyle = color; ctx.beginPath(); }
+    dot(x,y,r);
+  }
+  ctx.fill();
+  if (scene===0) {
+    probes.forEach((p,i) => {
+      const fx=fieldX(p), fy=fieldY(p);
+      microLabel(240+cs*fx-sn*fy,510+sn*fx+cs*fy,'P.0'+(i+1),1,i===0?-1:1);
+    });
+  }
+  if (scene===1 && unfolding>.8) {
+    microLabel(centers[3][0],centers[3][1]-21,'N.04',1);
+    microLabel(centers[12][0],centers[12][1]-23,'N.13',-1);
+  }
+  if (paper && gather>.97) {
+    // The dense clusters settle into solid impressions while keeping their flecked rims.
+    ctx.save(); ctx.globalAlpha = smooth((t-11.05)/.4); ctx.fillStyle = '#282920'; ctx.beginPath();
+    nodes.forEach((n,k) => dot(109+(k%5)*80.5,481+Math.floor(k/5)*97,24.1));
+    ctx.fill(); ctx.restore();
+  }
+}
+
+let sceneShown = -1, captionShown = '', titleRows = [];
+function setPlate(t, scene) {
+  if (scene!==sceneShown) {
+    sceneShown = scene;
+    poster.classList.toggle('paper',scene===2);
+    const n = String(scene+1).padStart(2,'0');
+    $('#plate').textContent = 'PLATE '+n;
+    $('#figure').textContent = '[ FIG. '+n+' ]';
+    $('#medium').textContent = media[scene];
+    $('#count').textContent = counts[scene];
+    const lines = titles[scene].map((word, i, words) => {
+      const span = document.createElement('span');
+      span.className = 'line'; span.textContent = word;
+      if (i===words.length-1) {
+        const period = document.createElement('span'); period.className = 'period'; period.textContent='.';
+        span.append(period);
+      }
+      return span;
+    });
+    $('#title').replaceChildren(...lines);
+    titleRows = lines;
+    nav.forEach((button,i) => {
+      if (i===scene) button.setAttribute('aria-current','step');
+      else button.removeAttribute('aria-current');
+    });
+  }
+  let text = captions[scene];
+  // The digital captions strike in two beats. The paper caption advances by keystroke.
+  const age = t-sceneStarts[scene];
+  if (scene===2) {
+    titleRows.forEach((row,i) => { row.style.visibility = age >= i*.24 ? 'visible' : 'hidden'; });
+    text = text.slice(0, Math.floor(Math.max(0,age)*24));
+  }
+  else if (age<.24) text = text.split('\n')[0];
+  if (text!==captionShown) { $('#caption').textContent = captionShown = text; }
+}
+const seek = $('#seek'), fill = $('.fill'), head = $('.head'), clock = $('#clock');
+let elapsed = 0, playing = true, looping = true, scrubbing = false, lastWall = null;
+let lastPlotFrame = -1;
+function render(forcePlot=false) {
+  const scene = elapsed < 6.2 ? 0 : elapsed < 9.6 ? 1 : 2;
+  const black = elapsed >= 6 && elapsed < 6.2;
+  poster.classList.toggle('blackout',black);
+  setPlate(elapsed,scene);
+  // Keep the playhead responsive while drawing the plate at film cadence.
+  // Once the final ink impression settles, reuse the existing canvas.
+  const plotFrame = Math.floor(Math.min(elapsed,11.5)*30);
+  if (!black && (forcePlot || plotFrame!==lastPlotFrame)) {
+    drawPlot(elapsed,scene);
+    lastPlotFrame=plotFrame;
+  }
+  if (!scrubbing) seek.value = String(elapsed);
+  fill.style.transform = 'scaleX('+elapsed/DURATION+')';
+  head.style.left = elapsed/DURATION*100+'%';
+  clock.textContent = '00:'+String(Math.floor(elapsed)).padStart(2,'0');
+}
+function sizePlot() {
+  const rect = canvas.getBoundingClientRect();
+  const scale = Math.min(2.5, (window.devicePixelRatio || 1)*rect.width/W);
+  canvas.width = Math.max(1,Math.round(W*scale));
+  canvas.height = Math.max(1,Math.round(H*scale));
+  ctx.setTransform(canvas.width/W,0,0,canvas.height/H,0,0);
+  render(true);
+}
+function setPlaying(next) {
+  playing=next; lastWall=null;
+  document.body.classList.toggle('paused',!next);
+  $('#status').textContent = next ? 'Playing' : 'Paused';
+  $('#play').setAttribute('aria-label', next ? 'Pause animation' : 'Play animation');
+}
+function togglePlay() {
+  if (!playing && elapsed===DURATION) elapsed=0;
+  setPlaying(!playing); render();
+}
+function frame(now) {
+  if (playing && !scrubbing && !document.hidden) {
+    if (lastWall!==null) elapsed += (now-lastWall)/1000;
+    if (elapsed>=DURATION) {
+      if (looping) elapsed %= DURATION;
+      else { elapsed=DURATION; setPlaying(false); }
+    }
+    render();
+  }
+  lastWall=now;
+  requestAnimationFrame(frame);
+}
+$('#play').addEventListener('click', togglePlay);
+$('#loop').addEventListener('click', () => {
+  looping=!looping; $('#loop').setAttribute('aria-pressed',String(looping));
+});
+seek.addEventListener('pointerdown', () => { scrubbing=true; });
+function releaseSeek() { scrubbing=false; lastWall=null; }
+window.addEventListener('pointerup',releaseSeek);
+window.addEventListener('pointercancel',releaseSeek);
+seek.addEventListener('blur',releaseSeek);
+seek.addEventListener('input', () => { elapsed=Number(seek.value); lastWall=null; render(); });
+nav.forEach((button,i) => button.addEventListener('click', () => {
+  elapsed=sceneStarts[i]; lastWall=null; render();
+}));
+const expand = $('#expand');
+function focusMode(on) {
+  document.body.classList.toggle('focus-mode',on);
+  expand.setAttribute('aria-label',on?'Exit fullscreen':'Enter fullscreen');
+}
+expand.addEventListener('click',async () => {
+  if (document.fullscreenElement) { await document.exitFullscreen(); return; }
+  if (document.body.classList.contains('focus-mode')) { focusMode(false); return; }
+  try { await document.documentElement.requestFullscreen(); }
+  catch { focusMode(true); }
+});
+document.addEventListener('fullscreenchange',() => focusMode(Boolean(document.fullscreenElement)));
+document.addEventListener('keydown',event => {
+  if (event.code==='Space' && !event.repeat && !event.target.closest('button,input')) {
+    event.preventDefault(); togglePlay();
+  }
+  if (event.key==='Escape' && !document.fullscreenElement) focusMode(false);
+});
+document.addEventListener('visibilitychange',() => { lastWall=null; });
+new ResizeObserver(sizePlot).observe(poster);
+sizePlot();
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

@@ -1,0 +1,1000 @@
+<!doctype html>
+<html lang="zh-Hans" data-reduced-motion-t="6.9">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#22231f">
+  <title>Material study / 01–03</title>
+  <style>
+* { box-sizing: border-box; }
+:root { color-scheme: light; }
+html, body { margin: 0; width: 100%; height: 100%; }
+body {
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  background: #22231f;
+  font-family: "Helvetica Neue", Helvetica, Arial, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+.sheet {
+  width: min(100vw, 56.25vh);
+  width: min(100vw, 56.25svh);
+  aspect-ratio: 9 / 16;
+  container-type: inline-size;
+  display: flex;
+  flex-direction: column;
+  color: #262721;
+  background: #eeeade;
+  box-shadow: 0 4px 42px #11120e40;
+  position: relative;
+}
+.running-head {
+  margin: 0 2.9cqw;
+  height: 7.45cqw;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.series {
+  font-size: 2.13cqw;
+  font-weight: 730;
+  text-transform: uppercase;
+  letter-spacing: .125em;
+}
+.folio, .section {
+  font: 500 1.72cqw/1 Menlo, Consolas, "Courier New", monospace;
+  letter-spacing: .065em;
+}
+figure { margin: 0 2.9cqw; flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.print { overflow: hidden; flex: 1; position: relative; background: #b9ac91; }
+#view { position: absolute; inset: 0; height: 100%; width: 100%; display: block; }
+figcaption {
+  height: 22.25cqw;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.caption { display: grid; gap: 1.7cqw; }
+.section { display: flex; align-items: center; gap: 1.3cqw; font-size: 1.65cqw; }
+.cut-mark { width: 1.34cqw; height: 1.34cqw; background: #a84929; }
+.figure-no { font-size: 11.6cqw; font-weight: 600; line-height: .92; letter-spacing: -.073em; }
+#number { font-variant-numeric: tabular-nums; }
+#drawing { display: block; width: 27.2cqw; height: 14cqw; }
+.timeline { margin: 0 2.9cqw 2.45cqw; position: relative; height: 1px; background: #807e72; display: flex; }
+.timeline i { width: 33.3333%; border-left: 1px solid #55564b; height: .65cqw; }
+.timeline i:last-of-type { border-right: 1px solid #55564b; }
+#cursor { position: absolute; top: -1px; width: 4%; height: 2px; background: #a84929; }
+
+</style>
+</head>
+<body>
+  <main class="sheet" aria-label="纪念碑式建筑三幅动态习作">
+    <header class="running-head">
+      <span class="series">Material studies</span>
+      <span class="folio">SERIES &nbsp; 01—03</span>
+    </header>
+    <figure>
+      <div class="print">
+        <canvas id="view" role="img" aria-label="斜阳穿过清水混凝土廊道"></canvas>
+      </div>
+      <figcaption>
+        <div class="caption">
+          <div class="section"><span class="cut-mark"></span><span id="section">SECTION A—A</span></div>
+          <div class="figure-no">Fig. <span id="number">01</span></div>
+        </div>
+        <canvas id="drawing" width="432" height="222" role="img" aria-label="对应建筑体量的线描示意"></canvas>
+      </figcaption>
+    </figure>
+    <div class="timeline" aria-hidden="true"><i></i><i></i><i></i><b id="cursor"></b></div>
+  </main>
+  <script>
+/* FallArt 约定：URL 参数 ?t=<秒> 跳到该时间点并暂停；?t= 不带值或没有该参数时正常播放。
+   做法：接管 performance.now 与 requestAnimationFrame，用虚拟时钟从 0 快进到 t（不改 demo 自身逻辑）。 */
+(function () {
+  var q = new URLSearchParams(location.search);
+  if (!q.has('t')) return;
+  var raw = (q.get('t') || '').trim();
+  if (raw === '') return;
+  var target = parseFloat(raw);
+  if (!isFinite(target) || target < 0) return;
+  var STEP = 1000 / 30, targetMs = target * 1000;
+  var vnow = 0, frozen = false, cbs = new Map(), nextId = 1;
+  var nativeRAF = window.requestAnimationFrame.bind(window);
+  performance.now = function () { return vnow; };
+  if (window.Date) { var base = Date.now(); Date.now = function () { return base + vnow; }; }
+  window.requestAnimationFrame = function (cb) { var id = nextId++; cbs.set(id, cb); return id; };
+  window.cancelAnimationFrame = function (id) { cbs.delete(id); };
+  function runFrame() { var list = Array.from(cbs.values()); cbs.clear(); list.forEach(function (cb) { try { cb(vnow); } catch (e) { console.error(e); } }); }
+  function advance() {
+    if (vnow >= targetMs) { frozen = true; runFrame(); return; }
+    vnow = Math.min(targetMs, vnow + STEP);
+    runFrame();
+    setTimeout(advance, 0);
+  }
+  function start() { setTimeout(advance, 0); }
+  if (document.readyState === 'complete') start(); else window.addEventListener('load', start);
+})();
+
+</script>
+  <script>
+/* FallArt 约定：响应 prefers-reduced-motion。
+   系统开启「减弱动效」时：demo 停在代表帧（data-reduced-motion-t，默认 6 秒）并暂停；未开启时不改变 demo 行为。
+   做法与 seek.js 相同：接管 performance.now / requestAnimationFrame，用虚拟时钟从 0 快进到代表帧后冻结。
+   若 URL 带 ?t=<秒>（seek.js 接管），本脚本不介入。 */
+(function () {
+  var q = new URLSearchParams(location.search);
+  if (q.has('t') && (q.get('t') || '').trim() !== '') return;
+  var mq = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+  if (!mq || !mq.matches) return;
+  var attr = document.documentElement.getAttribute('data-reduced-motion-t');
+  var target = parseFloat(attr);
+  if (!isFinite(target) || target < 0) target = 6;
+  var STEP = 1000 / 30, targetMs = target * 1000;
+  var vnow = 0, cbs = new Map(), nextId = 1;
+  performance.now = function () { return vnow; };
+  window.requestAnimationFrame = function (cb) { var id = nextId++; cbs.set(id, cb); return id; };
+  window.cancelAnimationFrame = function (id) { cbs.delete(id); };
+  function runFrame() { var list = Array.from(cbs.values()); cbs.clear(); list.forEach(function (cb) { try { cb(vnow); } catch (e) { console.error(e); } }); }
+  function markPausedUI() {
+    // 统一把播放控件显示成暂停态（各 demo 的控件写法不同，这里按常见约定逐一设置）
+    try {
+      document.body.classList.add('paused');
+      var btns = document.querySelectorAll('#play, #playback, .play-toggle');
+      btns.forEach(function (b) {
+        b.classList.add('paused');
+        b.setAttribute('data-paused', 'true');
+        var zh = /[\u4e00-\u9fff]/.test(b.getAttribute('aria-label') || '');
+        var lab = zh ? '继续播放' : 'Play';
+        b.setAttribute('aria-label', lab); b.title = lab;
+      });
+      document.querySelectorAll('#status, .status, #live-label, #play-label').forEach(function (el) {
+        el.setAttribute('data-paused', '');
+        var leaf = el.children.length ? el.lastElementChild : el;
+        var t = (leaf.textContent || '').trim();
+        if (/^(Playing|Live|PLAYING)$/i.test(t)) leaf.textContent = 'Paused';
+        else if (/^(Pause|PAUSE)$/.test(t)) leaf.textContent = 'Still';
+      });
+    } catch (e) { console.error(e); }
+  }
+  function advance() {
+    if (vnow >= targetMs) { runFrame(); document.documentElement.setAttribute('data-reduced-motion', 'frozen'); markPausedUI(); return; }
+    vnow = Math.min(targetMs, vnow + STEP);
+    runFrame();
+    setTimeout(advance, 0);
+  }
+  function start() { setTimeout(advance, 0); }
+  if (document.readyState === 'complete') start(); else window.addEventListener('load', start);
+})();
+
+</script>
+  <script>
+/* Static, metre-scale models. Each corner carries a world position, normal,
+   planar material coordinates, surface family and a deterministic batch number. */
+const Architecture = (() => {
+  'use strict';
+  const CAST = 0, EDGE = 1, IRON = 2, GLASS = 3, ALLOY = 4, STONE = 5;
+  const LAMP = 6, PATINA = 7, BOARD = 8, INK = 9;
+  const sub = (a, b) => a.map((x, i) => x - b[i]);
+  const cross = (a, b) => [a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0]];
+  const unit = a => a.map(v => v / (Math.hypot(...a) || 1));
+
+  class Model {
+    constructor() { this.data = []; this.batch = 0; }
+    face(points, material, batch, texcoords) {
+      const n = unit(cross(sub(points[1], points[0]), sub(points[2], points[0])));
+      const uv = texcoords || points.map(([x,y,z]) =>
+        Math.abs(n[1]) > .8 ? [x,z] : Math.abs(n[0]) > Math.abs(n[2]) ? [z,y] : [x,y]);
+      for (let i = 1; i < points.length - 1; i++) {
+        for (const j of [0, i, i+1]) this.data.push(...points[j], ...n, ...uv[j], material, batch);
+      }
+    }
+    box(x, y, z, X, Y, Z, m = CAST) {
+      const s = ++this.batch;
+      const a = [x,y,z], b = [X,y,z], c = [X,y,Z], d = [x,y,Z];
+      const e = [x,Y,z], f = [X,Y,z], g = [X,Y,Z], h = [x,Y,Z];
+      for (const face of [[d,c,g,h],[b,a,e,f],[a,d,h,e],[c,b,f,g],[h,g,f,e],[a,b,c,d]]) {
+        this.face(face, m, s);
+      }
+    }
+    rod(a, b, radius, material = IRON, sides = 8) {
+      const axis = unit(sub(b,a));
+      const u = unit(cross(axis, Math.abs(axis[1]) > .85 ? [1,0,0] : [0,1,0]));
+      const v = cross(axis,u);
+      const ring = center => Array.from({length:sides}, (_,i) => {
+        const t = i*2*Math.PI/sides;
+        return center.map((x,j) => x + radius*(u[j]*Math.cos(t)+v[j]*Math.sin(t)));
+      });
+      const lo = ring(a), hi = ring(b), s = ++this.batch;
+      for (let i=0; i<sides; i++) {
+        const j = (i+1)%sides;
+        this.face([lo[i],lo[j],hi[j],hi[i]],material,s);
+      }
+      this.face(hi,material,s);
+      this.face(lo.reverse(),material,s);
+    }
+    // Tapered / twisted courses, with each facet cut along its actual fold.
+    course(lower, upper, mat = ALLOY) {
+      const s = ++this.batch;
+      for (let i=0; i<lower.length; i++) {
+        const j=(i+1)%lower.length;
+        this.face([lower[i],upper[i],upper[j]],mat,s);
+        this.face([lower[i],upper[j],lower[j]],mat,s);
+      }
+      this.face(upper.slice().reverse(),mat,s);
+      this.face(lower,mat,s);
+    }
+    stencil(x,y,z,w,h,index) {
+      this.face([[x,y,z],[x+w,y,z],[x+w,y+h,z],[x,y+h,z]],INK,index,
+        [[0,0],[1,0],[1,1],[0,1]]);
+    }
+    finish() { return new Float32Array(this.data); }
+  }
+
+  function passage() {
+    const g = new Model();
+    // Offset entrance pier, transfer slab and two sun breakers above the cut.
+    g.box(-14,-.4,-10.3,-2.32,12.8,-6.8);
+    g.box(-7.25,-.4,-6.79,-4.45,14.3,-5.90,EDGE);
+    g.box(-2.32,4.58,-12.2,4.0,9.1,-8.65);
+    g.box(-2.8,8.97,-8.9,3.1,9.23,-8.40,EDGE);
+    const canopy = [[-6.9,-8.98],[2.9,-8.98],[2.90,-4.45],[-6.9,-8.20]];
+    g.course(canopy.map(([x,z])=>[x,9.03,z]),canopy.map(([x,z])=>[x,9.51,z]),CAST);
+    g.box(-5.2,10.15,-4.18,2.92,10.65,-2.90);
+    g.box(2.18,-.4,-14.2,5.6,13.0,-4.1);
+    g.box(1.61,5.62,-5.55,4.70,13.60,.75);
+    g.box(1.81,6.13,.74,5.2,12.60,3.12);
+    // Bridge deck, upstand, recessed weather joint and separate coping.
+    g.box(-2.84,-.36,-27,2.72,-.012,10,STONE);
+    g.box(-2.76,-.48,-10.2,-2.39,1.095,9.4,BOARD);
+    g.box(-2.79,1.095,-10.23,-2.37,1.16,9.44,EDGE);
+    g.box(2.13,-.45,-11.8,2.75,3.79,9.0);
+    g.box(2.10,3.79,-11.81,2.79,3.87,9.0,EDGE);
+    g.box(-2.388,-.017,-12,-2.358,.026,10,IRON);
+    g.box(2.09,-.017,-12,2.13,.026,10,IRON);
+    // Each handrail light has a cast bezel, a shadow recess and a narrow lens.
+    for (const z of [-7.8,-4.0,-.2,3.6,7.4]) {
+      g.box(-2.392,.53,z-.15,-2.375,.73,z+.15,PATINA);
+      g.box(-2.374,.554,z-.13,-2.366,.707,z+.13,IRON);
+      g.box(-2.365,.571,z-.105,-2.362,.584,z+.105,LAMP);
+    }
+    // Pocket of deep shade with a raised daylight slit at the far end.
+    g.box(-4.05,-.2,-30,-2.34,5.15,-9.65,BOARD);
+    g.box(1.83,-.2,-30,3.5,6.5,-12.18);
+    g.box(-3.5,3.98,-28.5,3.5,5.2,-12.18);
+    g.box(-2.32,.0,-25.1,-.67,4.0,-24.5,BOARD);
+    g.box(-.28,.0,-25.1,2.12,4.0,-24.5,BOARD);
+    g.box(-.67,2.42,-25.1,-.28,4.0,-24.5,BOARD);
+    g.box(-2.34,0,-18.9,-1.83,3.99,-18.5);
+    for (let z=-12.8; z>-26; z-=2.45) {
+      g.box(.24,3.944,z,.44,3.984,z+.18,IRON);
+      g.box(.265,3.940,z+.025,.411,3.944,z+.155,LAMP);
+    }
+    g.stencil(-3.76,2.17,-6.796,1.05,.78,0);
+    return g.finish();
+  }
+
+  // A chamfered rectangular footprint, in clockwise order seen from above.
+  function ring(cx,y,cz,w,d,turn=0,cut=.18) {
+    const contour = [[-1+cut,-1],[1-cut,-1],[1,-1+cut],[1,1-cut],
+      [1-cut,1],[-1+cut,1],[-1,1-cut],[-1,-1+cut]];
+    return contour.map(([u,v]) => [cx+u*w*Math.cos(turn)-v*d*Math.sin(turn),y,
+      cz+u*w*Math.sin(turn)+v*d*Math.cos(turn)]);
+  }
+
+  function sculpture() {
+    const g = new Model();
+    g.box(-26,-.45,-20,28,0,18,STONE);
+    g.box(-4.2,0,-3.48,3.05,.21,.62,EDGE);
+    g.box(-3.98,.21,-3.27,2.84,.34,.41,CAST);
+    const x=-1.08, z=-1.17;
+    g.box(x-.53,.34,z-.56,x+.53,.45,z+.56,IRON);
+    g.course(ring(x,.45,z,.31,.33,0,.09),ring(x,1.76,z,.31,.33,0,.09));
+    // Folded skins pinch into machined dark collars between castings.
+    for (let i=0;i<4;i++) {
+      const b=1.74+i*1.38, shift=i*.043, twist=i*.095-.23;
+      const lo=ring(x+shift,b,z,.350,.34,twist,.08);
+      const waist=ring(x+shift-.09,b+.68,z+.025,.676-i*.019,.53,twist+.17,.08);
+      const hi=ring(x+shift+.043,b+1.355,z,.35,.34,twist+.095,.08);
+      g.course(lo,waist);
+      g.course(waist,hi);
+      if (i<3) g.course(ring(x+shift+.043,b+1.349,z,.342,.332,twist+.095,.08),
+        ring(x+shift+.043,b+1.393,z,.342,.332,twist+.095,.08),PATINA);
+    }
+    // The second stele carries three solid open-yoke castings. Model the web
+    // as a sequence of cross sections so the negative space is a true opening.
+    const sx=1.04, sz=-1.82;
+    g.box(sx-.54,.34,sz-.52,sx+.54,.444,sz+.52,IRON);
+    g.course(ring(sx,.444,sz,.405,.392,-.10,.12),ring(sx,2.95,sz,.34,.35,.09,.12));
+    g.course(ring(sx,2.95,sz,.34,.35,.09,.12),ring(sx-.10,3.46,sz,.23,.31,.17,.12));
+    function yoke(y, angle, offset) {
+      const s=++g.batch, height=.76, outer=.72, inner=.24;
+      const at=(u,h,v)=>[sx+offset+u*Math.cos(angle)-v*Math.sin(angle),y+h,
+        sz+u*Math.sin(angle)+v*Math.cos(angle)];
+      const sections=[];
+      // Elongated squared tips and a half-round spine.
+      sections.push([.52,height*.5,.52,.14]);
+      for (let i=0;i<=20;i++) {
+        const t=Math.PI*.5+i*Math.PI/20;
+        sections.push([outer*Math.cos(t),height*.5*Math.sin(t),
+          inner*Math.cos(t),.14*Math.sin(t)]);
+      }
+      sections.push([.52,-height*.5,.52,-.14]);
+      const profiles=sections.map(([ox,oy,ix,iy]) =>
+        [at(ox,oy,-.36),at(ox,oy,.36),at(ix,iy,.36),at(ix,iy,-.36)]);
+      for (let i=0;i<profiles.length-1;i++) {
+        const a=profiles[i], b=profiles[i+1];
+        for (let k=0;k<4;k++) {
+          const j=(k+1)%4;
+          g.face([a[j],a[k],b[k],b[j]],ALLOY,s);
+        }
+      }
+      g.face(profiles[0],ALLOY,s);
+      g.face(profiles.at(-1).slice().reverse(),ALLOY,s);
+    }
+    for(let i=0;i<3;i++) yoke(3.82+i*.785,-.30+i*.26,i*.056);
+    // Low courtyard edge and bronze expansion joints ground the objects.
+    g.box(-18,0,-9.3,17,.68,-8.9,EDGE);
+    g.box(-19,.68,-9.36,17,.75,-8.85,EDGE);
+    for (const px of [x,sx]) {
+      for (const dx of [-.435,.435]) {
+        for (const dz of [-.43,.43]) {
+          const pz=px===x ? z : sz;
+          g.rod([px+dx,.435,pz+dz],[px+dx,.47,pz+dz],.035,PATINA,6);
+        }
+      }
+    }
+    // The second camera actually passes the inner lip of this canopy.
+    g.box(-8,-.24,6.74,-.48,4.6,7.72,BOARD);
+    g.box(-8,3.13,6.74,6.5,4.62,7.72);
+    g.box(3.25,0,6.74,6.5,3.14,7.72);
+    return g.finish();
+  }
+
+  function elevation() {
+    const g = new Model();
+    g.box(-60,-.28,-38,52,0,50,STONE);
+    const left=-21, right=6.36, rear=-12.1, front=2.52;
+    // Low podium and broad, shallow stairs in front of the recessed entrance.
+    for(let i=0;i<11;i++) {
+      g.box(left-1,i*.132,-13.3,right+.9,(i+1)*.132,8.7-i*.41,STONE);
+    }
+    g.box(-19,1.452,-11.4,4.25,5.8,-1.84,BOARD);
+    g.box(-14.8,1.46,-1.83,-5.0,4.49,-1.71,GLASS);
+    for(let i=0;i<=8;i++) g.box(-14.8+i*1.22,1.46,-1.707,-14.756+i*1.22,4.49,-1.655,PATINA);
+    g.box(-13.4,1.46,-.12,-6.96,2.22,2.09,BOARD);
+    g.box(-7.05,1.45,-1.7,-4.82,4.16,-.3,BOARD);
+    const pierX=[-19.65,-14.28,-8.92,-3.56,1.80];
+    for(const px of pierX) {
+      g.box(px,1.452,-1.72,px+1.14,6.48,.91);
+      g.box(px,4.86,.91,px+1.14,6.48,2.0);
+    }
+    for(const pz of [-10.86,-6.7,-3.23]) g.box(3.6,1.452,pz,5.02,6.48,pz+1.0);
+    g.box(left+.82,5.1,rear+.6,right-.76,5.72,front-.64);
+    g.box(left+.97,5.72,rear+.72,right-1.35,6.48,front-1.28,GLASS);
+    // Three belts of recessed glass. The fins flare toward the coping above.
+    for(let row=0;row<3;row++) {
+      const y=6.4+1.68*row;
+      g.box(left,y,rear,right,y+.245,front,EDGE);
+      g.box(left+.33,y+.24,rear+.45,right-.78,y+1.68,front-.84,GLASS);
+      g.box(left,y+.245,front-.78,right,y+.31,front-.05,PATINA);
+      for(let i=0;i<25;i++) {
+        const x=left+i*1.12+.055, d=.218;
+        const lo=[[x,y+.25,front-.86],[x+d,y+.25,front-.86],[x+d,y+.25,front-.29],[x,y+.25,front-.16]];
+        const hi=[[x-.038,y+1.68,front-.86],[x+d,y+1.68,front-.86],[x+d,y+1.68,front+.17],[x-.038,y+1.68,front+.31]];
+        g.course(lo,hi,EDGE);
+        if(i<24) g.box(x+.63,y+.24,front-.84,x+.661,y+1.68,front-.80,PATINA);
+      }
+      for(let i=0;i<13;i++) {
+        const z=rear+i*1.12+.08;
+        const lo=[[right-.8,y+.25,z],[right-.23,y+.25,z],[right-.15,y+.25,z+.21],[right-.8,y+.25,z+.21]];
+        const hi=[[right-.8,y+1.68,z],[right+.17,y+1.68,z],[right+.29,y+1.68,z+.21],[right-.8,y+1.68,z+.21]];
+        g.course(lo,hi,EDGE);
+      }
+    }
+    g.box(left,11.44,rear,right,12.05,front+.08);
+    g.box(left-.028,12.05,rear-.04,right+.04,12.12,front+.12,EDGE);
+    // Slipping a volume out from beneath the upper block makes the transfer
+    // floor readable in silhouette, with a fine gallery rail for scale.
+    g.box(-19.8,3.37,-1.3,-9.05,3.75,3.36,EDGE);
+    for(let i=0;i<15;i++) g.rod([-19.69+.75*i,3.74,3.17],[-19.69+.75*i,4.40,3.17],.018);
+    g.rod([-19.69,4.39,3.17],[-9.15,4.39,3.17],.027);
+    for(const x of [-12.8,-.46]) {
+      for(let i=0;i<3;i++) {
+        const z=4.53+1.86*i, h=1.45-i*.60;
+        g.rod([x,h,z],[x,h+.82,z],.025);
+      }
+      g.rod([x,2.275,4.48],[x,1.076,8.3],.033,PATINA);
+    }
+    g.stencil(1.95,2.18,.915,.83,.67,2);
+    return g.finish();
+  }
+  return { passage, sculpture, elevation, sub, cross, unit };
+})();
+
+</script>
+  <script>
+/* Local shader sources. The only sampler inputs are generated noise, aggregate,
+   a locally typeset stencil, and a depth map of the current model. */
+const Shaders = (() => {
+  const depthVertex = `#version 300 es
+  layout(location=0) in vec3 position;
+  uniform mat4 lightMatrix;
+  void main() { gl_Position=lightMatrix*vec4(position,1.0); }`;
+  const depthFragment = `#version 300 es
+  precision highp float;
+  void main() {}`;
+  const vertex = `#version 300 es
+  precision highp float;
+  layout(location=0) in vec3 position;
+  layout(location=1) in vec3 normal;
+  layout(location=2) in vec2 uv;
+  layout(location=3) in vec2 material;
+  uniform mat4 cameraMatrix, lightMatrix;
+  out vec3 worldP, N, lightP;
+  out vec2 st;
+  flat out vec2 surface;
+  void main() {
+    worldP=position; N=normal; st=uv; surface=material;
+    lightP=(lightMatrix*vec4(position,1.0)).xyz*.5+.5;
+    gl_Position=cameraMatrix*vec4(position,1.0);
+  }`;
+  const common = `
+  uniform sampler2D grains;
+  uniform int sceneIndex;
+  uniform vec2 resolution;
+  uniform float seconds;
+  float random2(vec2 p) {
+    vec3 h=fract(vec3(p.xyx)*vec3(.1031,.1030,.0973));
+    h+=dot(h,h.yzx+33.33);
+    return fract((h.x+h.y)*h.z);
+  }
+  // Lookup table of independent samples, interpolated on a smooth lattice.
+  float noise(vec2 x) {
+    vec2 i=floor(x), f=fract(x);
+    f=f*f*(3.0-2.0*f);
+    return textureLod(grains,(i+f+.5)/512.0,0.0).r;
+  }
+  float landscape(vec2 p) {
+    float a=.52*noise(p);
+    p=mat2(1.78,1.09,-1.09,1.78)*p+13.7;
+    a+=.27*noise(p);
+    p=mat2(1.86,.89,-.89,1.86)*p;
+    return a+.14*noise(p)+.07*noise(2.13*p);
+  }
+  vec3 skyTone(vec3 d) {
+    float t=pow(clamp(d.y+.05,0.0,1.0),.54);
+    vec3 high=sceneIndex==2?vec3(.236,.445,.616):vec3(.238,.459,.522);
+    vec3 low=sceneIndex==2?vec3(.809,.831,.795):vec3(.853,.858,.784);
+    vec3 base=mix(low,high,t);
+    // Different grazing angles stretch the vapour towards the horizon.
+    vec2 q=d.xz/max(d.y+.20,.13);
+    q=q*1.65+vec2(4.2,2.3)+vec2(.006*seconds,0);
+    float billows=landscape(q*vec2(1.35,2.1));
+    float veil=smoothstep(.37,.68,billows+.075*noise(q*11.2));
+    float cirrus=pow(landscape(q*vec2(1.55,7.3)+43.0),3.0);
+    base=mix(base,vec3(.929,.916,.856),veil*(.7-.35*t)+.29*cirrus);
+    return base;
+  }
+  vec3 printFinish(vec3 color) {
+    vec2 p=gl_FragCoord.xy/resolution;
+    float vignette=dot(p-.5,p-.5);
+    // A stable silver-grain screen. A held frame retains its exact grain.
+    float grain=random2(gl_FragCoord.xy)-.5;
+    float low=dot(color,vec3(.299,.587,.114));
+    color+=grain*(.028+.029*(1.0-low));
+    color*=1.007-.11*vignette;
+    return clamp(color,vec3(.035,.032,.031),vec3(.975,.973,.952));
+  }`;
+  const skyVertex=`#version 300 es
+  void main() {
+    vec2 p=vec2((gl_VertexID<<1)&2,gl_VertexID&2);
+    gl_Position=vec4(p*2.0-1.0,1.0,1.0);
+  }`;
+  const skyFragment=`#version 300 es
+  precision highp float;
+  ${common}
+  uniform vec3 rightDir,upDir,lookDir;
+  uniform vec3 lens;
+  out vec4 pixel;
+  void main(){
+    vec2 ndc=gl_FragCoord.xy/resolution*2.0-1.0;
+    vec3 ray=normalize(lookDir+rightDir*ndc.x*lens.x+upDir*(ndc.y+lens.z)*lens.y);
+    pixel=vec4(printFinish(skyTone(ray)),1.0);
+  }`;
+  const fragment = `#version 300 es
+  precision highp float;
+  precision highp sampler2DShadow;
+  ${common}
+  in vec3 worldP,N,lightP;
+  in vec2 st;
+  flat in vec2 surface;
+  uniform sampler2DShadow shadowDepth;
+  uniform sampler2D substance, stencilAtlas;
+  uniform vec3 eye,sun;
+  out vec4 pixel;
+  float visibility(vec3 n) {
+    if(any(lessThan(lightP,vec3(0.0)))||any(greaterThan(lightP,vec3(1.0)))) return 1.0;
+    float slope=1.0-max(dot(n,sun),0.0);
+    float z=lightP.z-(.00009+.00032*slope);
+    vec2 r=vec2(.72/2048.0);
+    return .25*(texture(shadowDepth,vec3(lightP.xy+vec2(-r.x,-r.y),z))+
+                texture(shadowDepth,vec3(lightP.xy+vec2( r.x,-r.y),z))+
+                texture(shadowDepth,vec3(lightP.xy+vec2(-r.x, r.y),z))+
+                texture(shadowDepth,vec3(lightP.xy+vec2( r.x, r.y),z)));
+  }
+  float lineAt(float x,float width,float aa) {
+    return 1.0-smoothstep(width,width+aa,x);
+  }
+  vec3 cement(float k,vec3 n) {
+    bool paving=k>4.5&&k<5.5;
+    bool shutter=k>7.5;
+    bool wall=abs(n.y)<.75;
+    vec2 uv=st;
+    vec2 pitch=paving?vec2(1.42,.83):vec2(1.64,2.38);
+    if(!wall&&!paving) pitch=vec2(1.64,2.85);
+    if(shutter) pitch=vec2(2.6,.186);
+    if(paving) uv.x+=mod(floor(uv.y/pitch.y),2.0)*pitch.x*.5;
+    if(!paving) uv+=vec2(.13,.36);
+    vec2 cell=floor(uv/pitch), f=fract(uv/pitch);
+    vec2 edge=min(f,1.0-f)*pitch;
+    float panel=random2(cell+floor(surface.y*.17));
+    float aa=clamp(length(fwidth(uv))*.49,.001,.062);
+    float seam=lineAt(min(edge.x,edge.y),shutter?.0018:.0040,aa);
+    float arris=lineAt(min(edge.x,edge.y),.012,aa)-seam;
+    vec2 sampleUV=st*.693+vec2(fract(surface.y*.37),fract(surface.y*.17));
+    vec4 mixGrain=texture(substance,sampleUV);
+    float chalk=landscape(st*vec2(.87,1.04)+surface.y*.31)-.5;
+    float flint=mixGrain.r-.5;
+    float pore=mixGrain.g-.5;
+    float fiber=mixGrain.b-.50;
+    float age=noise(st*vec2(5.8,.54)+surface.y*.81);
+    float channels=noise(st*vec2(36.0,.78)+surface.y);
+    float run=(1.0-f.y)*pitch.y;
+    float drip=wall?exp(-run*(1.9+3.0*age))*(.37+channels)*smoothstep(.24,.84,age):0.0;
+    vec3 albedo = paving?vec3(.643,.597,.496):
+      shutter?vec3(.631,.555,.448):k>.5?vec3(.816,.788,.697):vec3(.769,.737,.646);
+    float tone=.974+.090*(panel-.5)+chalk*.225+flint*.18+pore*.39+fiber*.055;
+    tone-=drip*(shutter?.072:.139);
+    tone+=(age-.5)*(wall?.051:.027);
+    if(shutter||paving) {
+      float grain=noise(st*vec2(1.15,88.0)+surface.y);
+      tone+=(grain-.5)*(shutter?.072:.042);
+    }
+    vec3 color=albedo*tone;
+    color-=vec3(.32,.30,.26)*seam*(paving?1.12:.87);
+    color+=vec3(.050,.041,.032)*arris;
+    if(wall&&!shutter&&!paving) {
+      // Reusable formwork: four recessed cones per sheet, each with a mineral
+      // rim and a dark eccentric plug; anti-alias in physical surface units.
+      vec2 p=(abs(f-.5)-vec2(.365,.312))*pitch;
+      float radius=.024+panel*.004;
+      float d=length(p);
+      float rim=lineAt(d,radius+.011,aa);
+      float hole=lineAt(d,radius,aa);
+      float plug=lineAt(length(p+vec2(.001,-.002)),radius*.49,aa);
+      color+=vec3(.050)*(rim-hole);
+      color*=1.0-.43*hole-.29*plug;
+      color+=vec3(.13)*hole*smoothstep(.002,.023,-p.y);
+    }
+    return color;
+  }
+  vec3 metal(vec3 n,vec3 v,float vis) {
+    // Rolling mill marks from overlapping polishing disks, separate from the
+    // large, gently mottled reflections carried by the folded plate.
+    vec2 q=st*3.1+surface.y*.23;
+    vec2 tile=floor(q), local=fract(q);
+    float spin=random2(tile);
+    vec2 center=vec2(noise(tile+11.0),noise(tile+37.0))*.84+.08;
+    float dist=length(local-center);
+    float aa=fwidth(dist)*190.0;
+    float lathe=sin(dist*190.0+3.0*noise(st*21.0))*exp(-aa*.55);
+    float scuff=texture(substance,st*.46).a-.5;
+    float broad=landscape(st*3.0+surface.y)-.5;
+    float hammer=noise(st*16.0+3.7*noise(st*6.1))-.5;
+    vec3 reflected=reflect(-v,normalize(n+vec3(hammer*.035,broad*.055,scuff*.012)));
+    float horizon=smoothstep(-.25,.45,reflected.y+.08*hammer);
+    float strip=smoothstep(.11,.83,reflected.x*.72+reflected.y*.56+.08*broad);
+    float sunlit=max(dot(n,sun),0.0);
+    float spec=pow(max(dot(reflect(-sun,n),v),0.0),16.0);
+    vec3 dark=vec3(.217,.206,.179), silver=vec3(.729,.727,.662);
+    vec3 col=mix(dark,silver,horizon*.75+strip*.20);
+    col+=vec3(.32,.285,.202)*sunlit*vis+vec3(.45,.419,.33)*spec*vis;
+    float polish=broad*.25+hammer*.062+scuff*.105+lathe*(.027+.021*spin);
+    col+=vec3(polish)*(1.0+.4*sunlit);
+    return col;
+  }
+  void main(){
+    float kind=surface.x;
+    vec3 n=normalize(N), v=normalize(eye-worldP);
+    float direct=max(dot(n,sun),0.0);
+    float vis=visibility(n);
+    float hemi=.447+.161*n.y+.056*dot(n,vec3(-.8,0,.45));
+    if(sceneIndex==0) {
+      float inside=(1.0-smoothstep(-21.0,-7.9,worldP.z))*(1.0-smoothstep(3.9,5.2,worldP.y));
+      hemi*=1.0-.73*inside;
+      // Reduced sky view along the foot of the enclosed bridge.
+      hemi*=.86+.14*smoothstep(0.0,2.1,worldP.y);
+    }
+    if(sceneIndex==2) {
+      float under=(1.0-smoothstep(1.1,3.3,worldP.z))*(1.0-smoothstep(4.8,6.7,worldP.y));
+      hemi*=1.0-.34*under;
+    }
+    vec3 illumination=vec3(1.02,.966,.947)*hemi+
+      vec3(1.01,.974,.885)*direct*vis*.88;
+    vec3 color;
+    if(kind<1.5||(kind>4.5&&kind<5.5)||(kind>7.5&&kind<8.5)) {
+      color=cement(kind,n)*illumination;
+    } else if(kind>3.5&&kind<4.5) {
+      color=metal(n,v,vis);
+    } else if(kind>2.5&&kind<3.5) {
+      vec3 r=reflect(-v,n);
+      float pane=noise(vec2(floor(st.x*1.75),floor(st.y/1.43)));
+      float reflection=smoothstep(.06,.88,r.y+.18*pane);
+      color=mix(vec3(.07,.089,.093),vec3(.30,.35,.35),.16+.65*reflection+.14*pane);
+      color*=.65+.35*vis;
+    } else if(kind>5.5&&kind<6.5) {
+      color=vec3(.934,.786,.515);
+    } else if(kind>8.5) {
+      float ink=texture(stencilAtlas,vec2((clamp(st.x,0.0,1.0)+surface.y)/3.0,st.y)).r;
+      if(ink<.46) discard;
+      float worn=texture(substance,worldP.xy*.82).g;
+      color=mix(vec3(.25,.24,.197),vec3(.53,.50,.42),worn*.42)*illumination;
+    } else {
+      vec3 base=kind>6.5?vec3(.358,.301,.214):vec3(.178,.182,.165);
+      color=base*illumination+pow(1.0-max(0.0,dot(v,n)),3.0)*.07;
+    }
+    float air=(1.0-exp(-length(eye-worldP)*.0018));
+    if(sceneIndex==0) air*=.17;
+    color=mix(color,vec3(.70,.71,.67),air);
+    pixel=vec4(printFinish(color),1.0);
+  }`;
+  return {depthVertex,depthFragment,vertex,fragment,skyVertex,skyFragment};
+})();
+
+</script>
+  <script>
+'use strict';
+
+const Study = (() => {
+  const DURATION = 13.8, TAKE = 4.6;
+  const {unit, cross, sub} = Architecture;
+  const dot = (a,b) => a.reduce((v,n,i)=>v+n*b[i],0);
+  const lerp = (a,b,t) => a+(b-a)*t;
+  const mix = (a,b,t) => a.map((x,i)=>lerp(x,b[i],t));
+  const descriptions = ['模板孔、悬板与斜切硬影围合的混凝土廊道',
+    '从暗门楣下走出，仰视天光中的折面金属柱与开槽铸件',
+    '从台阶仰望悬挑楼层、厚重支柱与三层连续深窗'];
+  const lights = [
+    {sun:unit([-.65,1.02,.71]), at:[0,4,-7.5], span:19},
+    {sun:unit([.87,1.00,.56]), at:[0,3,0], span:13},
+    {sun:unit([-.67,.98,.74]), at:[-5,5.1,-1], span:26}
+  ];
+
+  function shotAt(seconds) {
+    const t=seconds%DURATION;
+    const index=Math.min(2,Math.floor(t/TAKE)), u=(t-index*TAKE)/TAKE;
+    const s=.37*u+.63*u*u*(3-2*u);
+    let eye,aim,fov,shift;
+    if(index===0) {
+      eye=mix([.42,1.61,5.56],[.04,1.77,.38],s);
+      aim=mix([-.03,1.82,-9.68],[-.63,2.89,-8.93],s);
+      fov=60.5-2.0*s; shift=.23;
+    } else if(index===1) {
+      // Clear the edge of the reveal before the midpoint of the take.
+      const e=1-Math.pow(1-u,2.18);
+      eye=mix([1.21,1.56,10.26],[-.41,1.69,5.91],e);
+      aim=mix([-.17,3.72,-1.63],[-.04,4.32,-1.50],s);
+      fov=54.2+2.0*s; shift=.082;
+    } else {
+      eye=mix([15.06,1.67,15.41],[8.91,2.64,17.61],s);
+      aim=mix([.80,6.53,-1.03],[.10,7.82,-1.01],s);
+      fov=58.4-3.5*s; shift=.08;
+    }
+    return {t,index,eye,aim,fov,shift};
+  }
+
+  function lookAt(eye,target) {
+    const back=unit(sub(eye,target)), right=unit(cross([0,1,0],back)), up=cross(back,right);
+    return {right,up,forward:back.map(x=>-x),matrix:[
+      right[0],up[0],back[0],0, right[1],up[1],back[1],0, right[2],up[2],back[2],0,
+      -dot(right,eye),-dot(up,eye),-dot(back,eye),1]};
+  }
+  function multiply(a,b) {
+    const result=new Float32Array(16);
+    for(let col=0;col<4;col++) for(let row=0;row<4;row++) {
+      for(let k=0;k<4;k++) result[col*4+row]+=a[k*4+row]*b[col*4+k];
+    }
+    return result;
+  }
+  function sunMatrix(light) {
+    const eye=light.at.map((v,i)=>v+light.sun[i]*49);
+    const h=light.span, near=.1, far=105;
+    return multiply([1/h,0,0,0, 0,1/h,0,0, 0,0,-2/(far-near),0,
+      0,0,-(far+near)/(far-near),1],lookAt(eye,light.at).matrix);
+  }
+
+  function materialMaps() {
+    // The tile contains physical-scale mineral specks, shallow blowholes,
+    // shutter fibres and irregular sanding marks in separate channels.
+    const size=512, count=size*size;
+    const white=new Uint8Array(count), tile=new Uint8Array(count*4);
+    let seed=0x36c10b27;
+    function random() {
+      seed^=seed<<13; seed^=seed>>>17; seed^=seed<<5;
+      return (seed>>>0)/4294967296;
+    }
+    const fibres=Array.from({length:size},()=>random());
+    for(let y=0,i=0;y<size;y++) for(let x=0;x<size;x++,i++) {
+      white[i]=255*random();
+      const r=random();
+      tile[i*4]=Math.max(0,Math.min(255,117+(r-.5)*102+(random()-.5)*53));
+      tile[i*4+1]=133+(random()-.5)*24;
+      tile[i*4+2]=101+58*fibres[(x+Math.floor(1.75*Math.sin(y*.02454)))&511]+(random()-.5)*22;
+      tile[i*4+3]=116+random()*26;
+    }
+    function mark(x,y,channel,value) {
+      const idx=4*(((y&511)*size)+(x&511))+channel;
+      tile[idx]=Math.max(0,Math.min(255,tile[idx]+value));
+    }
+    for(let i=0;i<10800;i++) {
+      const x=Math.floor(random()*size),y=Math.floor(random()*size);
+      const radius=.47+2.85*random()**5, squash=.52+random()*.48;
+      const depth=35+random()*108;
+      const bounds=Math.ceil(radius+1);
+      for(let dy=-bounds;dy<=bounds;dy++) for(let dx=-bounds;dx<=bounds;dx++) {
+        const d=Math.hypot(dx/radius,dy/(radius*squash));
+        if(d<1.1) mark(x+dx,y+dy,1,-depth*Math.min(1,(1.1-d)*2.4));
+        else if(d<1.45&&dy<0) mark(x+dx,y+dy,1,24*(1.45-d)*2.0);
+      }
+    }
+    for(let i=0;i<1220;i++) {
+      const r=9+random()*72,cx=random()*size,cy=random()*size;
+      const start=random()*6.283, length=6+random()*45, v=(random()-.41)*72;
+      for(let j=0;j<length;j+=.8) {
+        const a=start+j/r;
+        mark(Math.round(cx+r*Math.cos(a)),Math.round(cy+r*Math.sin(a)),3,v);
+      }
+    }
+    return {white,tile};
+  }
+
+  function stencil() {
+    const atlas=document.createElement('canvas');
+    atlas.width=768; atlas.height=192;
+    const c=atlas.getContext('2d');
+    c.fillStyle='#000'; c.fillRect(0,0,768,192);
+    c.fillStyle='#fff';
+    for(let i=0;i<3;i++) {
+      const x=i*256+9;
+      c.font='bold 136px Helvetica, Arial, sans-serif'; c.fillText('0'+(i+1),x,121);
+      c.fillRect(x+4,137,159,2);
+      c.font='bold 21px monospace'; c.fillText('SECT. '+String.fromCharCode(65+i),x+3,168);
+    }
+    return atlas;
+  }
+
+  function makeRenderer(canvas) {
+    const gl=canvas.getContext('webgl2',{alpha:false,antialias:true,depth:true,
+      stencil:false,preserveDrawingBuffer:false,powerPreference:'high-performance'});
+    if(!gl) throw new Error('WebGL 2 is required for the architectural plates.');
+    function shader(type,source) {
+      const sh=gl.createShader(type);
+      gl.shaderSource(sh,source); gl.compileShader(sh);
+      if(!gl.getShaderParameter(sh,gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(sh));
+      return sh;
+    }
+    function program(vs,fs) {
+      const p=gl.createProgram();
+      const v=shader(gl.VERTEX_SHADER,vs),f=shader(gl.FRAGMENT_SHADER,fs);
+      gl.attachShader(p,v); gl.attachShader(p,f); gl.linkProgram(p);
+      gl.deleteShader(v); gl.deleteShader(f);
+      if(!gl.getProgramParameter(p,gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
+      const uniforms={};
+      for(let i=0;i<gl.getProgramParameter(p,gl.ACTIVE_UNIFORMS);i++) {
+        const name=gl.getActiveUniform(p,i).name;
+        uniforms[name]=gl.getUniformLocation(p,name);
+      }
+      return {p,uniforms};
+    }
+    const depth=program(Shaders.depthVertex,Shaders.depthFragment);
+    const main=program(Shaders.vertex,Shaders.fragment);
+    const sky=program(Shaders.skyVertex,Shaders.skyFragment);
+    const meshes=[Architecture.passage,Architecture.sculpture,Architecture.elevation].map(build=>{
+      const data=build(), vao=gl.createVertexArray(), buffer=gl.createBuffer();
+      gl.bindVertexArray(vao); gl.bindBuffer(gl.ARRAY_BUFFER,buffer);
+      gl.bufferData(gl.ARRAY_BUFFER,data,gl.STATIC_DRAW);
+      let offset=0;
+      [3,3,2,2].forEach((n,i)=>{
+        gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i,n,gl.FLOAT,false,40,offset*4); offset+=n;
+      });
+      return {vao,count:data.length/10};
+    });
+    gl.bindVertexArray(null);
+    function bindTexture(unit) {
+      const texture=gl.createTexture();
+      gl.activeTexture(gl.TEXTURE0+unit); gl.bindTexture(gl.TEXTURE_2D,texture);
+      return texture;
+    }
+    function filtered(repeat) {
+      gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
+      const wrap=repeat?gl.REPEAT:gl.CLAMP_TO_EDGE;
+      gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,wrap);
+      gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,wrap);
+      gl.generateMipmap(gl.TEXTURE_2D);
+    }
+    const maps=materialMaps();
+    bindTexture(0);
+    gl.texImage2D(gl.TEXTURE_2D,0,gl.R8,512,512,0,gl.RED,gl.UNSIGNED_BYTE,maps.white);
+    filtered(true);
+    bindTexture(1);
+    gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA8,512,512,0,gl.RGBA,gl.UNSIGNED_BYTE,maps.tile);
+    filtered(true);
+    bindTexture(2);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,true);
+    gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,stencil());
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,false);
+    filtered(false);
+    const shadow=bindTexture(3), shadowSize=2048;
+    gl.texImage2D(gl.TEXTURE_2D,0,gl.DEPTH_COMPONENT24,shadowSize,shadowSize,0,
+      gl.DEPTH_COMPONENT,gl.UNSIGNED_INT,null);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_COMPARE_MODE,gl.COMPARE_REF_TO_TEXTURE);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_COMPARE_FUNC,gl.LEQUAL);
+    const fb=gl.createFramebuffer();
+    gl.bindFramebuffer(gl.FRAMEBUFFER,fb);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.DEPTH_ATTACHMENT,gl.TEXTURE_2D,shadow,0);
+    gl.drawBuffers([gl.NONE]); gl.readBuffer(gl.NONE);
+    if(gl.checkFramebufferStatus(gl.FRAMEBUFFER)!==gl.FRAMEBUFFER_COMPLETE) throw new Error('Incomplete depth framebuffer');
+    gl.bindFramebuffer(gl.FRAMEBUFFER,null);
+    gl.useProgram(main.p);
+    const u=main.uniforms, k=sky.uniforms;
+    gl.uniform1i(u.grains,0); gl.uniform1i(u.substance,1);
+    gl.uniform1i(u.stencilAtlas,2); gl.uniform1i(u.shadowDepth,3);
+    gl.useProgram(sky.p); gl.uniform1i(k.grains,0);
+    const shadows=lights.map(sunMatrix);
+    let shadowIndex=-1;
+    function geometry(i) {
+      gl.bindVertexArray(meshes[i].vao);
+      gl.drawArrays(gl.TRIANGLES,0,meshes[i].count);
+    }
+    return shot=>{
+      const width=Math.max(canvas.clientWidth,1),height=Math.max(canvas.clientHeight,1);
+      const scale=Math.min(window.devicePixelRatio||1,2.25,1050/width);
+      const w=Math.max(1,Math.round(width*scale)),h=Math.max(1,Math.round(height*scale));
+      if(canvas.width!==w||canvas.height!==h) {canvas.width=w; canvas.height=h;}
+      const {index,eye,aim,shift}=shot, camera=lookAt(eye,aim);
+      if(shadowIndex!==index) {
+        gl.bindFramebuffer(gl.FRAMEBUFFER,fb); gl.viewport(0,0,shadowSize,shadowSize);
+        gl.enable(gl.DEPTH_TEST); gl.depthMask(true); gl.clear(gl.DEPTH_BUFFER_BIT);
+        gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(1.0,1.0);
+        gl.useProgram(depth.p); gl.uniformMatrix4fv(depth.uniforms.lightMatrix,false,shadows[index]);
+        geometry(index);
+        gl.disable(gl.POLYGON_OFFSET_FILL); gl.bindFramebuffer(gl.FRAMEBUFFER,null);
+        shadowIndex=index;
+      }
+      const tan=Math.tan(shot.fov*Math.PI/360), near=.056, far=145;
+      const projection=[h/(w*tan),0,0,0, 0,1/tan,0,0, 0,shift,-(far+near)/(far-near),-1,
+        0,0,-2*far*near/(far-near),0];
+      gl.viewport(0,0,w,h); gl.clear(gl.DEPTH_BUFFER_BIT);
+      gl.disable(gl.DEPTH_TEST); gl.depthMask(false); gl.bindVertexArray(null); gl.useProgram(sky.p);
+      gl.uniform3fv(k.rightDir,camera.right); gl.uniform3fv(k.upDir,camera.up); gl.uniform3fv(k.lookDir,camera.forward);
+      gl.uniform3f(k.lens,w/h*tan,tan,shift); gl.uniform2f(k.resolution,w,h);
+      gl.uniform1i(k.sceneIndex,index); gl.uniform1f(k.seconds,shot.t);
+      gl.drawArrays(gl.TRIANGLES,0,3);
+      gl.enable(gl.DEPTH_TEST); gl.depthMask(true); gl.useProgram(main.p);
+      gl.uniformMatrix4fv(u.cameraMatrix,false,multiply(projection,camera.matrix));
+      gl.uniformMatrix4fv(u.lightMatrix,false,shadows[index]);
+      gl.uniform3fv(u.eye,eye); gl.uniform3fv(u.sun,lights[index].sun);
+      gl.uniform1i(u.sceneIndex,index); gl.uniform2f(u.resolution,w,h);
+      geometry(index); gl.bindVertexArray(null);
+    };
+  }
+
+  // Small axonometric key printed alongside each photographic plate.
+  function drawDiagram(canvas,index) {
+    const c=canvas.getContext('2d'), faces=[];
+    const project=([x,y,z])=>[.90*x-.72*z,.32*x+.43*z-1.12*y];
+    function block(x,y,z,w,h,d,tip=1,offset=0) {
+      const base=[[0,0],[w,0],[w,d],[0,d]].map(([a,b])=>[a+x,y,b+z]);
+      const top=base.map(([a,,b])=>[x+w*.5+(a-x-w*.5)*tip+offset,y+h,z+d*.5+(b-z-d*.5)*tip]);
+      const shapes=[[base[1],base[2],top[2],top[1]],[base[2],base[3],top[3],top[2]],top];
+      shapes.forEach((points,face)=>{
+        const depth=points.reduce((s,p)=>s+p[0]*.75+p[1]*.80+p[2],0)/4;
+        faces.push({points:points.map(project),depth,face});
+      });
+    }
+    if(index===0) {
+      block(0,0,0,.75,3.15,2.9); block(2.62,0,0,.65,4.1,2.9);
+      block(.75,2.02,.30,1.87,.72,1.92); block(-.16,3.17,.74,3.58,.31,1.1);
+      block(.17,0,2.9,.34,.77,1.65);
+    } else if(index===1) {
+      block(-.16,0,-.15,3.1,.17,1.55);
+      block(.44,.17,.49,.39,1.07,.4);
+      for(let i=0;i<4;i++) {
+        block(.35,1.24+i*.91,.40,.57,.46,.57,1.55);
+        block(.193,1.70+i*.91,.243,.884,.45,.884,.645);
+      }
+      block(2.01,.17,.25,.49,2.05,.55);
+      for(let i=0;i<3;i++) {
+        block(1.81,2.22+i*.58,.14,.94,.19,.71);
+        block(1.81,2.41+i*.58,.14,.29,.23,.71);
+        block(1.81,2.64+i*.58,.14,.94,.16,.71);
+      }
+    } else {
+      block(-.1,0,-.12,5.25,.18,2.4);
+      for(let i=0;i<4;i++) block(.3+i*1.26,.18,.23,.4,1.25,1.21);
+      block(0,1.43,-.14,5.17,.23,2.0);
+      block(.1,1.66,-.08,4.95,1.10,1.59);
+      for(let i=0;i<13;i++) block(i*.40,1.65,1.45,.12,1.12,.40);
+      block(0,2.15,-.14,5.17,.09,2); block(0,2.77,-.14,5.17,.22,2.0);
+    }
+    const xs=faces.flatMap(f=>f.points.map(p=>p[0])),ys=faces.flatMap(f=>f.points.map(p=>p[1]));
+    const x0=Math.min(...xs),x1=Math.max(...xs),y0=Math.min(...ys),y1=Math.max(...ys);
+    const fit=Math.min(111/(x1-x0),62/(y1-y0));
+    c.setTransform(canvas.width/144,0,0,canvas.height/74,0,0);
+    c.clearRect(0,0,144,74);
+    const px=p=>[81+(p[0]-(x0+x1)*.5)*fit,37+(p[1]-(y0+y1)*.5)*fit];
+    faces.sort((a,b)=>a.depth-b.depth);
+    for (const f of faces) {
+      const p=f.points.map(px);
+      c.beginPath(); c.moveTo(...p[0]); p.slice(1).forEach(v=>c.lineTo(...v)); c.closePath();
+      c.fillStyle=['#c6c3b7','#e1ded1','#f1eee4'][f.face]; c.fill();
+      c.lineWidth=.57; c.strokeStyle='#484a40'; c.stroke();
+      if(f.face===0) {
+        c.save(); c.clip(); c.beginPath();
+        for(let i=-54;i<165;i+=2.8) {c.moveTo(i,74); c.lineTo(i+48,0);}
+        c.lineWidth=.35; c.strokeStyle='#8c8b7c'; c.stroke(); c.restore();
+      }
+    }
+    const y=49-index*4;
+    c.beginPath(); c.setLineDash([2.8,2.3]); c.moveTo(14,y+7); c.lineTo(140,y-12);
+    c.lineWidth=.7; c.strokeStyle='#a84929'; c.stroke(); c.setLineDash([]);
+    c.fillStyle='#a84929';
+    for(const [x,h] of [[14,y+7],[140,y-12]]) {
+      c.beginPath(); c.moveTo(x,h); c.lineTo(x-1.8,h-3.25); c.lineTo(x+1.8,h-3.25); c.fill();
+    }
+  }
+
+  function start() {
+    const canvas=document.getElementById('view'), drawing=document.getElementById('drawing');
+    let render=makeRenderer(canvas);
+    const number=document.getElementById('number'),section=document.getElementById('section');
+    const cursor=document.getElementById('cursor');
+    let shown=-1, elapsed=0, lost=false;
+    const epoch=performance.now();
+    function paint() {
+      if(lost) return;
+      const shot=shotAt(elapsed), i=shot.index;
+      if(shown!==i) {
+        shown=i;
+        number.textContent='0'+(i+1);
+        const letter=String.fromCharCode(65+i);
+        section.textContent='SECTION '+letter+'—'+letter;
+        canvas.setAttribute('aria-label',descriptions[i]);
+        drawDiagram(drawing,i);
+      }
+      cursor.style.left=(shot.t/DURATION*96)+'%';
+      render(shot);
+    }
+    function frame(stamp) {
+      elapsed=Math.max(0,stamp-epoch)/1000;
+      paint();
+      requestAnimationFrame(frame);
+    }
+    canvas.addEventListener('webglcontextlost',event=>{event.preventDefault(); lost=true;});
+    canvas.addEventListener('webglcontextrestored',()=>{render=makeRenderer(canvas); lost=false; paint();});
+    window.addEventListener('resize',paint);
+    paint(); requestAnimationFrame(frame);
+  }
+  return { start };
+})();
+Study.start();
+
+</script>
+</body>
+</html>

@@ -1,0 +1,889 @@
+<!doctype html>
+<html lang="zh-CN" data-reduced-motion-t="6.9">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#070b13">
+  <title>轨道习作</title>
+  <style>
+* { box-sizing: border-box; }
+html, body { width: 100%; height: 100%; margin: 0; overflow: hidden; }
+body { display: grid; place-items: center; background: #070b13; }
+main {
+  width: min(100vw, 56.25vh);
+  width: min(100vw, 56.25dvh);
+  aspect-ratio: 9 / 16;
+  overflow: hidden;
+}
+canvas { display: block; width: 100%; height: 100%; }
+
+</style>
+</head>
+<body>
+  <main aria-label="三幕轨道空间站概念画">
+    <canvas id="plate" width="540" height="960" role="img" aria-label="在地球弧边掠过银白舱壁与蓝色太阳能翼，经过斜悬的轮形空间站，最后退至行星逆光下的远景。"></canvas>
+  </main>
+  <script>
+/* FallArt 约定：URL 参数 ?t=<秒> 跳到该时间点并暂停；?t= 不带值或没有该参数时正常播放。
+   做法：接管 performance.now 与 requestAnimationFrame，用虚拟时钟从 0 快进到 t（不改 demo 自身逻辑）。 */
+(function () {
+  var q = new URLSearchParams(location.search);
+  if (!q.has('t')) return;
+  var raw = (q.get('t') || '').trim();
+  if (raw === '') return;
+  var target = parseFloat(raw);
+  if (!isFinite(target) || target < 0) return;
+  var STEP = 1000 / 30, targetMs = target * 1000;
+  var vnow = 0, frozen = false, cbs = new Map(), nextId = 1;
+  var nativeRAF = window.requestAnimationFrame.bind(window);
+  performance.now = function () { return vnow; };
+  if (window.Date) { var base = Date.now(); Date.now = function () { return base + vnow; }; }
+  window.requestAnimationFrame = function (cb) { var id = nextId++; cbs.set(id, cb); return id; };
+  window.cancelAnimationFrame = function (id) { cbs.delete(id); };
+  function runFrame() { var list = Array.from(cbs.values()); cbs.clear(); list.forEach(function (cb) { try { cb(vnow); } catch (e) { console.error(e); } }); }
+  function advance() {
+    if (vnow >= targetMs) { frozen = true; runFrame(); return; }
+    vnow = Math.min(targetMs, vnow + STEP);
+    runFrame();
+    setTimeout(advance, 0);
+  }
+  function start() { setTimeout(advance, 0); }
+  if (document.readyState === 'complete') start(); else window.addEventListener('load', start);
+})();
+
+</script>
+  <script>
+/* FallArt 约定：响应 prefers-reduced-motion。
+   系统开启「减弱动效」时：demo 停在代表帧（data-reduced-motion-t，默认 6 秒）并暂停；未开启时不改变 demo 行为。
+   做法与 seek.js 相同：接管 performance.now / requestAnimationFrame，用虚拟时钟从 0 快进到代表帧后冻结。
+   若 URL 带 ?t=<秒>（seek.js 接管），本脚本不介入。 */
+(function () {
+  var q = new URLSearchParams(location.search);
+  if (q.has('t') && (q.get('t') || '').trim() !== '') return;
+  var mq = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+  if (!mq || !mq.matches) return;
+  var attr = document.documentElement.getAttribute('data-reduced-motion-t');
+  var target = parseFloat(attr);
+  if (!isFinite(target) || target < 0) target = 6;
+  var STEP = 1000 / 30, targetMs = target * 1000;
+  var vnow = 0, cbs = new Map(), nextId = 1;
+  performance.now = function () { return vnow; };
+  window.requestAnimationFrame = function (cb) { var id = nextId++; cbs.set(id, cb); return id; };
+  window.cancelAnimationFrame = function (id) { cbs.delete(id); };
+  function runFrame() { var list = Array.from(cbs.values()); cbs.clear(); list.forEach(function (cb) { try { cb(vnow); } catch (e) { console.error(e); } }); }
+  function markPausedUI() {
+    // 统一把播放控件显示成暂停态（各 demo 的控件写法不同，这里按常见约定逐一设置）
+    try {
+      document.body.classList.add('paused');
+      var btns = document.querySelectorAll('#play, #playback, .play-toggle');
+      btns.forEach(function (b) {
+        b.classList.add('paused');
+        b.setAttribute('data-paused', 'true');
+        var zh = /[\u4e00-\u9fff]/.test(b.getAttribute('aria-label') || '');
+        var lab = zh ? '继续播放' : 'Play';
+        b.setAttribute('aria-label', lab); b.title = lab;
+      });
+      document.querySelectorAll('#status, .status, #live-label, #play-label').forEach(function (el) {
+        el.setAttribute('data-paused', '');
+        var leaf = el.children.length ? el.lastElementChild : el;
+        var t = (leaf.textContent || '').trim();
+        if (/^(Playing|Live|PLAYING)$/i.test(t)) leaf.textContent = 'Paused';
+        else if (/^(Pause|PAUSE)$/.test(t)) leaf.textContent = 'Still';
+      });
+    } catch (e) { console.error(e); }
+  }
+  function advance() {
+    if (vnow >= targetMs) { runFrame(); document.documentElement.setAttribute('data-reduced-motion', 'frozen'); markPausedUI(); return; }
+    vnow = Math.min(targetMs, vnow + STEP);
+    runFrame();
+    setTimeout(advance, 0);
+  }
+  function start() { setTimeout(advance, 0); }
+  if (document.readyState === 'complete') start(); else window.addEventListener('load', start);
+})();
+
+</script>
+  <script>
+/* Layers of dry pigment, atmospheric scattering, land and cloud cover. */
+const Paint = (() => {
+  const W = 540, H = 960;
+  function random(seed) {
+    let s = seed >>> 0;
+    return () => {
+      s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
+      return s / 4294967296;
+    };
+  }
+  function canvas(w, h) {
+    const c = document.createElement('canvas');
+    c.width = w; c.height = h;
+    return c;
+  }
+  const clamp = (v, lo = 0, hi = 1) => Math.max(lo, Math.min(hi, v));
+  const mix = (a, b, t) => a + (b - a) * t;
+  function smooth(a, b, x) {
+    const f = clamp((x - a) / (b - a));
+    return f * f * (3 - 2 * f);
+  }
+  const rng = random(6357);
+  const field = Float32Array.from({length: 65536}, () => rng());
+  function noise(x, y) {
+    const ix = Math.floor(x), iy = Math.floor(y);
+    let u = x - ix, v = y - iy;
+    u *= u * (3 - 2 * u); v *= v * (3 - 2 * v);
+    const a = (ix & 255) | ((iy & 255) << 8);
+    const b = ((ix + 1) & 255) | ((iy & 255) << 8);
+    return mix(mix(field[a], field[b], u),
+      mix(field[(a + 256) & 65535], field[(b + 256) & 65535], u), v);
+  }
+  function fb(x, y) {
+    return noise(x, y) * .47 + noise(1.83*x+.82*y, 1.83*y-.82*x) * .264 +
+      noise(3.1*x-2.8*y+17, 3.1*y+2.8*x) * .143 +
+      noise(8.5*x+.9*y, 8.5*y-.9*x) * .079 + noise(x*18, y*18) * .044;
+  }
+  // Disc centres are deliberately outside the print. The tangent changes in each view.
+  const worlds = [
+    {cx:-1034, cy:963, r:1280, shift:12, sea:[19,63,102], land:[94,98,82], cloud:[219,231,230]},
+    {cx:-120, cy:1945, r:1680, shift:75, sea:[64,91,111], land:[150,145,113], cloud:[229,222,200]},
+    {cx:253, cy:1920, r:1260, shift:109, sea:[36,55,102], land:[94,104,137], cloud:[205,208,224]}
+  ];
+  function background(view) {
+    const s = 1.4, c = canvas(Math.round(W*s), Math.round(H*s));
+    const ctx = c.getContext('2d');
+    const im = ctx.createImageData(c.width, c.height), out = im.data;
+    const w = worlds[view], wide = view === 2, rand = random(841 + view);
+    let i = 0;
+    for (let py = 0; py < c.height; py++) {
+      const y = py/s, ny = (w.cy-y)/w.r;
+      for (let px = 0; px < c.width; px++, i+=4) {
+        const x = px/s, nx = (x-w.cx)/w.r;
+        const d2 = nx*nx + ny*ny, limb = (Math.sqrt(d2)-1)*w.r;
+        const grain = (rand()+rand()-1)*10;
+        let r, g, b;
+        if (limb > 0) {
+          const v = fb(x*.009 + view*24, y*.007);
+          if (wide) {
+            const lane = (y - (441 - .41*(x-245) + 24*Math.sin(x/128)))/108;
+            const mist = Math.exp(-lane*lane*1.2) * (.26+v*1.03);
+            const distance = ((x-271)/102)**2 + ((y-420)/84)**2;
+            const hot = Math.exp(-distance*.55) * (.66+v*.59);
+            r = 13+13*v+mist*6+hot*246;
+            g = 13+9*v+mist*83+hot*172;
+            b = 25+16*v+mist*150+hot*104;
+          } else {
+            const lane = (y - (view === 0 ? 230+.59*x : 80-.22*x))/155;
+            const haze = Math.exp(-lane*lane)*Math.max(0,v-.30)*1.7;
+            r = 8+v*12+haze*3; g = 12+v*13+haze*13; b = 20+v*19+haze*42;
+          }
+          const halo = Math.exp(-limb/(wide ? 10 : 6));
+          const blue = Math.exp(-limb/(wide ? 24 : 13));
+          r += halo*43; g += halo*128 + blue*13; b += halo*137 + blue*31;
+        } else {
+          const nz = Math.sqrt(Math.max(0,1-d2));
+          // Spherical coordinates compress the cloud fields into filaments at the limb.
+          const u = Math.atan2(nx,nz)*8.3 + w.shift, v = Math.asin(clamp(ny,-1,1))*9.4;
+          const bentX = u + 1.7*noise(u*.7+1,v*.86), bentY = v + 2.5*noise(u*.55,v*.72+8);
+          const shore = fb(bentX*1.53, bentY*1.53);
+          const land = smooth(.504,.527,shore), shelf = smooth(.46,.504,shore)*(1-land);
+          const relief = (fb(5.6*bentX,5.6*bentY)-.5)*43;
+          const L = .58 + .37*clamp(nx*.21+ny*.73+nz*.45) + .07*shore;
+          r = (mix(w.sea[0],w.land[0]+relief,land)+8*shelf)*L;
+          g = (mix(w.sea[1],w.land[1]+relief,land)+21*shelf)*L;
+          b = (mix(w.sea[2],w.land[2]+relief,land)+18*shelf)*L;
+          const turn = 5.9*noise(u*.70+31,v*.55) + .75*Math.sin(bentX*1.5);
+          const ax = u*2.0 + 1.45*Math.cos(turn), ay = v*3.1 + 2.7*Math.sin(turn);
+          const cumulus = fb(ax,ay), filament = fb(ax*2.15+.8*cumulus,ay*2.65+turn*2);
+          const cvr = smooth(.403,.65,cumulus+(filament-.51)*.40);
+          const cirrus = .31 * smooth(.49,.69,fb(u*3.2+turn*2,v*10.3+10*Math.sin(u*.8)));
+          const shade = .77 + .24*smooth(.42,.68,filament+.25*(cumulus-.42));
+          const cloud = clamp(cvr*.94 + cirrus);
+          r = mix(r,w.cloud[0]*shade,cloud);
+          g = mix(g,w.cloud[1]*shade,cloud);
+          b = mix(b,w.cloud[2]*shade,cloud);
+          const air = Math.exp(limb/(wide ? 31 : 17));
+          const edge = Math.exp(limb/2.8);
+          r = mix(r, wide?238:152,air*.86)+edge*32;
+          g = mix(g, wide?232:211,air*.86)+edge*27;
+          b = mix(b, wide?223:238,air*.86)+edge*17;
+        }
+        const edgeDim = 1-.11*((x/W-.5)**2+(y/H-.5)**2)*1.8;
+        out[i] = r*edgeDim+grain; out[i+1] = g*edgeDim+grain; out[i+2] = b*edgeDim+grain; out[i+3] = 255;
+      }
+    }
+    ctx.putImageData(im,0,0);
+    ctx.scale(s,s);
+    const specks = wide ? 7150 : 2780;
+    for (let j=0;j<specks;j++) {
+      const x=rand()*W, y=rand()*H;
+      if (Math.hypot(x-w.cx,y-w.cy) < w.r+2) continue;
+      const bright=rand()**4, rad=.14+bright*(wide ? .78 : .69);
+      ctx.fillStyle = rand()<.24 ? 'rgb(243,207,174)' : 'rgb(207,224,236)';
+      ctx.globalAlpha = .13+bright*.78;
+      ctx.beginPath(); ctx.arc(x,y,rad,0,2*Math.PI); ctx.fill();
+      if (bright>.996) {
+        const halo = ctx.createRadialGradient(x,y,0,x,y,4.6);
+        halo.addColorStop(0,'rgba(200,234,255,.8)');
+        halo.addColorStop(.22,'rgba(133,200,248,.26)');
+        halo.addColorStop(1,'rgba(93,175,239,0)');
+        ctx.fillStyle=halo; ctx.fillRect(x-5,y-5,10,10);
+      }
+    }
+    ctx.globalAlpha=1;
+    return c;
+  }
+
+  function eclipsed(radius, minor=false) {
+    const d = Math.ceil(radius*2+24), s = 2, c = canvas(d*s,d*s), ctx = c.getContext('2d');
+    const img=ctx.createImageData(c.width,c.height), data=img.data;
+    const rand=random(minor?997:1099);
+    for(let y=0, i=0;y<c.height;y++) {
+      for(let x=0;x<c.width;x++,i+=4) {
+        const u=(x/s-d/2)/radius, v=(y/s-d/2)/radius;
+        const h=Math.hypot(u,v), edge=(1-h)*radius;
+        if (edge < -8) continue;
+        const facing=clamp((v*.974-u*.225)/(h||1));
+        const nz=Math.sqrt(Math.max(0,1-h*h));
+        const flame=Math.exp(-Math.max(edge,0)/(minor?1.7:4.1))*facing**2.8;
+        const core=Math.exp(-Math.max(edge,0)/.93)*facing**1.7;
+        const pat=fb(u*3.4+37,v*7.8+nz*2)*6+(rand()-.5)*4;
+        data[i]=13+pat+flame*204+core*72;
+        data[i+1]=14+pat*.55+flame*(minor?106:62)+core*107;
+        data[i+2]=24+pat*.82+flame*14+core*58;
+        data[i+3]=edge>=0 ? 255 : 255*Math.exp(edge/(minor?.9:1.9))*facing**2.7;
+      }
+    }
+    ctx.putImageData(img,0,0);
+    return c;
+  }
+  function paper() {
+    const c = canvas(256,256), ctx=c.getContext('2d'), im=ctx.createImageData(256,256);
+    const rand=random(552);
+    for(let i=0;i<im.data.length;i+=4) {
+      const white=rand()>.51;
+      im.data[i]=white?255:4; im.data[i+1]=white?246:12; im.data[i+2]=white?226:24;
+      im.data[i+3]=Math.floor(rand()**1.4*32);
+    }
+    ctx.putImageData(im,0,0); return c;
+  }
+  return {W,H,canvas,random,clamp,mix,smooth,background,eclipsed,paper};
+})();
+
+</script>
+  <script>
+/* A small orthographic plate renderer. Painted UV maps, smooth normals and
+   a light-space depth buffer keep ribs, seams and their cast shadows distinct. */
+const Metal = (() => {
+  const add=(a,b)=>a.map((v,i)=>v+b[i]);
+  const sub=(a,b)=>a.map((v,i)=>v-b[i]);
+  const mul=(v,k)=>v.map(x=>x*k);
+  const dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
+  const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
+  const unit=a=>mul(a,1/(Math.hypot(...a)||1));
+  const rand=Paint.random(1187);
+  function atlas(w,h,paint) {
+    const c=Paint.canvas(w,h),g=c.getContext('2d');
+    paint(g,w,h);
+    const im=g.getImageData(0,0,w,h);
+    for(let i=0;i<im.data.length;i+=4) {
+      const grit=(rand()+rand()-1)*11;
+      im.data[i]+=grit; im.data[i+1]+=grit; im.data[i+2]+=grit;
+    }
+    return {w,h,data:im.data};
+  }
+  function panels(g,w,h) {
+    g.fillStyle='#cecec3';g.fillRect(0,0,w,h);
+    const cols=12,rows=12;
+    for(let iy=0;iy<rows;iy++) for(let ix=0;ix<cols;ix++) {
+      const x=ix*w/cols,y=iy*h/rows, a=w/cols, b=h/rows;
+      const t=213+Math.floor(30*rand());
+      g.fillStyle='rgb('+t+','+t+','+(t-4)+')';
+      g.fillRect(x+1,y+1,a-1,b-1);
+      g.strokeStyle='rgba(63,74,78,.58)';g.lineWidth=.9;
+      g.strokeRect(x+1,y+1,a-2,b-2);
+      g.fillStyle='rgba(244,244,233,.8)';g.fillRect(x+2,y+2,a-4,1.4);
+      const kind=rand();
+      if(kind<.13) {
+        g.fillStyle='#52606a';g.fillRect(x+.16*a,y+.2*b,a*.65,b*.56);
+        g.fillStyle='#a5afac';
+        for(let j=0;j<8;j++)g.fillRect(x+.18*a+j*a*.077,y+.23*b,1.6,.49*b);
+      } else if(kind<.42) {
+        g.strokeStyle='#9b9e98';g.strokeRect(x+a*.13,y+b*.16,a*.57,b*.65);
+        g.fillStyle='#737b7c';g.fillRect(x+.59*a,y+.42*b,a*.04,b*.19);
+      }
+      g.fillStyle='#858986';
+      for(const dx of [4,a-5]) for(const dy of [4,b-5])g.fillRect(x+dx,y+dy,1.9,1.9);
+      if(rand()<.26) {
+        g.fillStyle='#887346';g.fillRect(x+a*.15,y+b*.7,a*.28,b*.11);
+        g.fillStyle='#4c5357';g.fillRect(x+a*.16,y+b*.83,a*.39,1.3);
+      }
+    }
+  }
+  function solar(g,w,h) {
+    g.fillStyle='#788b9a';g.fillRect(0,0,w,h);
+    const cols=6, rows=9, cw=w/cols,ch=h/rows;
+    for(let j=0;j<rows;j++)for(let i=0;i<cols;i++) {
+      const x=i*cw+1.5,y=j*ch+1.6,a=cw-3,b=ch-3.2,v=rand(),cut=3;
+      const blue=g.createLinearGradient(x,y,x+a,y+b);
+      blue.addColorStop(0,'rgb('+Math.round(28+v*32)+','+Math.round(61+v*34)+','+Math.round(104+v*45)+')');
+      blue.addColorStop(1,'rgb('+Math.round(32+v*26)+','+Math.round(83+v*37)+','+Math.round(152+v*47)+')');
+      g.fillStyle=blue;g.beginPath();g.moveTo(x+cut,y);g.lineTo(x+a-cut,y);g.lineTo(x+a,y+cut);
+      g.lineTo(x+a,y+b-cut);g.lineTo(x+a-cut,y+b);g.lineTo(x+cut,y+b);
+      g.lineTo(x,y+b-cut);g.lineTo(x,y+cut);g.closePath();g.fill();
+      g.fillStyle='rgba(164,195,207,.36)';
+      for(let l=1;l<13;l++)g.fillRect(x+3,y+b*l/13,a-6,.72);
+      g.fillStyle='#a4abb1';g.fillRect(x+a*.5,y+1,1.25,b-2);
+    }
+    g.strokeStyle='#d6dedc';g.lineWidth=5;g.strokeRect(1,1,w-2,h-2);
+  }
+  function ribs(g,w,h) {
+    g.fillStyle='#707a81';g.fillRect(0,0,w,h);
+    for(let x=0;x<w;x+=8) {
+      g.fillStyle='#3c4b58';g.fillRect(x,0,2,h);
+      g.fillStyle='#d8dfdc';g.fillRect(x+2,0,2,h);
+      g.fillStyle='#b7c4c6';g.fillRect(x+4,0,2,h);
+    }
+  }
+  function foil(g,w,h) {
+    g.fillStyle='#b4914c';g.fillRect(0,0,w,h);
+    for(let n=0;n<2500;n++) {
+      const x=rand()*w,y=rand()*h,k=rand()*20+4;
+      g.fillStyle=rand()>.45?'rgba(255,222,149,.27)':'rgba(92,65,34,.24)';
+      g.beginPath();g.moveTo(x,y);g.lineTo(x+k,y-k*.38);g.lineTo(x+rand()*k,y+k*rand());g.fill();
+    }
+  }
+  const tHull=atlas(768,768,panels), tCells=atlas(384,576,solar), tFins=atlas(256,128,ribs), tFoil=atlas(256,256,foil);
+  const mat=(c,tex=null,spec=30,glow=0)=>({c,tex,spec,glow});
+  const m={
+    alloy:mat([192,210,219],tHull,72), shell:mat([251,247,223],tHull,55),
+    ivory:mat([231,229,208],null,38), silver:mat([190,207,213],null,85),
+    rail:mat([171,192,205],null,85), graphite:mat([47,59,72],null,32),
+    black:mat([23,31,43],null,20), ceramic:mat([216,209,180],tHull,30),
+    ridge:mat([222,229,223],tFins,52), solar:mat([247,252,255],tCells,14),
+    navy:mat([45,71,103],null,37), glass:mat([32,69,84],null,82),
+    foil:mat([255,240,196],tFoil,63), ochre:mat([184,128,57],null,29),
+    red:mat([162,67,44],null,29), lamp:mat([255,198,116],null,14,.56),
+    blueLamp:mat([153,207,221],null,26,.38), white:mat([247,242,219],null,40)
+  };
+  const uv=[[0,0],[1,0],[1,1],[0,1]];
+  class Mesh {
+    constructor() {this.vertices=[];this.faces=[];}
+    face(points,material,coords=uv,normals=null) {
+      const base=this.vertices.length;
+      const n=normals?null:unit(cross(sub(points[1],points[0]),sub(points[2],points[0])));
+      points.forEach((p,i)=>this.vertices.push([...p,...(normals?normals[i]:n),...coords[i]]));
+      this.faces.push([base,base+1,base+2,material]);
+      if(points.length===4)this.faces.push([base,base+2,base+3,material]);
+    }
+  }
+  function rotation(yaw,pitch,roll) {
+    const cy=Math.cos(yaw),sy=Math.sin(yaw),cp=Math.cos(pitch),sp=Math.sin(pitch),cr=Math.cos(roll),sr=Math.sin(roll);
+    return (a,b,c)=>{
+      const x=cy*a+sy*c,z=-sy*a+cy*c,y=cp*b-sp*z;
+      return [x*cr+y*sr,y*cr-x*sr,sp*b+cp*z];
+    };
+  }
+  function limits(verts,x,y) {
+    let left=Infinity,right=-Infinity,bottom=Infinity,top=-Infinity;
+    for(const v of verts) {
+      left=Math.min(left,v[x]);right=Math.max(right,v[x]);
+      bottom=Math.min(bottom,v[y]);top=Math.max(top,v[y]);
+    }
+    return {left,right,bottom,top};
+  }
+  function raster(mesh, pose, sun, options={}) {
+    const spin=rotation(...pose),L=unit(sun),h=unit(add(L,[0,0,1]));
+    const side=unit(cross([0,1,0],L)),up=cross(L,side);
+    const verts=mesh.vertices.map(v=>{
+      const p=spin(v[0],v[1],v[2]),n=spin(v[3],v[4],v[5]);
+      return [p[0],-p[1],p[2],dot(side,p),dot(up,p),dot(L,p),v[6],v[7],
+        Math.max(0,dot(n,L)),Math.pow(Math.max(0,dot(n,h)),19),
+        Math.pow(1-Math.min(1,Math.abs(n[2])),3)];
+    });
+    const scale=options.scale||2.1, bounds=limits(verts,0,1),map=limits(verts,3,4);
+    const left=Math.floor(bounds.left)-2,top=Math.floor(bounds.bottom)-2;
+    const w=Math.ceil((bounds.right-left+2)*scale), ht=Math.ceil((bounds.top-top+2)*scale);
+    const ss=2.2,sw=Math.ceil((map.right-map.left)*ss)+5,sh=Math.ceil((map.top-map.bottom)*ss)+5;
+    const shadow=new Float32Array(sw*sh).fill(-1e9),zBuffer=new Float32Array(w*ht).fill(-1e9);
+    for(const v of verts) {
+      v[0]=(v[0]-left)*scale;v[1]=(v[1]-top)*scale;
+      v[3]=(v[3]-map.left)*ss+2;v[4]=(v[4]-map.bottom)*ss+2;
+    }
+    const c=Paint.canvas(w,ht),ctx=c.getContext('2d'),img=ctx.createImageData(w,ht),data=img.data;
+    const ambient=options.ambient??.31, exposure=options.exposure??1;
+    function pass(lightPass) {
+      const q=lightPass?3:0,r=q+1,s=q+2;
+      const width=lightPass?sw:w,height=lightPass?sh:ht,buffer=lightPass?shadow:zBuffer;
+      for(const tri of mesh.faces) {
+        const a=verts[tri[0]],b=verts[tri[1]],d=verts[tri[2]],mat=tri[3],tex=mat.tex;
+        const abx=b[q]-a[q],aby=b[r]-a[r],adx=d[q]-a[q],ady=d[r]-a[r];
+        const det=abx*ady-aby*adx;
+        if(Math.abs(det)<.0001)continue;
+        const minX=Math.max(0,Math.ceil(Math.min(a[q],b[q],d[q])-.5));
+        const maxX=Math.min(width-1,Math.floor(Math.max(a[q],b[q],d[q])-.5));
+        const minY=Math.max(0,Math.ceil(Math.min(a[r],b[r],d[r])-.5));
+        const maxY=Math.min(height-1,Math.floor(Math.max(a[r],b[r],d[r])-.5));
+        const db=ady/det,dd=-aby/det, dzB=b[s]-a[s],dzD=d[s]-a[s];
+        for(let y=minY;y<=maxY;y++) {
+          const dy=y+.5-a[r],dx=minX+.5-a[q];
+          let wb=(dx*ady-dy*adx)/det,wd=(abx*dy-aby*dx)/det;
+          for(let x=minX,idx=y*width+x;x<=maxX;x++,idx++,wb+=db,wd+=dd) {
+            if(wb<-.00001||wd<-.00001||wb+wd>1.00001)continue;
+            const z=a[s]+wb*dzB+wd*dzD;
+            if(z<buffer[idx])continue;
+            buffer[idx]=z;
+            if(lightPass)continue;
+            const wa=1-wb-wd;
+            const lx=wa*a[3]+wb*b[3]+wd*d[3],ly=wa*a[4]+wb*b[4]+wd*d[4];
+            const lz=wa*a[5]+wb*b[5]+wd*d[5]+1.15,li=(ly|0)*sw+(lx|0);
+            const soft=.17+.2075*((lz>=shadow[li])+(lz>=shadow[li-1])+(lz>=shadow[li+sw])+(lz>=shadow[li+sw-1]));
+            const diff=(wa*a[8]+wb*b[8]+wd*d[8])*soft;
+            const gloss=(wa*a[9]+wb*b[9]+wd*d[9])*mat.spec*soft;
+            const rim=(wa*a[10]+wb*b[10]+wd*d[10])*11;
+            const k=(ambient+diff*.88+mat.glow)*exposure;
+            let R=mat.c[0],G=mat.c[1],B=mat.c[2];
+            if(tex) {
+              const u=wa*a[6]+wb*b[6]+wd*d[6],v=wa*a[7]+wb*b[7]+wd*d[7];
+              const ti=4*((((v-Math.floor(v))*tex.h)|0)*tex.w+(((u-Math.floor(u))*tex.w)|0));
+              R*=tex.data[ti]/255;G*=tex.data[ti+1]/255;B*=tex.data[ti+2]/255;
+            }
+            const out=4*idx;
+            data[out]=R*(k+diff*.045)+gloss+rim*.64;
+            data[out+1]=G*k+gloss*.96+rim*.92;
+            data[out+2]=B*(k+.048-diff*.09)+gloss*.88+rim+2;
+            data[out+3]=255;
+          }
+        }
+      }
+    }
+    pass(true);pass(false);
+    ctx.putImageData(img,0,0);
+    return {c,left,top,width:w/scale,height:ht/scale};
+  }
+  return {add,sub,mul,dot,cross,unit,m,Mesh,raster};
+})();
+
+</script>
+  <script>
+/* The structures are assembled in ship coordinates; +X is the long axis
+   of the first workshop and +Z is the axle of the wheel. */
+const Station = (() => {
+  const {add,sub,mul,dot,cross,unit,m,Mesh,raster}=Metal;
+  const TAU=Math.PI*2;
+  function frame(direction) {
+    const axis=unit(direction),ref=Math.abs(axis[1])>.90?[0,0,1]:[0,1,0];
+    const v=unit(sub(ref,mul(axis,dot(ref,axis))));
+    return [axis,v,cross(axis,v)];
+  }
+  function turned(mesh,origin,direction,profile,material,opts={}) {
+    const [axis,V,B]=frame(direction),count=opts.sides||40;
+    const radial=Array.from({length:count+1},(_,i)=>add(mul(V,Math.cos(TAU*i/count)),mul(B,Math.sin(TAU*i/count))));
+    const p=(i,x,r)=>add(add(origin,mul(axis,x)),mul(radial[i],r));
+    const x0=profile[0][0],x1=profile[profile.length-1][0];
+    for(let j=1;j<profile.length;j++) {
+      const [x,r,skin]=profile[j-1],[xx,rr]=profile[j], dx=xx-x,dr=rr-r;
+      const u=(x-x0)/(x1-x0), uu=(xx-x0)/(x1-x0);
+      for(let i=0;i<count;i++) {
+        if(opts.cut&&opts.cut((x+xx)/2,TAU*(i+.5)/count))continue;
+        const pts=[p(i,x,r),p(i,xx,rr),p(i+1,xx,rr),p(i+1,x,r)];
+        const n=unit(sub(mul(radial[i],dx),mul(axis,dr))),nn=unit(sub(mul(radial[i+1],dx),mul(axis,dr)));
+        mesh.face(pts,skin||material,[[u,i/count],[uu,i/count],[uu,(i+1)/count],[u,(i+1)/count]],[n,n,nn,nn]);
+      }
+    }
+    if(opts.open)return;
+    for(const end of [0,profile.length-1]) {
+      const [x,r]=profile[end],normal=mul(axis,end?1:-1),center=add(origin,mul(axis,x));
+      for(let i=0;i<count;i++) {
+        const a=TAU*i/count,b=TAU*(i+1)/count;
+        mesh.face([center,p(i,x,r),p(i+1,x,r)],opts.cap||material,
+          [[.5,.5],[.5+.49*Math.cos(a),.5+.49*Math.sin(a)],[.5+.49*Math.cos(b),.5+.49*Math.sin(b)]],
+          [normal,normal,normal]);
+      }
+    }
+  }
+  function rod(mesh,a,b,r,skin=m.rail,sides=7) {
+    const diff=sub(b,a),length=Math.hypot(...diff);
+    if(length<.0001)return;
+    turned(mesh,a,diff,[[0,r],[length,r]],skin,{sides,open:true});
+  }
+  // A box specified by its three half axes. Both faces of a deployed blanket
+  // have cells; the four narrow edges expose the aluminium perimeter.
+  function billet(mesh,center,A,B,C,material,ends=material) {
+    const points=[[-1,-1,-1],[1,-1,-1],[1,1,-1],[-1,1,-1],[-1,-1,1],[1,-1,1],[1,1,1],[-1,1,1]]
+      .map(([i,j,k])=>add(center,add(mul(A,i),add(mul(B,j),mul(C,k)))));
+    const faces=[[3,2,1,0],[4,5,6,7],[0,1,5,4],[2,3,7,6],[1,2,6,5],[3,0,4,7]];
+    faces.forEach((indices,i)=>{
+      const pts=indices.map(k=>points[k]);
+      let n=unit(cross(sub(pts[1],pts[0]),sub(pts[2],pts[0])));
+      if(dot(n,sub(pts[0],center))<0)n=mul(n,-1);
+      mesh.face(pts,i<2?ends:material,undefined,[n,n,n,n]);
+    });
+  }
+  function box(mesh,p,w,h,d,skin,front=skin) {
+    billet(mesh,p,[w/2,0,0],[0,h/2,0],[0,0,d/2],skin,front);
+  }
+  function truss(mesh,start,end,width,height,bays,thickness=1,skin=m.rail) {
+    const delta=sub(end,start),[,V,B]=frame(delta);
+    function corner(j,v,b) {
+      return add(add(start,mul(delta,j/bays)),add(mul(V,v*height/2),mul(B,b*width/2)));
+    }
+    const corners=[[-1,-1],[1,-1],[1,1],[-1,1]];
+    for(let j=0;j<=bays;j++) {
+      for(let k=0;k<4;k++) {
+        const pair=corners[k],next=corners[(k+1)%4],p=corner(j,...pair),q=corner(j,...next);
+        rod(mesh,p,q,thickness*.75,skin,5);
+        if(j===bays)continue;
+        rod(mesh,p,corner(j+1,...pair),thickness,skin,6);
+        if((j+k)%2)rod(mesh,q,corner(j+1,...pair),thickness*.51,skin,5);
+        else rod(mesh,p,corner(j+1,...next),thickness*.51,skin,5);
+      }
+    }
+  }
+  function array(mesh,start,span,across,panes,width,air=2.7) {
+    const S=unit(span),A=unit(across),N=unit(cross(A,S));
+    const len=Math.hypot(...span)/panes;
+    for(let j=0;j<panes;j++) {
+      const mid=add(start,mul(S,len*(j+.5)));
+      const corner=add(mid,mul(S,-len*.5+air/2));
+      billet(mesh,mid,mul(A,width/2),mul(S,(len-air)/2),mul(N,.62),m.silver,m.solar);
+      rod(mesh,add(corner,mul(A,-width/2)),add(corner,mul(A,width/2)),.72,m.silver,6);
+      for(const e of [-1,1]) {
+        const p=add(corner,mul(A,width*.5*e));
+        rod(mesh,p,add(p,mul(S,len-air)),.59,m.rail,5);
+      }
+      const hinge=add(corner,mul(N,-1.8));
+      rod(mesh,add(hinge,mul(A,-width*.14)),add(hinge,mul(A,width*.14)),1.8,m.ochre,8);
+    }
+    rod(mesh,add(start,mul(N,-2)),add(add(start,span),mul(N,-2)),1.37,m.silver);
+  }
+  function dish(mesh,center,direction,radius) {
+    const [axis,V,B]=frame(direction),rings=5,count=28;
+    for(let j=0;j<rings;j++)for(let i=0;i<count;i++) {
+      const pt=(k,l)=>{
+        const t=k/rings,a=TAU*l/count;
+        return add(center,add(mul(axis,radius*.31*t*t),add(mul(V,t*radius*Math.cos(a)),mul(B,t*radius*Math.sin(a)))));
+      };
+      const pts=[pt(j+1,i),pt(j+1,i+1),pt(j,i+1),pt(j,i)];
+      mesh.face(pts,i%7===0?m.silver:m.ivory);
+    }
+    const feed=add(center,mul(axis,radius*.85));
+    for(let i=0;i<3;i++) {
+      const a=TAU*i/3;
+      rod(mesh,add(center,add(mul(axis,radius*.31),add(mul(V,radius*Math.cos(a)),mul(B,radius*Math.sin(a))))),feed,.43,m.graphite);
+    }
+    turned(mesh,feed,axis,[[-1,1.2],[2,1.2]],m.foil,{sides:8});
+  }
+  function workshop() {
+    const mesh=new Mesh(),X=[1,0,0];
+    const hull=(prof,mat,opts={})=>turned(mesh,[0,0,0],X,prof,mat,opts);
+    // Docked, tapered command craft, a dark engine throat and fluted service drum.
+    hull([[-243,20],[-240,20],[-214,11],[-211,12]],m.graphite);
+    hull([[-244,20.4],[-242.4,20.4]],m.silver,{cap:m.black});
+    hull([[-217,13],[-212,22,m.ridge],[-207,28],[-202,30,m.ridge],[-189,30],
+      [-187,31,m.navy],[-178,31,m.alloy],[-155,30],[-150,29,m.ridge],[-142,29],[-139,28],
+      [-111,14,m.black],[-108,13]],m.alloy);
+    for(const x of [-202,-185,-153,-141])hull([[x,30.2],[x+1.5,30.4]],m.silver);
+    for(const k of [0,1,2]) {
+      const x=-138+5.1*k,r=26.4-2.45*k;
+      box(mesh,[x,7,r-.3],3.4,6,1.2,m.glass);
+    }
+    hull([[-111,13],[-107,16,m.foil],[-103,16,m.black],[-98,15],[-92,22],
+      [-86,37,m.ridge],[-75,40,m.alloy],[-52,40],[-48,37,m.black],[-45,32]],m.alloy);
+    // Open service truss exposes the silver transfer tunnel and its coupling rings.
+    hull([[-49,18],[-42,20],[-35,20,m.ridge],[-32,17],[-7,17,m.navy],[-4,18],
+      [1,19,m.alloy],[24,19,m.ridge],[30,19,m.shell],[44,17],[53,19]],m.shell);
+    truss(mesh,[-53,0,0],[49,0,0],52,55,3,1.7);
+    for(const x of [-37,-5,24,42])hull([[x,19.2],[x+2.2,19.2]],m.ridge);
+    // Workshop shell with a genuine sector cut through the cylindrical wall.
+    const section=(x,a)=>x>77&&x<190&&a>TAU*3/56&&a<TAU*25/56;
+    hull([[46,26,m.foil],[52,35,m.ridge],[57,41,m.shell],[67,46,m.ochre],[71,46,m.shell],
+      [77,46],[101,46],[127,46],[158,46],[190,46,m.shell],[198,46,m.navy],
+      [204,46,m.ridge],[219,45],[224,42,m.graphite],[230,37]],m.shell,{cut:section,sides:56,cap:m.ridge});
+    hull([[229,30],[234,26],[238,23]],m.silver,{cap:m.graphite});
+    hull([[237.5,19],[239,19]],m.ridge,{cap:m.navy});
+    for(const x of [56,69,195,203,220]) {
+      const r=x===56?41:x===220?45:46.55;
+      hull([[x,r],[x+1.65,r]],m.rail);
+    }
+    // Revealed pressure bulkheads, lined floor, equipment desks and storage racks.
+    for(const x of [78,126,189]) {
+      const r=x===126?40.5:43;
+      hull([[x-1.5,r],[x+1.5,r]],m.ivory,{cap:m.ceramic});
+      turned(mesh,[x+1.6,0,0],X,[[0,12],[1,12]],m.graphite,{cap:m.foil});
+    }
+    box(mesh,[133,-25,5],111,2.5,59,m.ochre,m.ceramic);
+    box(mesh,[134,2,-23],108,49,2,m.ceramic);
+    for(let i=0;i<8;i++) {
+      const x=84+i*14;
+      box(mesh,[x,-23,4],12.7,1.3,45,i%3===0?m.ochre:m.ceramic);
+      box(mesh,[x,16,-19],12,12,6,i%3===0?m.foil:m.white);
+      box(mesh,[x,15,-15.5],8,2.4,1.2,m.graphite);
+      box(mesh,[x,-2,-14],12.9,18,12,m.ivory,m.ridge);
+    }
+    for(const x of [91,107,145,175]) {
+      box(mesh,[x,-15,1],12,14,9,m.ochre,m.ceramic);
+      box(mesh,[x,-7,3],14,2,13,m.ivory);
+      box(mesh,[x,-3,-.5],9,6,2.4,m.navy);
+      box(mesh,[x,-2.5,1],6.7,3.3,.8,m.blueLamp);
+      rod(mesh,[x+3,-23,14],[x+3,-15,14],1,m.rail);
+      box(mesh,[x+3,-15,14],6,1.4,6,m.foil);
+    }
+    for(const x of [114,156,170]) {
+      turned(mesh,[x,-12,-3],[0,1,0],[[0,3.6],[13,3.6],[15,2]],m.white,{sides:12});
+    }
+    for(const a of [TAU*3/56,TAU*25/56]) {
+      const y=46*Math.cos(a),z=46*Math.sin(a);
+      rod(mesh,[77,y,z],[190,y,z],1.55,m.foil);
+      rod(mesh,[78,y-2.2,z-1.9],[190,y-2.2,z-1.9],.88,m.ivory);
+    }
+    // Two broad segmented wings and their offset hinge boxes.
+    for(const side of [-1,1]) {
+      const p=[137,side*42,-9],start=[137,side*61,-15-side*9];
+      rod(mesh,p,start,4.4,m.ridge,16);
+      box(mesh,start,17,6,11,m.foil);
+      array(mesh,start,[0,side*138,-side*61],[1,0,0],3,110,2.4);
+    }
+    // Secondary cruciform observatory and triangulated saddle.
+    const head=[-58,65,-15];
+    for(const x of [-81,-39])for(const z of [-25,20])rod(mesh,[x,23,z],add(head,[(x+60)*.42,-4,(z+2)*.45]),1.65);
+    truss(mesh,[-60,36,-8],head,15,17,2,1.2);
+    box(mesh,head,29,19,26,m.silver,m.ridge);
+    for(const [span,across,width,n] of [
+      [[61,120,-20],[.89,-.45,0],31,4],[[-49,-89,21],[.875,-.48,0],26,3],
+      [[-102,51,5],[.43,.85,.3],31,3],[[98,-50,-9],[.46,.87,.14],27,3]
+    ]) {
+      const a=add(head,mul(unit(span),15));
+      rod(mesh,head,a,2.1,m.ochre);
+      array(mesh,a,span,across,n,width);
+    }
+    turned(mesh,[-62,-12,32],[0,-.18,1],[[0,13],[7,15],[14,14],[15,11]],m.alloy,{cap:m.black});
+    rod(mesh,[-47,-31,0],[-45,-99,25],.98,m.rail);
+    rod(mesh,[-45,-99,25],[-43,-157,38],.50,m.ivory);
+    dish(mesh,[-69,67,7],[-.5,.53,.67],12);
+    return mesh;
+  }
+  function wheel() {
+    const mesh=new Mesh(),R=219,Z=[0,0,1];
+    const section=[
+      [-18,11,m.ceramic],[-13,19,m.shell],[9,19,m.ivory],[17,15,m.ridge],[21,11,m.silver],
+      [22,8,m.graphite],[22,4,m.navy],[22,-4,m.black],[21,-8,m.rail],[20,-11,m.shell],
+      [16,-18,m.ceramic],[10,-20,m.shell],[-11,-20,m.ivory],[-18,-14,m.graphite],[-19,-6,m.black],[-19,6,m.ceramic]
+    ];
+    const sectors=96;
+    for(let i=0;i<sectors;i++) {
+      const a=TAU*i/sectors,b=TAU*(i+1)/sectors,U=[Math.cos(a),Math.sin(a),0],V=[Math.cos(b),Math.sin(b),0];
+      function arc(vec,r,z) {return [vec[0]*(R+r),vec[1]*(R+r),z];}
+      for(let j=0;j<section.length;j++) {
+        const [r,z,skin]=section[j],[rr,zz]=section[(j+1)%section.length];
+        const na=unit(add(mul(U,z-zz),mul(Z,rr-r))),nb=unit(add(mul(V,z-zz),mul(Z,rr-r)));
+        const u=i/12,v=(j%4)/4;
+        mesh.face([arc(U,r,z),arc(V,r,z),arc(V,rr,zz),arc(U,rr,zz)],skin,
+          [[u,v],[u+1/12,v],[u+1/12,v+.25],[u,v+.25]],[na,nb,nb,na]);
+      }
+      const f=a+TAU*.5/sectors,E=[Math.cos(f),Math.sin(f),0],T=[-E[1],E[0],0];
+      // Paired portholes in an inset dark ribbon, with broken glints along the rim.
+      if(i%8!==0) {
+        const win=add(mul(E,R+22.1),[0,0,1.6]);
+        billet(mesh,win,mul(T,2.05),[0,0,1.45],mul(E,.22),m.black,i%7===2?m.lamp:m.blueLamp);
+      }
+      if(i%4===0) {
+        const a0=arc(E,-12,19.55),b0=arc(E,10,19.55);
+        rod(mesh,a0,b0,.57,m.graphite,5);
+        rod(mesh,add(a0,mul(T,1.4)),add(b0,mul(T,1.4)),.50,m.silver,5);
+      }
+      if(i%12===5) {
+        const top=arc(E,4,19.8);
+        billet(mesh,top,mul(T,6.0),mul(E,4.8),[0,0,.8],m.graphite,m.ridge);
+        const base=arc(E,20,-10);
+        billet(mesh,base,mul(T,2.7),mul(E,7),[0,0,1.5],m.graphite,m.ochre);
+      }
+    }
+    for(const a of [.37,.37+TAU/3,.37+2*TAU/3]) {
+      const E=[Math.cos(a),Math.sin(a),0],T=[-E[1],E[0],0];
+      turned(mesh,[0,0,0],E,[[20,18],[42,13],[70,10],[153,8],[180,10],[201,17]],m.shell,{sides:10});
+      for(const d of [54,171,190]) {
+        const rr=d===54?12:d===171?10:15;
+        turned(mesh,[0,0,0],E,[[d,rr],[d+3,rr]],m.rail,{sides:12});
+      }
+      const railAt=(d,side,z)=>add(add(mul(E,d),mul(T,side)),[0,0,z]);
+      for(const s of [-1,1])rod(mesh,railAt(44,s*11,-6),railAt(189,s*9,-5),.85,m.ochre);
+      billet(mesh,railAt(196,0,0),mul(E,7),mul(T,12),[0,0,9],m.rail,m.ridge);
+    }
+    turned(mesh,[0,0,0],Z,[[-53,10],[-49,21,m.ridge],[-32,22,m.navy],[-27,25,m.ivory],[-15,30],
+      [8,33,m.shell],[17,29,m.ridge],[21,25,m.ivory],[33,23],[40,17,m.graphite],[47,16]],m.ivory,{sides:56,cap:m.ridge});
+    turned(mesh,[0,0,0],Z,[[47,12],[49,11]],m.rail,{cap:m.black});
+    rod(mesh,[-2,0,38],[-11,13,73],1.05,m.silver);
+    dish(mesh,[-11,13,72],[-.6,.42,.75],10.5);
+    const pod=[-118,151,1],end=[-138,178,26];
+    rod(mesh,pod,end,2.7,m.rail);
+    turned(mesh,end,[.72,.69,0],[[-12,5],[-9,8],[9,8],[14,4]],m.foil,{cap:m.ridge});
+    return mesh;
+  }
+  function vista() {
+    const mesh=new Mesh(),Z=[0,0,1];
+    truss(mesh,[-170,0,-5],[171,0,-5],15,14,16,1.18);
+    const longBay=(x,z)=>turned(mesh,[x,0,0],Z,[[z,8],[z+5,12],[z+25,12],[z+29,9]],m.alloy,{cap:m.ridge});
+    for(const x of [-88,-34,24,77])longBay(x,-15);
+    for(const x of [-108,83,141]) {
+      rod(mesh,[x,4,0],[x,17,0],1.8,m.rail);
+      array(mesh,[x,17,0],[1,55,-3],[1,0,.15],3,8.5,1.2);
+    }
+    for(const sign of [-1,1]) {
+      const start=[sign*142,-1,-2];
+      array(mesh,start,[sign*114,1,-7],[.06,.35,1],4,28,1.9);
+      for(const x of [sign*65,sign*109])array(mesh,[x,-4,8],[sign*4,0,47],[1,0,-sign*.085],3,31,1.9);
+    }
+    truss(mesh,[-8,0,0],[-8,0,84],12,11,5,1.1);
+    turned(mesh,[-9,-2,0],Z,[[-25,8],[-20,13],[19,15],[24,12],[56,12],[61,11],[69,9]],m.alloy,{cap:m.black});
+    turned(mesh,[17,-4,0],Z,[[6,9],[18,11],[65,11],[72,7]],m.ridge,{cap:m.graphite});
+    for(const x of [-28,-12,4,20]) {
+      rod(mesh,[x,6,-8],[x,15,-8],1.0,m.rail);
+      turned(mesh,[x,15,-8],[0,1,0],[[0,3.1],[2,4.2],[7,4.2],[9,2.8]],m.foil,{sides:12});
+    }
+    rod(mesh,[54,4,-4],[54,21,-5],1.5,m.rail);
+    dish(mesh,[54,21,-5],[-.23,.93,.27],8.1);
+    for(const x of [-96,96]) {
+      box(mesh,[x,10,0],13,8,8,m.foil);
+      rod(mesh,[x+8,5,-4],[x+8,24,-4],.46,m.silver);
+    }
+    return mesh;
+  }
+  function tender() {
+    const mesh=new Mesh(),X=[1,0,0];
+    turned(mesh,[0,0,0],X,[[-28,4],[-24,7],[-12,8],[4,7],[17,5],[29,.5]],m.ivory,{sides:22,cap:m.black});
+    for(const side of [-1,1]) {
+      const p=[[-22,0,side*3],[-21,-1,side*21],[0,-1,side*13],[12,0,side*4]];
+      mesh.face(p,m.alloy,undefined,p.map(()=>[0,1,0]));
+      rod(mesh,p[1],p[2],.48,m.silver);
+      turned(mesh,[-24,-1,side*3],X,[[-5,2.1],[0,1.6]],m.graphite,{sides:10});
+    }
+    mesh.face([[-21,3,0],[-23,15,0],[-17,14,0],[-5,5,0]],m.silver);
+    turned(mesh,[7,4.9,0],X,[[-4,3.0],[0,3.8],[7,1.7],[9,.4]],m.glass,{sides:14});
+    return mesh;
+  }
+  const cache=[];
+  function plate(id) {
+    if(cache[id])return cache[id];
+    if(id===0)cache[id]=raster(workshop(),[-.31,.27,.49],[-.56,.72,.42],{scale:2.35,ambient:.31});
+    if(id===1)cache[id]=raster(wheel(),[.075,1.025,-.81],[-.62,.70,.43],{scale:2.35,ambient:.34});
+    if(id===2)cache[id]=raster(vista(),[.08,.37,-.035],[-.23,.54,-.81],{scale:2.25,ambient:.135,exposure:.85});
+    if(id===3)cache[id]=raster(tender(),[-.48,.62,-.36],[-.63,.72,.27],{scale:3,ambient:.29});
+    return cache[id];
+  }
+  return {plate};
+})();
+
+</script>
+  <script>
+(() => {
+  'use strict';
+  const {W,H,clamp,mix,smooth}=Paint;
+  const period=13.8;
+  const canvas=document.getElementById('plate');
+  const ctx=canvas.getContext('2d',{alpha:false});
+  const dissolve=Paint.canvas(1,1), second=dissolve.getContext('2d',{alpha:false});
+  const skies=[], models=[];
+  const emulsion=Paint.paper(),grain=ctx.createPattern(emulsion,'repeat');
+  const planet=Paint.eclipsed(83),moon=Paint.eclipsed(23,true);
+  let lastTime=0;
+
+  function fit() {
+    const rect=canvas.getBoundingClientRect();
+    const scale=Math.min(2.5,Math.max(1,window.devicePixelRatio||1)*rect.width/W);
+    const w=Math.max(1,Math.round(W*scale)),h=Math.max(1,Math.round(H*scale));
+    if(w!==canvas.width || h!==canvas.height || w!==dissolve.width || h!==dissolve.height) {
+      canvas.width=dissolve.width=w;
+      canvas.height=dissolve.height=h;
+    }
+  }
+  function setup(g) {
+    g.setTransform(canvas.width/W,0,0,canvas.height/H,0,0);
+    g.globalAlpha=1;
+    g.imageSmoothingEnabled=true;
+    g.imageSmoothingQuality='high';
+  }
+  function sky(g,id,zoom,x,y) {
+    g.drawImage(skies[id],(1-zoom)*W/2+x,(1-zoom)*H/2+y,W*zoom,H*zoom);
+  }
+  function plate(g,id,x,y,size,angle,wheelPhase=0) {
+    const p=models[id];
+    g.save();g.translate(x,y);g.rotate(angle);g.scale(size,size);
+    if(wheelPhase) {
+      // Rotate in the wheel's inclined plane, in projection.
+      const slant=-.81,foreshortening=Math.cos(1.025);
+      g.rotate(slant);g.scale(1,foreshortening);g.rotate(wheelPhase);
+      g.scale(1,1/foreshortening);g.rotate(-slant);
+    }
+    g.drawImage(p.c,p.left,p.top,p.width,p.height);
+    g.restore();
+  }
+  function disc(g,c,x,y,zoom) {
+    const size=c.width*.5*zoom;
+    g.drawImage(c,x-size/2,y-size/2,size,size);
+  }
+  function closePass(g,t) {
+    const p=clamp(t/4.75,-.14,1),drift=Math.sin(p*Math.PI);
+    sky(g,0,1.095-.035*p,-6+12*p,10-15*p);
+    // The small escort slips under the nearer workshop on a separate trajectory.
+    plate(g,3,66+99*p,637-49*p,.29+.06*p,-.36+.08*p);
+    plate(g,0,224+63*p,488-62*p-5*drift,1.38-.31*p,-.074+.135*p);
+  }
+  function wheelPass(g,t) {
+    const p=clamp((t-4.15)/5.28);
+    sky(g,1,1.105-.039*p,9-17*p,-9+18*p);
+    const x=292-39*p,y=456-37*p,zoom=1.20-.22*p,roll=.05-.104*p;
+    // A tender traverses the tilted orbital ellipse and crosses behind the hub plane.
+    const orbit=-2.58+3.60*p;
+    const a=236*Math.cos(orbit),b=91*Math.sin(orbit),tilt=-.81+roll;
+    const shuttle=()=>plate(g,3,x+zoom*(a*Math.cos(tilt)-b*Math.sin(tilt)),
+      y+zoom*(a*Math.sin(tilt)+b*Math.cos(tilt)),.40-.105*Math.cos(orbit),-.64+.51*p);
+    if(orbit>0)shuttle();
+    plate(g,1,x,y,zoom,roll,-.13+.29*p);
+    if(orbit<=0)shuttle();
+  }
+  function farPass(g,t) {
+    const p=clamp((t-8.85)/4.95);
+    sky(g,2,1.105-.049*p,3-7*p,-7+12*p);
+    disc(g,planet,291-13*p,255+11*p,1.09-.093*p);
+    disc(g,moon,259+8*p,364-10*p,1.06-.09*p);
+    const k=1.22-.34*p,x=271-10*p,y=544-23*p;
+    plate(g,2,x,y,k,.035-.04*p);
+    plate(g,3,x-12+6*p,y+133-63*p,.63-.20*p,-1.27-.035*p);
+  }
+  const scenes=[closePass,wheelPass,farPass];
+  function view(g,id,t) {setup(g);scenes[id](g,t);}
+  function draw(t) {
+    let id=0,next=-1,a=0;
+    if(t>=13.23) {id=2;next=0;a=smooth(13.23,period,t);}
+    else if(t>=9.43) id=2;
+    else if(t>=8.85) {id=1;next=2;a=smooth(8.85,9.43,t);}
+    else if(t>=4.75) id=1;
+    else if(t>=4.15) {next=1;a=smooth(4.15,4.75,t);}
+    view(ctx,id,t);
+    if(next>=0) {
+      view(second,next,next===0?t-period:t);
+      ctx.globalAlpha=a;ctx.drawImage(dissolve,0,0,W,H);ctx.globalAlpha=1;
+    }
+    // A static, fine grain ties the separate paint and metal passes together.
+    ctx.save();ctx.scale(.52,.52);ctx.fillStyle=grain;
+    ctx.fillRect(0,0,W/.52,H/.52);ctx.restore();
+  }
+  fit();
+  for(let i=0;i<3;i++) {
+    skies[i]=Paint.background(i);
+    models[i]=Station.plate(i);
+  }
+  models[3]=Station.plate(3);
+  draw(0);
+  const origin=performance.now();
+  function frame(stamp) {
+    lastTime=(Math.max(0,stamp-origin)*.001)%period;
+    draw(lastTime);
+    requestAnimationFrame(frame);
+  }
+  window.addEventListener('resize',()=>{fit();draw(lastTime);});
+  requestAnimationFrame(frame);
+})();
+
+</script>
+</body>
+</html>

@@ -1,0 +1,644 @@
+<!doctype html>
+<html lang="zh-Hans" data-reduced-motion-t="6.4">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="dark">
+  <title>深水薄膜习作</title>
+  <style>
+    * { box-sizing: border-box; }
+    html, body { width: 100%; height: 100%; margin: 0; overflow: hidden; }
+    body { display: grid; place-items: center; background: #02040e; }
+    canvas {
+      display: block;
+      width: min(100vw, 56.25vh);
+      height: auto;
+      aspect-ratio: 9 / 16;
+      background: #071449;
+    }
+    @supports (height: 100dvh) {
+      canvas { width: min(100vw, 56.25dvh); }
+    }
+  </style>
+</head>
+<body>
+  <canvas id="water" width="504" height="896" role="img"
+    aria-label="深靛水中，带孔的冰蓝薄膜舒展、回卷，微粒沿褶边散开。"></canvas>
+  <script>
+/* FallArt 约定：URL 参数 ?t=<秒> 跳到该时间点并暂停；?t= 不带值或没有该参数时正常播放。
+   做法：接管 performance.now 与 requestAnimationFrame，用虚拟时钟从 0 快进到 t（不改 demo 自身逻辑）。 */
+(function () {
+  var q = new URLSearchParams(location.search);
+  if (!q.has('t')) return;
+  var raw = (q.get('t') || '').trim();
+  if (raw === '') return;
+  var target = parseFloat(raw);
+  if (!isFinite(target) || target < 0) return;
+  var STEP = 1000 / 30, targetMs = target * 1000;
+  var vnow = 0, frozen = false, cbs = new Map(), nextId = 1;
+  var nativeRAF = window.requestAnimationFrame.bind(window);
+  performance.now = function () { return vnow; };
+  if (window.Date) { var base = Date.now(); Date.now = function () { return base + vnow; }; }
+  window.requestAnimationFrame = function (cb) { var id = nextId++; cbs.set(id, cb); return id; };
+  window.cancelAnimationFrame = function (id) { cbs.delete(id); };
+  function runFrame() { var list = Array.from(cbs.values()); cbs.clear(); list.forEach(function (cb) { try { cb(vnow); } catch (e) { console.error(e); } }); }
+  function advance() {
+    if (vnow >= targetMs) { frozen = true; runFrame(); return; }
+    vnow = Math.min(targetMs, vnow + STEP);
+    runFrame();
+    setTimeout(advance, 0);
+  }
+  function start() { setTimeout(advance, 0); }
+  if (document.readyState === 'complete') start(); else window.addEventListener('load', start);
+})();
+
+</script>
+  <script>
+/* FallArt 约定：响应 prefers-reduced-motion。
+   系统开启「减弱动效」时：demo 停在代表帧（data-reduced-motion-t，默认 6 秒）并暂停；未开启时不改变 demo 行为。
+   做法与 seek.js 相同：接管 performance.now / requestAnimationFrame，用虚拟时钟从 0 快进到代表帧后冻结。
+   若 URL 带 ?t=<秒>（seek.js 接管），本脚本不介入。 */
+(function () {
+  var q = new URLSearchParams(location.search);
+  if (q.has('t') && (q.get('t') || '').trim() !== '') return;
+  var mq = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+  if (!mq || !mq.matches) return;
+  var attr = document.documentElement.getAttribute('data-reduced-motion-t');
+  var target = parseFloat(attr);
+  if (!isFinite(target) || target < 0) target = 6;
+  var STEP = 1000 / 30, targetMs = target * 1000;
+  var vnow = 0, cbs = new Map(), nextId = 1;
+  performance.now = function () { return vnow; };
+  window.requestAnimationFrame = function (cb) { var id = nextId++; cbs.set(id, cb); return id; };
+  window.cancelAnimationFrame = function (id) { cbs.delete(id); };
+  function runFrame() { var list = Array.from(cbs.values()); cbs.clear(); list.forEach(function (cb) { try { cb(vnow); } catch (e) { console.error(e); } }); }
+  function markPausedUI() {
+    // 统一把播放控件显示成暂停态（各 demo 的控件写法不同，这里按常见约定逐一设置）
+    try {
+      document.body.classList.add('paused');
+      var btns = document.querySelectorAll('#play, #playback, .play-toggle');
+      btns.forEach(function (b) {
+        b.classList.add('paused');
+        b.setAttribute('data-paused', 'true');
+        var zh = /[\u4e00-\u9fff]/.test(b.getAttribute('aria-label') || '');
+        var lab = zh ? '继续播放' : 'Play';
+        b.setAttribute('aria-label', lab); b.title = lab;
+      });
+      document.querySelectorAll('#status, .status, #live-label, #play-label').forEach(function (el) {
+        el.setAttribute('data-paused', '');
+        var leaf = el.children.length ? el.lastElementChild : el;
+        var t = (leaf.textContent || '').trim();
+        if (/^(Playing|Live|PLAYING)$/i.test(t)) leaf.textContent = 'Paused';
+        else if (/^(Pause|PAUSE)$/.test(t)) leaf.textContent = 'Still';
+      });
+    } catch (e) { console.error(e); }
+  }
+  function advance() {
+    if (vnow >= targetMs) { runFrame(); document.documentElement.setAttribute('data-reduced-motion', 'frozen'); markPausedUI(); return; }
+    vnow = Math.min(targetMs, vnow + STEP);
+    runFrame();
+    setTimeout(advance, 0);
+  }
+  function start() { setTimeout(advance, 0); }
+  if (document.readyState === 'complete') start(); else window.addEventListener('load', start);
+})();
+
+</script>
+  <script>
+(() => {
+  'use strict';
+
+  const canvas = document.getElementById('water');
+  const ctx = canvas.getContext('2d', { alpha: false });
+  const W = canvas.width, H = canvas.height;
+  const PERIOD = 12.8, TAU = 2 * Math.PI;
+  const frame = ctx.createImageData(W, H);
+  const pixels = frame.data;
+  const water = new Uint8ClampedArray(pixels.length);
+  const depth = new Float32Array(W * H);
+  const clamp = (x, lo = 0, hi = 1) => Math.max(lo, Math.min(hi, x));
+  const mix = (a, b, t) => a + (b - a) * t;
+  const smooth = t => { t = clamp(t); return t * t * (3 - 2 * t); };
+  const wrap = x => x - Math.floor(x);
+  let seed = 47091;
+  function random() {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return seed / 4294967296;
+  }
+
+  // A tiled scalar field is only sampled through deformed, incommensurate coordinates.
+  const lattice = Float32Array.from({ length: 65536 }, random);
+  function noise(x, y) {
+    const i = Math.floor(x), j = Math.floor(y);
+    const a = smooth(x - i), b = smooth(y - j);
+    const k = (j & 255) << 8, l = ((j + 1) & 255) << 8;
+    const m = i & 255, n = (i + 1) & 255;
+    return mix(mix(lattice[k + m], lattice[k + n], a),
+               mix(lattice[l + m], lattice[l + n], a), b);
+  }
+  function vapor(x, y) {
+    return .57 * noise(x, y) + .28 * noise(2.07*x + 9, 2.1*y - 3)
+         + .15 * noise(4.3*x - 7, 4.4*y + 16);
+  }
+
+  function makeWater() {
+    for (let y = 0; y < H; y++) {
+      for (let x = 0; x < W; x++) {
+        const u = x / W, v = y / H;
+        const fog = vapor(u * 3.1 + v * .7, v * 4.7);
+        const beamX = u + .54*v + .071*fog;
+        const shaft = Math.exp(-16*(beamX - .93)**2) * (.48 + .52*noise(beamX*20, .8*v));
+        const far = Math.exp(-2.9*(u - .64)**2 - 4.1*(v - .42)**2);
+        const shade = 1 - .33 * clamp(1.8*(u - .5)**2 + 1.7*(v - .44)**2);
+        const grain = (random() - .5) * 2.9;
+        const k = (y*W + x)*4;
+        water[k] = 4 + shade*(4.3*fog + 4*shaft) + grain*.47;
+        water[k+1] = 8 + shade*(13*far + 15*shaft*(1-v) + 7*fog) + grain*.78;
+        water[k+2] = 39 + shade*(35*far + 19*shaft + 17*fog + 6*(1-u)) + grain;
+        water[k+3] = 255;
+      }
+    }
+  }
+
+  // The material lives on the moving sheet. Breaks go through its entire thickness.
+  const SU = 760, TV = 456;
+  const opacity = new Uint8Array(SU*TV);
+  const relief = new Uint8Array(SU*TV);
+  const frost = new Uint8Array(SU*TV);
+  const openings = [
+    [.26,.33,.075,.110], [.47,.62,.096,.117], [.71,.30,.073,.138],
+    [.85,.66,.077,.105], [.53,.156,.032,.047], [.35,.78,.029,.062],
+    [.92,.42,.028,.051], [.63,.83,.042,.041], [.18,.58,.031,.052],
+    [.77,.54,.023,.032], [.39,.44,.017,.026], [.66,.11,.019,.025]
+  ];
+  function makeMaterial() {
+    for (let i = 0; i < SU; i++) {
+      for (let j = 0; j < TV; j++) {
+        const u = i / (SU-1), v = j / (TV-1);
+        const eddy = vapor(4.6*u + 4, 3.7*v + 17);
+        const silk = noise(11*u + 2.9*eddy, 8*v + 2.4*eddy);
+        const small = noise(37*u + 5*silk, 26*v + 4*eddy);
+        const a = u + .089*(eddy-.5) + .022*(small-.5);
+        const b = v + .105*(silk-.5) + .018*(small-.5);
+        let shore = Math.min(u+.01, 1-u, v, 1-v) - .025*(.25 + .9*small);
+        for (const [cx,cy,rx,ry] of openings) {
+          const dx = (a-cx)/rx, dy = (b-cy)/ry;
+          const dist = dx*dx + dy*dy;
+          if (dist < 2.7) shore = Math.min(shore, (Math.sqrt(dist)-1)*Math.min(rx,ry));
+        }
+        const grit = random();
+        const shoreNoise = .006*(grit-.5) + .007*(noise(120*u,85*v)-.5);
+        shore += shoreNoise;
+        const edge = Math.exp(-Math.abs(shore)*103);
+        // Narrow tension lines bend with a coarser turbulent field and dissolve in patches.
+        const vein = Math.max(0, 1 - 6.2*Math.abs(Math.sin(24*u + 14*v + 19*eddy + 3*silk)));
+        const stria = Math.max(0, Math.sin(274*u + 48*v + 38*eddy + 17*silk))**6;
+        const fleck = Math.max(0, (grit-.75)*4)**2;
+        const k = i*TV + j;
+        opacity[k] = 255*smooth((shore+.003)/.008) * (.72+.28*small);
+        relief[k] = 255*clamp(.19+.33*eddy+.18*silk+.13*small+.15*stria*silk+.13*(grit-.5));
+        frost[k] = 255*clamp(edge*(.25+.8*small+.6*fleck) +
+                    vein*silk*(.15+.38*grit) + stria*fleck*(.1+.48*silk) + .18*fleck);
+      }
+    }
+  }
+
+  // Each key contains a cubic spine, its radius, aperture, twist and shed fraction.
+  const keys = [
+    [0,    [103,744,  89,566, 353,447, 300,219, 102,4.18, 1.70,.26]],
+    [.23,  [ 61,676, 212,584, 373,362, 259,264, 119,4.64,  .67,.42]],
+    [.50,  [256,661,   8,499, 156,276, 326,390, 140,5.38, -.92,.18]],
+    [.72,  [403,643, 334,579,  92,367, 179,292, 119,4.52,-1.64,.80]],
+    [.90,  [438,733, 332,489, 120,508, 129,246,  99,3.66,  .36,.94]]
+  ];
+  const pose = new Float64Array(12);
+  function samplePose(t) {
+    let i = 0;
+    while (i+1 < keys.length && t >= keys[i+1][0]) i++;
+    const [start, a] = keys[i], [end, b] = keys[(i+1) % keys.length];
+    const f = smooth((t-start) / ((end || 1)-start));
+    for (let n = 0; n < pose.length; n++) pose[n] = mix(a[n], b[n], f);
+  }
+
+  const ROWS = 160, COLS = 96, stride = COLS+1, N = (ROWS+1)*stride;
+  const X = new Float32Array(N), Y = new Float32Array(N), Z = new Float32Array(N);
+  const worldX = new Float32Array(N), worldY = new Float32Array(N);
+  const light = new Float32Array(N), thick = new Float32Array(N);
+  const puff = new Float32Array(N), pleat = new Float32Array(N);
+  const crimp = new Float32Array(N), swirl = new Float32Array(N);
+  const curl = new Float32Array(N);
+  const sTex = new Float32Array(N), tTex = new Float32Array(N);
+  const sinFast = new Float32Array(8192);
+  for (let k = 0; k < 8192; k++) sinFast[k] = Math.sin(k * TAU/8192);
+  const sn = a => sinFast[(Math.round(a * (8192/TAU))) & 8191];
+  const cs = a => sn(a+Math.PI/2);
+  function makeSheet() {
+    for (let i = 0; i <= ROWS; i++) {
+      for (let j = 0; j <= COLS; j++) {
+        const u = i/ROWS, v = j/COLS, k = i*stride+j;
+        const l = vapor(3.6*u+18, 2.9*v+7);
+        const m = noise(7.5*u+1.8*l, 5.6*v+2.7*l);
+        puff[k] = 10.6*u - 6.35*v + 6.8*l;
+        pleat[k] = 30.3*u + 9.4*v + 10.7*l + 3.5*m;
+        crimp[k] = 73.6*u - 17.5*v + 19.4*l + 6.9*m;
+        swirl[k] = l-.5;
+        curl[k] = .5+.5*Math.sin(9.34*v+1.5*m);
+        sTex[k] = u*(SU-1); tTex[k] = v*(TV-1);
+      }
+    }
+  }
+  let lampX, lampY;
+  function shape(t) {
+    samplePose(t);
+    const ang = TAU*t, tide = sn(ang), heave = cs(ang);
+    const tremor = .78*tide + .32*sn(2*ang+.6);
+    for (let i = 0; i <= ROWS; i++) {
+      const u = i/ROWS, q = 1-u;
+      const b0=q*q*q, b1=3*q*q*u, b2=3*q*u*u, b3=u*u*u;
+      const cx = b0*pose[0]+b1*pose[2]+b2*pose[4]+b3*pose[6];
+      const cy = b0*pose[1]+b1*pose[3]+b2*pose[5]+b3*pose[7];
+      const dx = q*q*(pose[2]-pose[0])+2*q*u*(pose[4]-pose[2])+u*u*(pose[6]-pose[4]);
+      const dy = q*q*(pose[3]-pose[1])+2*q*u*(pose[5]-pose[3])+u*u*(pose[7]-pose[5]);
+      const len = Math.hypot(dx,dy) || 1, tx = dx/len, ty = dy/len;
+      const broad = .075+.76*Math.pow(Math.sin(Math.PI*(.01+.89*u)), .91)+.34*smooth((u-.49)/.51);
+      const radius = pose[8]*broad;
+      const twist = pose[10]+2.82*u+.78*sn(5.4*u+ang)+.43*sn(9.2*u-ang);
+      const ripple = 1+.24*cs(7.2*u-ang);
+      for (let j=0; j<=COLS; j++) {
+        const k=i*stride+j, v=j/COLS;
+        const lobe=sn(puff[k]+.93*tide), fold=sn(pleat[k]+1.32*tremor);
+        const tuck=sn(crimp[k]-.83*heave+.5*fold);
+        const a = (v-.5)*pose[9]+twist+.39*lobe+.17*fold+.38*swirl[k];
+        const r = radius*(1+.244*lobe+.134*fold+.049*tuck+.23*swirl[k]);
+        const side = r*cs(a);
+        const d = r*sn(a);
+        const gild = .8+1.1*Math.pow(Math.abs(2*v-1),3)+1.1*u*u*u;
+        const along = radius*(.27*lobe+.16*fold+.044*tuck*gild)*ripple
+                    + 25*u*u*u*(curl[k]-.42);
+        const wx = cx - ty*side + tx*along + .105*d;
+        const wy = cy + tx*side + ty*along - .34*d;
+        const z = d + 26*sn(4.35*u-.54+ .32*tide);
+        worldX[k] = wx; worldY[k] = wy; Z[k] = z;
+        const p = 960/(960-z);
+        X[k] = W*.5 + (wx-W*.5)*p;
+        Y[k] = H*.49 + (wy-H*.49)*p;
+      }
+    }
+    // A broad caustic passes across the turning lip; both sides of the film receive light.
+    const lip = Math.round(ROWS*(.76+.07*tide))*stride + Math.round(COLS*(.46+.10*heave));
+    lampX = mix(X[lip],W*.56,.27); lampY = mix(Y[lip],H*.34,.28);
+    for (let i=0; i<=ROWS; i++) {
+      for (let j=0; j<=COLS; j++) {
+        const k=i*stride+j, ka=j ? k-1 : k, kb=j<COLS ? k+1 : k;
+        const kc=i ? k-stride : k, kd=i<ROWS ? k+stride : k;
+        const ax=worldX[kb]-worldX[ka], ay=worldY[kb]-worldY[ka], az=Z[kb]-Z[ka];
+        const bx=worldX[kd]-worldX[kc], by=worldY[kd]-worldY[kc], bz=Z[kd]-Z[kc];
+        let nx=ay*bz-az*by, ny=az*bx-ax*bz, nz=ax*by-ay*bx;
+        const inv=1/(Math.sqrt(nx*nx+ny*ny+nz*nz)||1);
+        nx*=inv; ny*=inv; nz*=inv;
+        const face = nz < 0 ? -1 : 1;
+        const f = 1-Math.abs(nz);
+        const lx=(X[k]-lampX)/100, ly=(Y[k]-lampY)/110;
+        const caustic = 1/(1+lx*lx+ly*ly);
+        const diffuse = Math.abs(.34*nx-.77*ny+.53*nz);
+        const spec = Math.max(0,face*(.28*nx-.64*ny+.711*nz))**9;
+        light[k] = .035+.22*diffuse+.385*f*f+.34*spec+.20*caustic
+                 + .44*caustic*(.27+spec+.44*f)+.047*(Z[k]+110)/220;
+        thick[k] = .13+.20*f+.20*diffuse+.20*caustic+.11*spec;
+      }
+    }
+  }
+
+  const ramps = [
+    [0, 6,18,63], [.18, 14,41,111], [.35, 34,81,154],
+    [.51, 60,123,191], [.66, 98,169,221], [.81, 157,211,246],
+    [.96, 217,243,255], [1.13, 248,254,255]
+  ];
+  const red = new Uint8Array(512), green = new Uint8Array(512), blue = new Uint8Array(512);
+  for (let i=0; i<512; i++) {
+    const v=i/440;
+    let j=0;
+    while (j<ramps.length-2 && v>ramps[j+1][0]) j++;
+    const a=ramps[j], b=ramps[j+1], f=clamp((v-a[0])/(b[0]-a[0]));
+    red[i]=mix(a[1],b[1],f); green[i]=mix(a[2],b[2],f); blue[i]=mix(a[3],b[3],f);
+  }
+  const faces=2*ROWS*COLS, bucketCount=112;
+  const indices=new Uint16Array(faces*3);
+  const nextFace=new Int32Array(faces), buckets=new Int32Array(bucketCount);
+  for (let i=0,n=0; i<ROWS; i++) {
+    for (let j=0; j<COLS; j++) {
+      const a=i*stride+j, b=a+stride;
+      indices.set([a,b,b+1, a,b+1,a+1],n); n+=6;
+    }
+  }
+
+  // Software scan conversion. Material, irradiance and transparency vary within each facet.
+  function triangle(a,b,c) {
+    const x0=X[a], y0=Y[a], x1=X[b], y1=Y[b], x2=X[c], y2=Y[c];
+    const ax=x1-x0, ay=y1-y0, bx=x2-x0, by=y2-y0;
+    const det=ax*by-bx*ay;
+    if (Math.abs(det)<.02) return;
+    const minX=Math.max(0,Math.ceil(Math.min(x0,x1,x2)-.5));
+    const maxX=Math.min(W-1,Math.floor(Math.max(x0,x1,x2)-.5));
+    const minY=Math.max(0,Math.ceil(Math.min(y0,y1,y2)-.5));
+    const maxY=Math.min(H-1,Math.floor(Math.max(y0,y1,y2)-.5));
+    const inv=1/det, ux=by*inv, vx=-ay*inv;
+    const ds1=sTex[b]-sTex[a], ds2=sTex[c]-sTex[a];
+    const dt1=tTex[b]-tTex[a], dt2=tTex[c]-tTex[a];
+    const dl1=light[b]-light[a], dl2=light[c]-light[a];
+    const da1=thick[b]-thick[a], da2=thick[c]-thick[a];
+    const z=(Z[a]+Z[b]+Z[c])/3;
+    for (let y=minY; y<=maxY; y++) {
+      const yy=y+.5-y0, xx=minX+.5-x0;
+      let u=xx*ux-yy*bx*inv, v=xx*vx+yy*ax*inv;
+      for (let x=minX; x<=maxX; x++,u+=ux,v+=vx) {
+        if (u<0 || v<0 || u+v>1) continue;
+        const tex=((sTex[a]+ds1*u+ds2*v)|0)*TV + ((tTex[a]+dt1*u+dt2*v)|0);
+        const cover=opacity[tex];
+        if (!cover) continue;
+        const l=light[a]+dl1*u+dl2*v, grain=relief[tex]/255, salt=frost[tex]/255;
+        const value=l*(.55+.86*grain) + salt*(.35+.45*l) + (grain-.5)*.27;
+        const col=clamp((value*440)|0,0,511);
+        const alpha=Math.min(.98,(thick[a]+da1*u+da2*v+.14*grain+.58*salt+.20*l)*cover/255);
+        const p=y*W+x, k=p*4;
+        pixels[k]   += (red[col]-pixels[k])*alpha;
+        pixels[k+1] += (green[col]-pixels[k+1])*alpha;
+        pixels[k+2] += (blue[col]-pixels[k+2])*alpha;
+        if (alpha>.29) depth[p]=z;
+      }
+    }
+  }
+  function drawSheet() {
+    buckets.fill(-1);
+    for (let f=0; f<faces; f++) {
+      const i=f*3, z=(Z[indices[i]]+Z[indices[i+1]]+Z[indices[i+2]])/3;
+      const bin=clamp(Math.floor((z+230)*bucketCount/460),0,bucketCount-1);
+      nextFace[f]=buckets[bin]; buckets[bin]=f;
+    }
+    for (let bin=0; bin<bucketCount; bin++) {
+      for (let f=buckets[bin]; f>=0; f=nextFace[f]) {
+        const k=f*3;
+        triangle(indices[k],indices[k+1],indices[k+2]);
+      }
+    }
+  }
+
+  // Light is attenuated where a nearer fold overhangs a recessed part of the film.
+  function shadeRecesses() {
+    for (let y=18; y<H; y++) {
+      for (let x=0; x<W-12; x++) {
+        const i=y*W+x, z=depth[i];
+        if (z===-1000) continue;
+        const near=clamp((depth[i-4*W+3]-z-6)/48);
+        const far=clamp((depth[i-17*W+11]-z-18)/94);
+        const shade=.16*near+.15*far;
+        const k=i*4;
+        pixels[k]*=1-shade; pixels[k+1]*=1-.91*shade; pixels[k+2]*=1-.57*shade;
+      }
+    }
+  }
+
+  // Particles use the same barycentric coordinates as the film, including when it folds over.
+  function anchor(u,v) {
+    const row=clamp(u,0,.99999)*ROWS, col=clamp(v,0,.99999)*COLS;
+    const i=row|0, j=col|0, k=i*stride+j;
+    const du=row-i, dv=col-j;
+    return du>dv ? {a:k,b:k+stride,c:k+stride+1,wb:du-dv,wc:dv}
+                 : {a:k,b:k+1,c:k+stride+1,wb:dv-du,wc:du};
+  }
+  function sample(field,p) {
+    return field[p.a]+p.wb*(field[p.b]-field[p.a])+p.wc*(field[p.c]-field[p.a]);
+  }
+  function glint(x,y,amount,r,g,b) {
+    if (x<1 || y<1 || x>=W-2 || y>=H-2 || amount<.008) return;
+    const ix=x|0, iy=y|0, fx=x-ix, fy=y-iy;
+    const k=(iy*W+ix)*4;
+    const a=(1-fx)*(1-fy)*amount, h=fx*(1-fy)*amount;
+    const c=(1-fx)*fy*amount, d=fx*fy*amount;
+    pixels[k]+=r*a; pixels[k+1]+=g*a; pixels[k+2]+=b*a;
+    pixels[k+4]+=r*h; pixels[k+5]+=g*h; pixels[k+6]+=b*h;
+    const m=k+4*W;
+    pixels[m]+=r*c; pixels[m+1]+=g*c; pixels[m+2]+=b*c;
+    pixels[m+4]+=r*d; pixels[m+5]+=g*d; pixels[m+6]+=b*d;
+  }
+
+  const beads=[], plumes=[], snow=[];
+  function makeParticles() {
+    while (beads.length<17800) {
+      const u=random(), v=random(), k=((u*(SU-1))|0)*TV+((v*(TV-1))|0);
+      if (opacity[k]<20 || random()>.105+1.7*frost[k]/255) continue;
+      const p=anchor(u,v);
+      p.lustre=.16+.8*random()**2+.77*frost[k]/255;
+      p.length=random()<.115 ? .65+random()*2.2 : 0;
+      beads.push(p);
+    }
+    // Tufts separate in small families. Shared advection leaves water between the streams.
+    const vents=[
+      [.87,.065,-1], [.97,.47,1], [.53,.94,1], [.68,.24,-1],
+      [.36,.075,-1], [.82,.73,1], [.18,.85,1], [.94,.87,1]
+    ];
+    for (let i=0; i<96; i++) {
+      const vent=vents[i%vents.length];
+      const p=anchor(vent[0]+.125*(random()-.5),vent[1]+.15*(random()-.5));
+      p.drift=(22+random()**1.4*112)*vent[2]; p.lift=-10-90*random();
+      p.phase=TAU*random(); p.roll=(9+21*random())*vent[2];
+      p.bright=.31+.64*random(); p.drops=[];
+      const count=36+Math.floor(random()*46);
+      for (let j=0; j<count; j++) {
+        p.drops.push({
+          age:random(), offset:(random()+random()-1)*8.6,
+          kick:(random()+random()-1)*10.2, shine:.24+1.3*random()**3
+        });
+      }
+      plumes.push(p);
+    }
+    for (let i=0; i<1040; i++) {
+      const z=random()**2;
+      snow.push({x:random()*(W+60)-30,y:random()*(H+50)-25,
+        phase:TAU*random(),z,bright:.065+random()**3*.85,
+        big:i<37,tilt:-.9+1.8*random(),aspect:.33+.53*random(),grain:random()});
+    }
+  }
+  function drawBeads() {
+    for (const p of beads) {
+      const x=sample(X,p),y=sample(Y,p);
+      if (x<1 || y<1 || x>=W-2 || y>=H-2) continue;
+      const z=sample(Z,p), illum=sample(light,p);
+      const visible=z+5<depth[(y|0)*W+(x|0)] ? .19 : 1;
+      const lum=p.lustre*visible*(.1+.78*illum**1.5);
+      glint(x,y,lum,161,181,176);
+      if (p.length) {
+        const dx=X[p.b]-X[p.a],dy=Y[p.b]-Y[p.a];
+        const scale=p.length/(Math.hypot(dx,dy)+.01);
+        glint(x+dx*scale,y+dy*scale,lum*.61,157,176,181);
+      }
+    }
+  }
+  function drawPlumes(t) {
+    const ang=t*TAU, release=pose[11];
+    const current=.48*cs(ang+.04);
+    for (const p of plumes) {
+      const x0=sample(X,p), y0=sample(Y,p), z=sample(Z,p);
+      const flow=ang+p.phase;
+      const dx=p.drift*(.3+1.63*release)+.24*(x0-W*.5);
+      const dy=p.lift*(.30+release)+22*cs(flow);
+      const strength=p.bright*(.41+.87*sample(light,p));
+      for (const d of p.drops) {
+        const age=wrap(d.age+current), shoulder=Math.sin(Math.PI*age);
+        const billow=sn(age*7.6+flow)-sn(flow);
+        const drag=age*(.44+.56*age);
+        const x=x0+dx*drag+age*p.roll*cs(5.1*age+flow)+d.offset*(.12+age*1.7);
+        const y=y0+dy*age+p.roll*billow*age+d.kick*(.16+age*1.55);
+        if (x<1 || y<1 || x>=W-2 || y>=H-2) continue;
+        const visible=z+age*53+4<depth[(y|0)*W+(x|0)] ? .15 : 1;
+        const lum=visible*strength*d.shine*(.12+shoulder*.8)*(1-.84*age);
+        glint(x,y,lum,175,198,214);
+      }
+    }
+  }
+
+  // Suspended sediment has a soft, slightly lopsided footprint in the near focal plane.
+  const motes=[];
+  function makeMotes() {
+    for (let n=0; n<4; n++) {
+      const c=document.createElement('canvas'); c.width=c.height=36;
+      const g=c.getContext('2d'), im=g.createImageData(36,36);
+      for (let y=0; y<36; y++) {
+        for (let x=0; x<36; x++) {
+          const a=(x-17.5)/17, b=(y-17.5)/17;
+          const r=Math.sqrt(a*a+b*b)+.10*(noise(a*2+4*n,b*2)-.5);
+          const f=smooth((1-r)/(.39+.09*n));
+          const k=(y*36+x)*4;
+          im.data[k]=116+21*f; im.data[k+1]=176+18*f; im.data[k+2]=227+13*f;
+          im.data[k+3]=255*f*(.65+.30*(1-r)+.05*noise(5*a,5*b));
+        }
+      }
+      g.putImageData(im,0,0); motes.push(c);
+    }
+  }
+  function drawSnow(t,foreground) {
+    const ang=TAU*t;
+    if (foreground) ctx.globalCompositeOperation='screen';
+    for (let i=0; i<snow.length; i++) {
+      const p=snow[i];
+      if (p.big!==foreground) continue;
+      const a=ang+p.phase;
+      const x=p.x+(4+18*p.z)*sn(a)+.9*p.z*(pose[6]-239)*.19;
+      const y=p.y+(6+26*p.z)*cs(a)+4*p.z*sn(2*a);
+      if (foreground) {
+        const size=3.4+17*p.z;
+        ctx.globalAlpha=.018+.15*p.bright*(.47+p.z);
+        ctx.setTransform(1,0,0,1,x,y);
+        ctx.rotate(p.tilt+.33*sn(a));
+        ctx.drawImage(motes[i%4],-size*p.aspect,-size,2*size*p.aspect,2*size);
+      } else {
+        const bright=p.bright*(.22+.75*p.z)*(.55+.45*noise(p.x*.013,p.y*.008));
+        glint(x,y,bright,147,181,210);
+        if (p.z>.7) glint(x+.47,y-.95,bright*.44,121,160,201);
+      }
+    }
+    if (foreground) {
+      ctx.setTransform(1,0,0,1,0,0);
+      ctx.globalAlpha=1; ctx.globalCompositeOperation='source-over';
+    }
+  }
+
+  // A broad volume of lit water behind the sheet, plus bloom extracted from its actual highlights.
+  const hazeW=300, hazeH=300, haze=new Uint8Array(hazeW*hazeH);
+  for (let y=0; y<hazeH; y++) {
+    for (let x=0; x<hazeW; x++) {
+      const a=(x-150)/150, b=(y-150)/150;
+      const falloff=Math.max(0,1-a*a-b*b)**3;
+      haze[y*hazeW+x]=255*falloff*(.80+.20*vapor(3*a,3*b));
+    }
+  }
+  function backlight(t) {
+    const sx=Math.round(lampX)-150, sy=Math.round(lampY)-150;
+    const intensity=.73+.27*cs(TAU*t-.91);
+    for (let y=Math.max(0,sy); y<Math.min(H,sy+hazeH); y++) {
+      let k=(y*W+Math.max(0,sx))*4;
+      let h=(y-sy)*hazeW+Math.max(0,-sx);
+      for (let x=Math.max(0,sx); x<Math.min(W,sx+hazeW); x++,h++,k+=4) {
+        const v=haze[h]*intensity;
+        pixels[k]+=.043*v; pixels[k+1]+=.144*v; pixels[k+2]+=.208*v;
+      }
+    }
+  }
+  const bloom=document.createElement('canvas');
+  bloom.width=W/8; bloom.height=H/8;
+  const bctx=bloom.getContext('2d'), bloomMap=bctx.createImageData(bloom.width,bloom.height);
+  const bw=bloom.width,bh=bloom.height;
+  const luminance=new Float32Array(bw*bh), blurred=new Float32Array(bw*bh);
+  const kernel=[1,4,7,10,7,4,1];
+  function bloomHighlights() {
+    for (let y=0; y<bh; y++) {
+      for (let x=0; x<bw; x++) {
+        let sum=0;
+        for (let j=0; j<8; j+=2) {
+          let k=((y*8+j)*W+x*8+(j>>1)%2)*4;
+          for (let i=0; i<4; i++,k+=8) sum+=Math.max(0,(pixels[k]*.48+pixels[k+1]*.52)-121);
+        }
+        luminance[y*bw+x]=sum/16;
+      }
+    }
+    for (let y=0; y<bh; y++) {
+      for (let x=0; x<bw; x++) {
+        let l=0;
+        for (let k=-3; k<=3; k++) l+=kernel[k+3]*luminance[y*bw+clamp(x+k,0,bw-1)];
+        blurred[y*bw+x]=l/34;
+      }
+    }
+    for (let y=0; y<bh; y++) {
+      for (let x=0; x<bw; x++) {
+        let l=0;
+        for (let k=-3; k<=3; k++) l+=kernel[k+3]*blurred[clamp(y+k,0,bh-1)*bw+x];
+        const p=(y*bw+x)*4;
+        bloomMap.data[p]=143; bloomMap.data[p+1]=206; bloomMap.data[p+2]=255;
+        bloomMap.data[p+3]=Math.min(102,1.7*l/34);
+      }
+    }
+    bctx.putImageData(bloomMap,0,0);
+    ctx.globalCompositeOperation='screen'; ctx.drawImage(bloom,0,0,W,H);
+    ctx.globalCompositeOperation='source-over';
+  }
+
+  function paint(seconds) {
+    const t=wrap(seconds/PERIOD);
+    shape(t);
+    pixels.set(water); depth.fill(-1000);
+    backlight(t); drawSnow(t,false);
+    drawSheet(); shadeRecesses(); drawBeads(); drawPlumes(t);
+    ctx.putImageData(frame,0,0);
+    bloomHighlights(); drawSnow(t,true);
+  }
+
+  makeWater(); makeMaterial(); makeSheet(); makeParticles(); makeMotes();
+
+  // The two supplied clocks can deliver hundreds of intermediate ticks in quick succession.
+  // All geometry is a function of absolute time, so the requested still is available on first paint.
+  const raw=new URLSearchParams(location.search).get('t');
+  const requested=raw && raw.trim() ? parseFloat(raw) : NaN;
+  const reduced=window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  let still=null;
+  if (Number.isFinite(requested) && requested>=0) still=requested;
+  else if ((!raw || !raw.trim()) && reduced) still=Number(document.documentElement.dataset.reducedMotionT);
+  const start=performance.now();
+  paint(still ?? 0);
+  let last=start;
+  function advance(stamp) {
+    if (still!==null) {
+      if (stamp<still*1000) requestAnimationFrame(advance);
+      return;
+    }
+    if (stamp-last>=1000/30-.7) {
+      paint(Math.max(0,stamp-start)/1000);
+      last=stamp;
+    }
+    requestAnimationFrame(advance);
+  }
+  requestAnimationFrame(advance);
+})();
+
+</script>
+</body>
+</html>

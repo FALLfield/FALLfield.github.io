@@ -1,0 +1,1139 @@
+<!doctype html>
+<html lang="zh-CN" data-reduced-motion-t="6">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#111413">
+  <title>室内泳池空间习作</title>
+  <style>
+    * { box-sizing: border-box; }
+    html, body { width: 100%; height: 100%; margin: 0; overflow: hidden; background: #111413; }
+    body { display: grid; place-items: center; }
+    main { width: min(100vw, 56.25vh); aspect-ratio: 9 / 16; overflow: hidden; background: #192421; }
+    @supports (height: 100dvh) { main { width: min(100vw, 56.25dvh); } }
+    canvas { display: block; width: 100%; height: 100%; }
+  </style>
+</head>
+<body>
+  <main aria-label="十二秒循环的室内泳池建筑摄影习作">
+    <canvas aria-label="暗处俯视的空池、双层拱廊浴场和浅水池边的高窗倒影"></canvas>
+  </main>
+  <script>
+/* FallArt 约定：URL 参数 ?t=<秒> 跳到该时间点并暂停；?t= 不带值或没有该参数时正常播放。
+   做法：接管 performance.now 与 requestAnimationFrame，用虚拟时钟从 0 快进到 t（不改 demo 自身逻辑）。 */
+(function () {
+  var q = new URLSearchParams(location.search);
+  if (!q.has('t')) return;
+  var raw = (q.get('t') || '').trim();
+  if (raw === '') return;
+  var target = parseFloat(raw);
+  if (!isFinite(target) || target < 0) return;
+  var STEP = 1000 / 30, targetMs = target * 1000;
+  var vnow = 0, frozen = false, cbs = new Map(), nextId = 1;
+  var nativeRAF = window.requestAnimationFrame.bind(window);
+  performance.now = function () { return vnow; };
+  if (window.Date) { var base = Date.now(); Date.now = function () { return base + vnow; }; }
+  window.requestAnimationFrame = function (cb) { var id = nextId++; cbs.set(id, cb); return id; };
+  window.cancelAnimationFrame = function (id) { cbs.delete(id); };
+  function runFrame() { var list = Array.from(cbs.values()); cbs.clear(); list.forEach(function (cb) { try { cb(vnow); } catch (e) { console.error(e); } }); }
+  function advance() {
+    if (vnow >= targetMs) { frozen = true; runFrame(); return; }
+    vnow = Math.min(targetMs, vnow + STEP);
+    runFrame();
+    setTimeout(advance, 0);
+  }
+  function start() { setTimeout(advance, 0); }
+  if (document.readyState === 'complete') start(); else window.addEventListener('load', start);
+})();
+
+</script>
+  <script>
+/* FallArt 约定：响应 prefers-reduced-motion。
+   系统开启「减弱动效」时：demo 停在代表帧（data-reduced-motion-t，默认 6 秒）并暂停；未开启时不改变 demo 行为。
+   做法与 seek.js 相同：接管 performance.now / requestAnimationFrame，用虚拟时钟从 0 快进到代表帧后冻结。
+   若 URL 带 ?t=<秒>（seek.js 接管），本脚本不介入。 */
+(function () {
+  var q = new URLSearchParams(location.search);
+  if (q.has('t') && (q.get('t') || '').trim() !== '') return;
+  var mq = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+  if (!mq || !mq.matches) return;
+  var attr = document.documentElement.getAttribute('data-reduced-motion-t');
+  var target = parseFloat(attr);
+  if (!isFinite(target) || target < 0) target = 6;
+  var STEP = 1000 / 30, targetMs = target * 1000;
+  var vnow = 0, cbs = new Map(), nextId = 1;
+  performance.now = function () { return vnow; };
+  window.requestAnimationFrame = function (cb) { var id = nextId++; cbs.set(id, cb); return id; };
+  window.cancelAnimationFrame = function (id) { cbs.delete(id); };
+  function runFrame() { var list = Array.from(cbs.values()); cbs.clear(); list.forEach(function (cb) { try { cb(vnow); } catch (e) { console.error(e); } }); }
+  function markPausedUI() {
+    // 统一把播放控件显示成暂停态（各 demo 的控件写法不同，这里按常见约定逐一设置）
+    try {
+      document.body.classList.add('paused');
+      var btns = document.querySelectorAll('#play, #playback, .play-toggle');
+      btns.forEach(function (b) {
+        b.classList.add('paused');
+        b.setAttribute('data-paused', 'true');
+        var zh = /[\u4e00-\u9fff]/.test(b.getAttribute('aria-label') || '');
+        var lab = zh ? '继续播放' : 'Play';
+        b.setAttribute('aria-label', lab); b.title = lab;
+      });
+      document.querySelectorAll('#status, .status, #live-label, #play-label').forEach(function (el) {
+        el.setAttribute('data-paused', '');
+        var leaf = el.children.length ? el.lastElementChild : el;
+        var t = (leaf.textContent || '').trim();
+        if (/^(Playing|Live|PLAYING)$/i.test(t)) leaf.textContent = 'Paused';
+        else if (/^(Pause|PAUSE)$/.test(t)) leaf.textContent = 'Still';
+      });
+    } catch (e) { console.error(e); }
+  }
+  function advance() {
+    if (vnow >= targetMs) { runFrame(); document.documentElement.setAttribute('data-reduced-motion', 'frozen'); markPausedUI(); return; }
+    vnow = Math.min(targetMs, vnow + STEP);
+    runFrame();
+    setTimeout(advance, 0);
+  }
+  function start() { setTimeout(advance, 0); }
+  if (document.readyState === 'complete') start(); else window.addEventListener('load', start);
+})();
+
+</script>
+  <script>
+'use strict';
+
+// World coordinates are metres. All surfaces, illumination and optical plates
+// are constructed locally; Canvas handles the final lens moves and compositing.
+(() => {
+const TAU = Math.PI * 2;
+const clamp = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x));
+const mix = (a, b, f) => a + (b - a) * f;
+const add = (a,b) => a.map((v,i) => v+b[i]);
+const sub = (a,b) => a.map((v,i) => v-b[i]);
+const mul = (a,s) => a.map(v => v*s);
+const dot = (a,b) => a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
+const cross = (a,b) => [a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0]];
+const unit = a => mul(a, 1/(Math.hypot(...a)||1));
+const rgb = s => [0,2,4].map(i => parseInt(s.slice(i,i+2),16));
+let seed = 314159;
+function rand() {
+  seed = (Math.imul(seed,1664525)+1013904223)>>>0;
+  return seed / 4294967296;
+}
+function hash(x, y) {
+  let n = Math.imul(x+1741, 374761393) + Math.imul(y+2917,668265263);
+  n = Math.imul(n ^ (n>>>13),1274126177);
+  return ((n ^ (n>>>16))>>>0) / 4294967296;
+}
+const side = 512, mask = side-1;
+const stoneNoise = new Float32Array(side*side);
+const fineNoise = new Float32Array(side*side);
+const spotNoise = new Float32Array(side*side);
+function lattice(size) {
+  const grid = new Float32Array(size*size);
+  for(let i=0;i<grid.length;i++) grid[i]=rand()-.5;
+  return (x,y) => {
+    const fx=x*size/side, fy=y*size/side;
+    const i=Math.floor(fx),j=Math.floor(fy);
+    let u=fx-i,v=fy-j;
+    u=u*u*(3-2*u); v=v*v*(3-2*v);
+    const a=(j&(size-1))*size,b=((j+1)&(size-1))*size;
+    return mix(mix(grid[a+(i&(size-1))],grid[a+((i+1)&(size-1))],u),
+               mix(grid[b+(i&(size-1))],grid[b+((i+1)&(size-1))],u),v);
+  };
+}
+{
+  const layers=[4,8,16,32,64,128].map(lattice);
+  for(let y=0;y<side;y++) for(let x=0;x<side;x++){
+    const i=y*side+x;
+    stoneNoise[i]=layers[0](x,y)*.40+layers[1](x,y)*.25+layers[2](x,y)*.16+
+        layers[3](x,y)*.10+layers[4](x,y)*.06+layers[5](x,y)*.03;
+    fineNoise[i]=rand()-.5;
+    spotNoise[i]=layers[3](x,y)*.46+layers[4](x,y)*.28+layers[5](x,y)*.17+fineNoise[i]*.09;
+  }
+}
+const ni = (x,y) => ((y&mask)<<9)+(x&mask);
+const materials=[];
+function material(color, opts={}) {
+  const m={base:rgb(color), size:2, grit:10, variation:26, gloss:0, ...opts};
+  const id=materials.push(m)-1;
+  return id;
+}
+// The same texture pyramid supplies individual glaze colours up close and an
+// integrated grout colour at the vanishing point.
+function texture(m){
+  if(m.levels) return;
+  const pixels=new Uint8ClampedArray(side*side*4);
+  const base=m.base, grout=m.joint ? rgb(m.joint):base;
+  const nx=m.tiles ? m.tiles[0]:1, ny=m.tiles ? m.tiles[1]:1;
+  for(let y=0;y<side;y++) for(let x=0;x<side;x++){
+    const i=y*side+x, cloud=stoneNoise[i],speck=spotNoise[i], grain=fineNoise[i];
+    let tone=cloud*m.variation+grain*m.grit+speck*(m.grit*.84);
+    let red=base[0], green=base[1], blue=base[2];
+    if(m.tiles){
+      const row=Math.floor(y*ny/side), u=(x*nx/side+(m.brick && row%2 ? .5:0))%nx;
+      const col=Math.floor(u), dx=(u-col)*side/nx, dy=(y*ny/side-row)*side/ny;
+      const cell=hash(col+nx*13,row+ny*7);
+      tone+=(cell-.5)*(m.range||20);
+      red+=(hash(row,col)-.5)*(m.hue||7); blue+=(cell-.5)*(m.hue||7);
+      const e=Math.min(dx,dy,side/nx-dx,side/ny-dy);
+      const seam=(m.seam||1.1)+speck*.9;
+      const g=clamp(seam+.55-e);
+      red=mix(red,grout[0],g);green=mix(green,grout[1],g);blue=mix(blue,grout[2],g);
+      tone+=(e>seam && e<seam+1.6 ? (dx<2.8||dy<2.8?9:-7):0);
+      if(m.chips && cloud+speck*.52>.23) {red+=17;green+=13;blue+=3;tone-=grain*6;}
+    }
+    if(m.aged){
+      const edge=cloud+.34*speck+.035*grain;
+      const peel=clamp((edge-.135)*27)*m.aged;
+      red=mix(red,148+speck*53,peel);green=mix(green,138+speck*42,peel);
+      blue=mix(blue,116+speck*37,peel);
+      tone-=Math.exp(-Math.abs(edge-.135)*87)*10*m.aged;
+      tone-=Math.max(0,spotNoise[ni(x, y>>3)]-.13)*36;
+    }
+    if(m.wood){
+      tone+=Math.sin((x+cloud*10)*1.6)*4 + stoneNoise[ni(x*4,y>>3)]*83;
+      if((x%64)<2) tone-=32;
+      if(x%64===3) tone+=12;
+    }
+    if(m.moss){
+      const l=clamp((cloud+.5*speck-.002)*6);
+      red=mix(red,75,l);green=mix(green,81,l);blue=mix(blue,46,l);
+    }
+    if(m.window){
+      const haze=stoneNoise[ni(x,y>>2)]+grain*.04;
+      tone+=haze*20;
+    }
+    const p=i*4; pixels[p]=red+tone;pixels[p+1]=green+tone;pixels[p+2]=blue+tone;pixels[p+3]=255;
+  }
+  m.levels=[pixels];
+  for(let w=side;w>2;w>>=1){
+    const src=m.levels.at(-1), half=w>>1, dst=new Uint8ClampedArray(half*half*4);
+    for(let y=0;y<half;y++) for(let x=0;x<half;x++){
+      const i=(2*y*w+2*x)*4, j=(y*half+x)*4;
+      for(let k=0;k<3;k++) dst[j+k]=(src[i+k]+src[i+4+k]+src[i+w*4+k]+src[i+w*4+4+k])*.25;
+    }
+    m.levels.push(dst);
+  }
+}
+const M={
+ concrete:material('9d9b89',{variation:63,grit:20,aged:.6}),
+ iron:material('455d5a',{aged:.20,grit:12,gloss:.32}),
+ rail:material('71908b',{aged:.18,grit:9,gloss:.58}),
+ dark:material('292f2c',{variation:33,grit:8,gloss:.12}),
+ timber:material('68523d',{wood:true,variation:39,size:1.9}),
+ patina:material('598982',{aged:.67,variation:42,gloss:.17}),
+ whiteTile:material('c9c9b5',{tiles:[16,16],joint:'747c71',range:18,variation:32,grit:10,gloss:.2}),
+ silt:material('aaa68a',{tiles:[16,16],joint:'6c7662',moss:true,variation:82,grit:25}),
+ lane:material('43524b',{tiles:[16,16],joint:'727869',grit:12,variation:41,size:2}),
+ slate:material('74766c',{tiles:[7,7],joint:'535a53',variation:44,grit:16}),
+ chalk:material('dbd5bd',{variation:18,grit:7}),
+ brass:material('938775',{gloss:.51,variation:36}),
+ steel:material('a7b2aa',{metal:true,gloss:.85,variation:20,grit:4}),
+ rubber:material('434541',{variation:18}),
+ ceiling:material('c2c4bf',{aged:.32,variation:55,grit:13,size:3.6}),
+ ivory:material('cfbfa0',{aged:.79,variation:55,grit:17,size:2.8}),
+ carving:material('d0c9b4',{aged:.36,variation:38,grit:12}),
+ arch:material('dbcb9f',{aged:.75,grit:12,variation:45}),
+ red:material('8f4947',{tiles:[12,8],joint:'aa8273',range:30,variation:31,gloss:.22,size:1.6}),
+ blueDoor:material('677c80',{aged:.7,variation:41}),
+ recess:material('57554b',{variation:33,aged:.35}),
+ door:material('514b46',{wood:true,variation:30,aged:.28}),
+ bluePool:material('83a2ac',{tiles:[12,12],joint:'707f80',range:46,variation:67,grit:13,chips:true,size:1.68,gloss:.16}),
+ repair:material('abb8ae',{tiles:[12,12],joint:'879593',range:26,variation:40,size:1.68}),
+ blueBorder:material('586e7c',{tiles:[12,12],joint:'727e81',range:25,size:1.68,grit:10}),
+ rim:material('b7ae96',{tiles:[6,6],joint:'777a70',size:1.8,range:14,variation:26}),
+ cream:material('eddebf',{variation:21,grit:7,size:3.4}),
+ limestone:material('dec8a8',{tiles:[4,4],joint:'b6ab92',variation:22,range:11,size:2.2,seam:.85,gloss:.12}),
+ teal:material('4e9a9f',{tiles:[6,12],joint:'80a7a4',range:31,variation:26,size:1.8,brick:true,gloss:.43}),
+ mosaic:material('78a9ad',{tiles:[32,32],joint:'b5c1af',range:82,hue:29,grit:12,size:1.1,seam:1.05,gloss:.26}),
+ porcelain:material('eae3cd',{range:6,tiles:[5,5],joint:'c3bda5',size:1.45,gloss:.31}),
+ radiator:material('478990',{gloss:.32,grit:8}),
+ window:material('dde2d8',{emission:.97,window:true,grit:7,variation:32,noShadow:true}),
+ warmGlass:material('efebd7',{emission:1.03,window:true,variation:21,grit:5,noShadow:true}),
+ exterior:material('a6b490',{emission:1.0,variation:100,grit:20,noShadow:true}),
+ leaf:material('606e4c',{variation:50,grit:20}),
+};
+let room, layer=0;
+function face(points,mat,normal=null){
+  if(points.length<3) return;
+  const n=normal||unit(cross(sub(points[1],points[0]),sub(points[2],points[0])));
+  if(Math.hypot(...n)<.1) return;
+  room.faces.push({p:points,n,m:mat,layer});
+}
+function box(x,y,z,dx,dy,dz,m) {
+  const a=x+dx,b=y+dy,c=z+dz;
+  face([[x,y,z],[x,b,z],[a,b,z],[a,y,z]],m,[0,0,-1]);
+  face([[x,y,c],[a,y,c],[a,b,c],[x,b,c]],m,[0,0,1]);
+  face([[x,y,z],[x,y,c],[x,b,c],[x,b,z]],m,[-1,0,0]);
+  face([[a,y,z],[a,b,z],[a,b,c],[a,y,c]],m,[1,0,0]);
+  face([[x,b,z],[x,b,c],[a,b,c],[a,b,z]],m,[0,1,0]);
+  face([[x,y,z],[a,y,z],[a,y,c],[x,y,c]],m,[0,-1,0]);
+}
+function floor(x1,x2,z1,z2,y,m) {
+  face([[x1,y,z1],[x1,y,z2],[x2,y,z2],[x2,y,z1]],m,[0,1,0]);
+}
+function wallX(x,z1,z2,y1,y2,m){
+  face([[x,y1,z1],[x,y2,z1],[x,y2,z2],[x,y1,z2]],m,[x<0?1:-1,0,0]);
+}
+function wallZ(z,x1,x2,y1,y2,m){
+  face([[x1,y1,z],[x1,y2,z],[x2,y2,z],[x2,y1,z]],m,[0,0,-1]);
+}
+function tube(a,b,r,m,sides=10,endRadius=r){
+  const dir=unit(sub(b,a));
+  const u=unit(cross(dir,Math.abs(dir[1])<.94?[0,1,0]:[1,0,0]));
+  const v=cross(dir,u);
+  const ring=(i)=>add(mul(u,Math.cos(TAU*i/sides)),mul(v,Math.sin(TAU*i/sides)));
+  const capA=[],capB=[];
+  let k=ring(0);
+  for(let i=1;i<=sides;i++){
+    const l=ring(i),p=add(a,mul(k,r)),q=add(b,mul(k,endRadius));
+    capA.push(p);capB.push(q);
+    face([p,add(a,mul(l,r)),add(b,mul(l,endRadius)),q],m,unit(add(k,l)));
+    k=l;
+  }
+  face(capA,m,mul(dir,-1));face(capB,m,dir);
+}
+function beam(a,b,w,h,m){
+  const dir=unit(sub(b,a)), u=unit(cross(dir,Math.abs(dir[1])>.97?[1,0,0]:[0,1,0])), v=cross(dir,u);
+  const ring=p=>[[-1,-1],[1,-1],[1,1],[-1,1]].map(([s,t])=>add(p,add(mul(u,s*w/2),mul(v,t*h/2))));
+  const A=ring(a),B=ring(b);
+  for(let i=0;i<4;i++){let j=(i+1)%4;face([A[i],A[j],B[j],B[i]],m);}
+  face(A,m,mul(dir,-1));face(B,m,dir);
+}
+function rail(a,b,height,m,spacing=1.25,r=.026) {
+  const n=Math.max(1,Math.round(Math.hypot(...sub(a,b))/spacing));
+  for(let i=0;i<=n;i++){const p=a.map((v,k)=>mix(v,b[k],i/n));tube(p,add(p,[0,height,0]),r*1.1,m,8);}
+  for(const h of [height*.38,height*.72,height]) tube(add(a,[0,h,0]),add(b,[0,h,0]),r*(h===height?1.27:.7),m,10);
+}
+function ladder(x,z,dir,depth,m=M.steel) {
+  for(const dz of [-.255,.255]){
+    const path=[[x-dir*.34,.02,z+dz],[x-dir*.34,.47,z+dz]];
+    for(let j=0;j<=10;j++){
+      const a=Math.PI*j/10;
+      path.push([x+dir*(-.095-.245*Math.cos(a)),.47+.25*Math.sin(a),z+dz]);
+    }
+    path.push([x+dir*.15,-depth,z+dz]);
+    for(let i=1;i<path.length;i++) tube(path[i-1],path[i],.024,m,10);
+    tube([x-dir*.34,.018,z+dz],[x-dir*.34,.045,z+dz],.065,m);
+  }
+  for(let y=-.24;y>-depth;y-=.29)tube([x+dir*.15,y,z-.255],[x+dir*.15,y,z+.255],.023,m);
+}
+function dial(x,y,z,r) {
+  tube([x,y,z],[x,y,z-.065],r,M.dark,48);
+  tube([x,y,z-.065],[x,y,z-.079],r*.946,M.chalk,48);
+  for(let i=0;i<60;i++){
+    const a=TAU*i/60, s=i%5===0?.73:.835;
+    beam([x+r*s*Math.sin(a),y+r*s*Math.cos(a),z-.083],[x+r*.9*Math.sin(a),y+r*.9*Math.cos(a),z-.083],i%5===0?.015:.007,.012,M.dark);
+  }
+  tube([x,y,z-.09],[x-.41*r,y+.32*r,z-.09],.014,M.dark);
+  tube([x,y,z-.10],[x+.31*r,y+.65*r,z-.10],.009,M.dark);
+}
+function poolDeck(x1,x2,z1,z2,outerX,back,mat,lip) {
+  box(-outerX,-.22,z1,x1+outerX,.22,z2-z1,mat);
+  box(x2,-.22,z1,outerX-x2,.22,z2-z1,mat);
+  box(-outerX,-.22,z2,outerX*2,.22,back-z2,mat);
+  box(-outerX,-.22,z1-3,outerX*2,.22,3,mat);
+  for(const x of [x1-.14,x2-.02])box(x,-.15,z1,.16,.19,z2-z1,lip);
+  box(x1,-.14,z2-.04,x2-x1,.18,.2,lip);
+}
+function basin(x1,x2,z1,z2,depth,mat){
+  floor(x1,x2,z1,z2,-depth,mat);
+  wallX(x1,z1,z2,-depth,0,mat);wallX(x2,z1,z2,-depth,0,mat);
+  wallZ(z2,x1,x2,-depth,0,mat);wallZ(z1,x1,x2,-depth,0,mat);
+}
+function industrial(){
+  room.eye=[-5.85,5.20,-5.95]; room.target=[-.38,1.04,11.10]; room.fov=86;
+  room.sun=unit([.96,.76,-.39]); room.light=[.99,.86,.65];room.fill=[.48,.57,.54];
+  room.kind=1;
+  const L=-6.6,R=6.6,front=-8,back=21.4;
+  poolDeck(-4.82,4.65,-5.5,18.9,6.6,back,M.slate,M.concrete);
+  const bottom=z=>-3.02+clamp((z-6.1)/10.1)*1.67;
+  const strip=(l,r,a,b,m,dy=0)=>face([[l,bottom(a)+dy,a],[l,bottom(b)+dy,b],[r,bottom(b)+dy,b],[r,bottom(a)+dy,a]],m);
+  const spans=[-5.5,6.1,16.2,18.9];
+  for(let i=0;i<3;i++){
+    const a=spans[i],b=spans[i+1];strip(-4.82,4.65,a,b,i===0?M.silt:M.whiteTile);
+    for(const x of [-3.55,-1.8,0,1.8,3.55])strip(x-.075,x+.075,a,b,M.lane,.006);
+    for(const x of [-4.82,4.65])
+      face([[x,bottom(a),a],[x,0,a],[x,0,b],[x,bottom(b),b]],M.whiteTile,[x<0?1:-1,0,0]);
+  }
+  wallZ(18.9,-4.82,4.65,-1.35,0,M.whiteTile);
+  for(const x of [-3.55,-1.8,0,1.8,3.55]){
+    strip(x-.41,x+.41,18,18.15,M.lane,.009);
+    wallZ(18.89,x-.07,x+.07,-1.32,-.35,M.lane);
+    wallZ(18.88,x-.4,x+.4,-.4,-.28,M.lane);
+  }
+  for(const x of [-4.84,4.66]){
+    const sign=x<0?-1:1;
+    for(let z=-5;z<18;z+=2.4)tube([x-sign*.003,-.52,z],[x-sign*.025,-.52,z],.056,M.dark,16);
+    // Long runoff channels along the coping.
+    box(x+sign*.25-.06,.003,-5.3,.12,.01,24,M.dark);
+    for(let z=-5;z<18.6;z+=.21)box(x+sign*.25-.062,.014,z,.125,.01,.041,M.iron);
+  }
+  const roof=x=>7.35-.105*x;
+  face([[L,roof(L),front],[R,roof(R),front],[R,roof(R),back],[L,roof(L),back]],M.timber,[0,-1,0]);
+  wallZ(back,L,R,0,1.6,M.concrete);
+  face([[L,1.60,back],[L,roof(L),back],[R,roof(R),back],[R,1.60,back]],M.patina,[0,0,-1]);
+  for(let x=L+.2;x<R;x+=1.13)beam([x,1.62,back-.015],[x,roof(x),back-.015],.032,.046,M.iron);
+  for(let x=-4.8;x<5.8;x+=2.43){
+    tube([x,2.13,back-.01],[x,2.13,back-.07],.183,M.rail,32);
+    tube([x,2.13,back-.071],[x,2.13,back-.083],.148,M.dark,32);
+  }
+  dial(-3.8,3.45,back-.10,.38);
+  box(2.15,0,back-.04,1.15,1.86,.09,M.dark);
+  wallX(L,front,back,0,roof(L),M.concrete);
+  wallX(R,front,back,0,.46,M.concrete);wallX(R,front,back,3.32,roof(R),M.concrete);
+  wallX(R+.13,front,back,.46,3.32,M.exterior);
+  for(let z=front;z<=back;z+=1.17)box(R-.065,.46,z,.12,2.87,.052,M.iron);
+  for(const y of [.52,1.49,2.79,3.28])box(R-.08,y,front,.14,.066,back-front,M.iron);
+  for(let z=-6.1;z<back;z+=3.97) {
+    beam([L,roof(L)-.26,z],[R,roof(R)-.26,z],.29,.53,M.concrete);
+    box(R-.31,0,z-.17,.39,roof(R)-.12,.35,M.concrete);
+    box(L-.02,0,z-.17,.33,roof(L)-.12,.35,M.concrete);
+    beam([L+.1,roof(L)-.53,z-.15],[R-.13,roof(R)-.53,z-.15],.09,.08,M.iron);
+    box(1.35,roof(1.35)-.17,z+.48,1.26,.14,.19,M.iron);
+    box(1.4,roof(1.35)-.188,z+.51,1.16,.026,.128,M.chalk);
+  }
+  for(let x=-5.9;x<6.6;x+=1.07)
+    box(x,roof(x)-.075,front,.077,.10,back-front,M.timber);
+  // Panelled overhead service hatch and steel lifting track.
+  beam([-4.9,6.09,7],[4.7,5.11,7],.22,.34,M.iron);
+  beam([-4.94,5.90,7],[4.74,4.92,7],.43,.066,M.rail);
+  for(let i=0;i<=6;i++){
+    const x=-4.65+i*1.37,y=6.06-(x+4.9)*.102;
+    tube([x,y-.21,6.91],[x+.46,y-.42,6.91],.012,M.rubber,6);
+    tube([x+.46,y-.42,6.91],[x+1.18,y-.31,6.91],.012,M.rubber,6);
+  }
+  box(1.4,5.10,6.74,.38,.41,.49,M.patina);
+  // High landing and descending open flight over the right pool edge.
+  const tx=-.90,tz=7.40,top=4.74,bottomY=1.30,run=3.88;
+  box(tx,top-.17,tz,3.25,.17,1.64,M.iron);
+  for(let x=tx;x<=tx+3.24;x+=1.07){
+    beam([x,top,tz+.09],[x,roof(x),tz+.09],.10,.13,M.rail);
+    beam([x,top,tz+.09],[x+.90,roof(x+.90),tz+.09],.073,.09,M.rail);
+  }
+  rail([tx,top,tz],[tx+2.18,top,tz],.98,M.rail,1.08);
+  rail([tx,top,tz],[tx,top,tz+1.64],.98,M.rail,1.7);
+  rail([tx,top,tz+1.64],[tx+3.24,top,tz+1.64],.98,M.rail,1.05);
+  const sx=tx+2.15;
+  for(const x of [sx,sx+1.06]){
+    beam([x,bottomY-.14,tz-run],[x,top-.14,tz],.12,.24,M.rail);
+    rail([x,bottomY,tz-run],[x,top,tz],.95,M.rail,1.13);
+    for(let i=0;i<13;i++){const f=i/13;
+      tube([x-.069,mix(bottomY,top,f)-.13,mix(tz-run,tz,f)],
+           [x-.082,mix(bottomY,top,f)-.13,mix(tz-run,tz,f)],.023,M.dark,8);}
+  }
+  for(let j=0;j<15;j++){
+    const f=j/15; box(sx,bottomY+(top-bottomY)*f-.065,tz-run+run*f,1.06,.065,.28,M.iron);
+  }
+  box(sx-.62,bottomY-.18,tz-run-2.53,2.73,.18,2.57,M.iron);
+  rail([sx-.62,bottomY,tz-run-2.53],[sx-.62,bottomY,tz-run],.98,M.rail);
+  box(sx+.2,-3.0,tz-run-2,.35,4.3,.42,M.iron);
+  ladder(-4.82,13.90,1,1.60,M.rail);ladder(4.65,7.54,-1,2.23);
+  // Fallen plaster, dried leaves and the irregular silt line.
+  for(let i=0;i<470;i++){
+    const z=mix(-4.9,17.9,rand()),x=mix(-4.77,4.60,rand()),r=.012+rand()**3*.080;
+    const y=bottom(z)+.014;
+    face([[x-r*.6,y,z],[x,y+.008,z+r*1.8],[x+r,y,z+.35*r],[x+.2*r,y,z-r]],rand()<.30?M.chalk:M.leaf,[0,1,0]);
+  }
+  // The timber roof has broken boards and a few exposed laths.
+  for(let i=0;i<67;i++){
+    const z=mix(-1.2,19.8,rand()),x=mix(-5.9,5.9,rand()),l=.15+rand()*.49;
+    face([[x,roof(x)-.012,z],[x+.082,roof(x+.082)-.011,z+.13*l],
+          [x+.063,roof(x+.063)-.034,z+l],[x+.028,roof(x+.028)-.049,z+l*.76]],
+          i%5===0?M.concrete:M.dark);
+  }
+  // A near parapet can travel independently of the far architecture.
+  layer=1;
+  rail([-5.68,3.02,-3.89],[-5.68,3.02,-.30],1.10,M.iron,1.70,.042);
+  box(-6.88,2.73,-3.89,1.23,.29,3.66,M.slate);
+  rail([-5.68,4.69,-6.67],[-5.68,3.02,-3.89],1.10,M.iron,1.48,.042);
+  for(let i=0;i<10;i++)
+    box(-6.87,4.69-i*.167-.085,-6.67+i*.278,1.22,.085,.288,M.iron);
+  beam([-6.30,2.68,-1.2],[-5.25,7.91,-2.07],.22,.26,M.iron);
+  layer=0;
+}
+
+function arcade(map,c,width,spring,height,thick){
+  const r=width*.5-.29, pier=width*.5-r;
+  const quad=(coords,m)=>face(coords.map(p=>map(c+p[0],p[1],p[2]||0)),m);
+  for(const s of [-1,1]){
+    const a=s<0?-width/2:r,b=a+pier;
+    quad([[a,0],[b,0],[b,1.32],[a,1.32]],M.red);
+    quad([[a,1.32],[b,1.32],[b,spring],[a,spring]],M.arch);
+    quad([[s*r,0],[s*r,0,thick],[s*r,1.32,thick],[s*r,1.32]],M.red);
+    quad([[s*r,1.32],[s*r,1.32,thick],[s*r,spring,thick],[s*r,spring]],M.ivory);
+  }
+  // Elliptical arch, soffit, projecting archivolt and individual voussoirs.
+  for(let i=0;i<28;i++){
+    const a=Math.PI*i/28,b=Math.PI*(i+1)/28;
+    const point=(t,off,d)=>[(r+off)*Math.cos(t),spring+(.87+off)*Math.sin(t),d];
+    const p=point(a,0,0),q=point(b,0,0);
+    quad([p,q,[q[0],height],[p[0],height]],M.arch);
+    quad([p,[p[0],p[1],thick],[q[0],q[1],thick],q],M.ivory);
+    quad([point(a,0,-.033),point(b,0,-.033),point(b,.085,-.033),point(a,.085,-.033)],M.carving);
+  }
+  quad([[-.088,spring+.84,-.055],[.088,spring+.84,-.055],[.14,spring+1.04,-.055],[-.14,spring+1.04,-.055]],M.carving);
+}
+function fluted(x,z,bottom,top,r) {
+  const N=64;
+  for(let j=0;j<N;j++){
+    const a=TAU*j/N,b=TAU*(j+1)/N;
+    const pt=(ang,k,y)=>[x+k*Math.cos(ang),y,z+k*Math.sin(ang)];
+    const ra=r*(1-.081*(j%4===1||j%4===2)),rb=r*(1-.081*((j+1)%4===1||(j+1)%4===2));
+    face([pt(a,ra,bottom),pt(a,ra*.86,top),pt(b,rb*.86,top),pt(b,rb,bottom)],M.carving);
+  }
+  for(const [h,rad,dh] of [[bottom-.13,r*1.12,.09],[bottom-.04,r*1.06,.05],[top,r*.96,.09],[top+.09,r*1.13,.08],[top+.17,r*1.22,.09]])
+    tube([x,h,z],[x,h+dh,z],rad,M.carving,32);
+}
+function ellipseRelief(center,u,v,rx,ry,m,scale=1){
+  // Faceted plaster beads catch the clerestory light along their raised rim.
+  const n=unit(cross(u,v)), profile=[[-.09,0],[-.056,.043],[-.025,.018],[.010,.061],[.05,.025],[.08,0]];
+  const pt=(a,offset,h)=>add(center,add(add(mul(u,(rx+offset)*Math.cos(a)),mul(v,(ry+offset)*Math.sin(a))),mul(n,h*scale)));
+  for(let j=0;j<40;j++)for(let k=1;k<profile.length;k++){
+    const a=TAU*j/40,b=TAU*(j+1)/40,l=profile[k-1],r=profile[k];
+    face([pt(a,...l),pt(b,...l),pt(b,...r),pt(a,...r)],m);
+  }
+}
+function rosette(x,y,z,r){
+  for(let j=0;j<8;j++){
+    const a=TAU*j/8,u=[Math.cos(a),Math.sin(a),0],v=[-u[1],u[0],0],c=[x,y,z];
+    const p=add(c,mul(u,r*.18)), q=add(c,mul(u,r)), mid=add(c,mul(u,r*.58));
+    const l=add(mid,mul(v,r*.19)),h=add(mid,mul(v,-r*.19)),ridge=add(mid,[0,0,-r*.23]);
+    face([p,l,ridge],M.carving);face([l,q,ridge],M.carving);
+    face([q,h,ridge],M.carving);face([h,p,ridge],M.carving);
+  }
+}
+function gallery(){
+  room.kind=2;room.eye=[.065,4.38,-7.25];room.target=[0,2.53,13.6];room.fov=77;
+  room.sun=unit([-.89,.88,-.38]);room.light=[.71,.66,.54];room.fill=[.73,.77,.77];
+  const z0=-9.6, z1=20.4, gx=4.96,wx=6.78,bal=3.46, pitch=3.72, end=17.60;
+  poolDeck(-3.68,3.68,-5.7,15.68,wx,z1,M.rim,M.rim);
+  basin(-3.68,3.68,-5.7,15.68,2.18,M.bluePool);
+  // Repairs follow the original tile module; a few tiles in each patch survive.
+  for(const [col,row,wide,long] of [[-9,-7,4,6],[5,13,3,8],[-13,46,7,3],[8,59,5,6],[-1,85,2,7]]){
+    for(let a=0;a<wide;a++)for(let b=0;b<long;b++){
+      if(rand()>.15)floor((col+a)*.14,(col+a+1)*.14,(row+b)*.14,(row+b+1)*.14,-2.175,M.repair);
+    }
+  }
+  for(const x of [-3.671,3.671]){
+    wallX(x,-5.7,15.68,-.30,-.18,M.blueBorder);
+    for(let z=-3.6;z<15.68;z+=2.76)tube([x,-.55,z],[x-Math.sign(x)*.025,-.55,z],.065,M.brass,16);
+  }
+  // Integral quarter-turn stairs at the two shallow-end corners.
+  for(let i=0;i<8;i++)for(const s of [-1,1]){
+    const w=1.51-i*.085, deep=1.88-i*.23, h=(i+1)*.22;
+    box(s<0?-3.68:3.68-w,-2.18,15.68-deep,w,h,deep,M.bluePool);
+    box(s<0?-3.68:3.68-w,-2.18+h-.043,15.68-deep-.004,w,.045,.08,M.blueBorder);
+  }
+  tube([0,-.93,15.68],[0,-.93,15.64],.144,M.brass,32);
+  tube([0,-.93,15.635],[0,-.93,15.628],.111,M.dark,32);
+  for(const s of [-1,1]){
+    const inner=s*gx,outer=s*wx, min=Math.min(inner,outer);
+    box(min,bal-.39,z0,wx-gx,.39,z1-z0,M.arch);
+    box(min-.04,bal-.065,z0,wx-gx+.08,.067,z1-z0,M.slate);
+    box(min-.035,bal-.425,z0,wx-gx+.07,.067,z1-z0,M.carving);
+    box(min,bal+.01,z0,wx-gx,.06,z1-z0,M.rim);
+    wallX(outer,z0,z1,0,7.07,M.ivory);
+    wallX(outer,z0,z1,8.78,9.16,M.ivory);
+    wallX(outer+s*.10,z0,z1,7.07,8.78,M.window);
+    box(Math.min(outer-s*.24,outer),7.01,z0,.25,.115,z1-z0,M.carving);
+    rail([inner,bal+.074,z0],[inner,bal+.074,end],.94,M.rail,1.84,.031);
+    for(let j=0;j<8;j++){
+      const z=z1-(j+.5)*pitch;
+      arcade((t,y,d)=>[s*(gx+d),y,t],z,pitch,1.97,bal-.36,.38);
+      // Lower changing rooms have recessed jambs and worn timber doors.
+      const xx=s*(wx-.02), foot=z-.71;
+      wallX(xx,foot,z+.71,0,2.41,M.recess);
+      wallX(xx-s*.025,z-.55,z+.55,.09,2.16,M.door);
+      for(const dz of [-.61,.57])box(Math.min(xx,xx-s*.11),.01,z+dz,.11,2.2,.08,M.carving);
+      const colZ=z-pitch*.5;
+      box(Math.min(outer,outer-s*.39),bal+.06,colZ-.285,.39,1.68,.57,M.red);
+      fluted(outer-s*.10,colZ,bal+1.83,8.78,.268);
+      box(Math.min(outer,outer-s*.44),8.98,colZ-.35,.44,.195,.70,M.carving);
+      wallX(outer-s*.028,z-.94,z+.94,bal+.07,bal+2.29,M.blueDoor);
+      wallX(outer-s*.047,z-.69,z+.45,bal+.08,bal+1.91,M.recess);
+      wallX(outer-s*.063,z+.02,z+.64,bal+.08,bal+1.90,M.blueDoor);
+      for(const t of [-.58,0,.58])wallX(outer-s*.048,z+t-.21,z+t+.21,bal+1.98,bal+2.22,M.dark);
+      for(const t of [-pitch*.5,-.85,.85])box(Math.min(outer,outer-s*.11),7.065,z+t-.04,.11,1.72,.08,M.door);
+      box(Math.min(outer,outer-s*.34),7.065,colZ-.25,.34,1.73,.5,M.ivory);
+      box(Math.min(outer,outer-s*.11),7.97,z-pitch/2,.11,.042,pitch,M.door);
+    }
+    // Continuous cornice with a beaded lower moulding.
+    for(const [y,e,h] of [[8.92,.19,.08],[9.01,.27,.09],[9.10,.39,.12],[9.22,.48,.10]])
+      box(Math.min(outer,outer-s*e),y,z0,e,h,z1-z0,M.carving);
+    for(let z=z0;z<z1;z+=.25)box(Math.min(outer,outer-s*.27),8.86,z,.27,.09,.12,M.ivory);
+  }
+  box(-gx,bal-.39,end,gx*2,.39,z1-end,M.arch);
+  box(-gx-.01,bal-.44,end-.032,gx*2+.02,.073,.18,M.carving);
+  box(-gx,bal-.07,end-.07,gx*2,.11,z1-end,M.rim);
+  rail([-gx,bal+.045,end],[gx,bal+.045,end],.94,M.rail,1.64,.031);
+  wallZ(z1,-wx,wx,0,9.32,M.ivory);
+  for(let j=-1;j<=1;j++){
+    const c=j*3.30;
+    arcade((t,y,d)=>[t,y,end+d],c,3.30,1.96,bal-.4,.38);
+    wallZ(z1-.018,c-1.27,c+1.27,0,1.36,M.red);
+    wallZ(z1-.032,c-.81,c+.81,0,2.47,M.door);
+    wallZ(z1-.047,c-.028,c+.028,0,2.47,M.carving);
+    for(let k=0;k<5;k++)box(c-.80,1.85+k*.12,z1-.105,1.6,.045,.085,M.recess);
+    // Blind panels on the end wall, with a projecting sill and a central boss.
+    wallZ(z1-.022,c-1.22,c+1.22,bal+.19,6.04,M.recess);
+    box(c-1.30,6.03,z1-.24,2.60,.14,.23,M.carving);
+    box(c-1.17,6.18,z1-.075,2.34,1.83,.08,M.ivory);
+    for(const u of [-1.21,1.15])box(c+u,6.24,z1-.11,.06,1.8,.13,M.carving);
+    rosette(c,7.19,z1-.115,.365);
+  }
+  for(let j=0;j<4;j++){
+    const x=(j-1.5)*3.30;
+    box(x-.263,bal,z1-.4,.526,1.69,.43,M.red);
+    fluted(x,z1-.205,bal+1.84,8.78,.27);
+  }
+  for(const [y,h,d] of [[8.92,.09,.16],[9.01,.1,.26],[9.11,.13,.38],[9.24,.085,.49]])
+    box(-wx,y,z1-d,2*wx,h,d,M.carving);
+  for(let x=-wx;x<wx;x+=.25)box(x,8.85,z1-.22,.12,.08,.22,M.ivory);
+  // A curved plaster cove ends in a long, recessed central skylight panel.
+  const spring=9.31, flat=3.70, span=wx-.47-flat, lift=1.86;
+  const cv=(s,a,z)=>[s*(flat+span*Math.cos(a)),spring+lift*Math.sin(a),z];
+  for(const s of [-1,1]){
+    for(let i=0;i<28;i++){
+      const a=Math.PI*.5*i/28,b=Math.PI*.5*(i+1)/28;
+      face([cv(s,a,z0),cv(s,b,z0),cv(s,b,z1),cv(s,a,z1)],M.ceiling);
+    }
+    for(let z=z0+1.1;z<z1;z+=pitch){
+      const a=.79,c=cv(s,a,z),up=unit([-s*span*Math.sin(a),lift*Math.cos(a),0]);
+      const along=[0,0,s];
+      ellipseRelief(add(c,[-s*.021,-.025,0]),along,up,.64,.405,M.carving,1.55);
+    }
+    box(s*flat-.055,spring+lift-.095,z0,.11,.13,z1-z0,M.carving);
+    box(s*(flat-.145)-.04,spring+lift-.065,z0,.08,.09,z1-z0,M.ceiling);
+  }
+  floor(-flat,flat,z0,z1,spring+lift,M.ceiling);
+  wallZ(z1,-wx,wx,9.29,11.20,M.ceiling);
+  for(let j=-1;j<=1;j++){
+    const c=[j*2.42,10.18,z1-.034];
+    ellipseRelief(c,[1,0,0],[0,-1,0],.70,.40,M.carving,1.6);
+    for(const s of [-1,1]){
+      box(c[0]-.94,c[1]+s*.61-.023,z1-.085,1.88,.046,.073,M.carving);
+      box(c[0]+s*.92-.024,c[1]-.60,z1-.086,.048,1.2,.073,M.carving);
+    }
+  }
+  // Rails on the far deck give the room a human-scale measure.
+  rail([-1.92,.03,16.34],[1.92,.03,16.34],.79,M.steel,1.92,.019);
+  ladder(-3.68,12.65,1,1.77);ladder(3.68,4.16,-1,1.85);
+}
+function warmPool(){
+  room.kind=3;room.eye=[2.53,1.68,-5.46];room.target=[-1.52,.44,8.65];room.fov=80;
+  room.sun=unit([-.92,.60,-.27]);room.light=[.80,.72,.53];room.fill=[.86,.875,.81];
+  const left=-4.33,right=5.13,z0=-9,z1=17.70,px=-3.69,qx=2.29;
+  poolDeck(px,qx,-7.10,14.87,right,z1,M.limestone,M.porcelain);
+  basin(px,qx,-7.10,14.87,.81,M.mosaic);
+  room.water={x1:px,x2:qx,z1:-7.10,z2:14.87,y:-.155};
+  wallX(left,z0,z1,0,2.28,M.teal);
+  wallX(left,z0,z1,2.28,2.57,M.cream);
+  wallX(left,z0,z1,3.66,4.57,M.cream);
+  wallX(right,z0,z1,0,4.57,M.cream);
+  wallZ(z1,left,right,0,4.57,M.cream);
+  box(left,2.265,z0,.052,.069,z1-z0,M.porcelain);
+  box(right-.072,0,z0,.069,.113,z1-z0,M.porcelain);
+  for(let z=z0;z<z1;z+=4.45){
+    const width=2.85,end=Math.min(z+4.45,z1);
+    wallX(left,z,Math.min(z+.67,z1),2.57,3.66,M.cream);
+    if(z+.67+width<z1)wallX(left,z+.67+width,end,2.57,3.66,M.cream);
+    wallX(left-.16,z+.67,Math.min(z+.67+width,z1),2.57,3.66,M.warmGlass);
+    box(left-.18,2.54,z+.58,.34,.085,width+.18,M.porcelain);
+    for(const off of [0,width/2,width-.045])
+      box(left-.12,2.59,z+.67+off,.105,1.045,.046,M.door);
+    for(const y of [2.59,3.605])box(left-.12,y,z+.67,.105,.049,width,M.door);
+    box(left-.01,2.625,z+.68,.11,.019,width-.02,M.brass);
+    // Enamelled fin radiators with exposed feed and return valves.
+    const rz=z+1.36;
+    box(left+.085,.39,rz,.112,.72,1.36,M.radiator);
+    for(let k=0;k<31;k++)box(left+.18,.412,rz+.032+k*.043,.034,.673,.017,M.teal);
+    tube([left+.13,.224,rz+.13],[left+.13,.402,rz+.13],.019,M.steel,8);
+    tube([left+.13,.22,rz+1.23],[left+.13,.40,rz+1.23],.019,M.steel,8);
+    // The ceiling follows the shallow pitch of the roof.
+    beam([left,4.26,z+.19],[.38,5.08,z+.19],.18,.24,M.cream);
+    beam([.38,5.08,z+.19],[right,4.26,z+.19],.18,.24,M.cream);
+    box(left+.008,2.79,z+.07,.11,.089,.32,M.porcelain);
+    box(left+.018,2.875,z+.09,.094,.014,.28,M.warmGlass);
+    box(right-.125,2.02,z+1.85,.15,.26,.35,M.porcelain);
+    box(right-.10,2.281,z+1.87,.087,.013,.30,M.warmGlass);
+  }
+  face([[left,4.49,z0],[.38,5.31,z0],[.38,5.31,z1],[left,4.49,z1]],M.cream);
+  face([[.38,5.31,z0],[right,4.49,z0],[right,4.49,z1],[.38,5.31,z1]],M.cream);
+  box(left,3.88,z0,.415,.48,z1-z0,M.cream);
+  for(let z=z0+.65;z<z1;z+=4.45){
+    for(let k=0;k<16;k++)box(left+.416,4.01,z+k*.029,.012,.105,.012,M.recess);
+  }
+  // The empty glazed vestibule and a slatted bench sit beyond the far lip.
+  box(left,0,z1-2.1,1.85,3.18,2.10,M.teal);
+  wallZ(z1-2.111,left+.32,left+1.53,0,2.49,M.dark);
+  wallZ(z1-2.122,left+.40,left+1.46,.11,2.33,M.patina);
+  for(const x of [left+.36,left+.94,left+1.47])box(x,.04,z1-2.17,.045,2.41,.055,M.brass);
+  for(const y of [.36,1.26,2.35])box(left+.37,y,z1-2.17,1.14,.045,.055,M.brass);
+  for(const z of [16.51,16.88])for(const x of [-1.10,1.12])
+    beam([x,.015,z-.085],[x*.93,.47,z+.045],.04,.045,M.steel);
+  for(let j=0;j<6;j++)box(-1.29,.462,16.42+j*.085,2.60,.038,.065,M.timber);
+  for(let j=0;j<4;j++)box(-1.29,.53+j*.103,16.96+j*.031,2.60,.067,.042,M.timber);
+  dial(.04,2.85,z1-.04,.232);
+  // Two ceramic sample panels, assembled from individual fired pieces.
+  for(const cx of [-1.12,1.45]){
+    box(cx-.60,1.67,z1-.05,1.2,.49,.04,M.carving);
+    for(let row=0;row<3;row++)for(let j=0;j<9;j++){
+      const pal=[M.teal,M.arch,M.patina,M.rim,M.timber,M.bluePool];
+      box(cx-.578+j*.129,1.692+row*.146,z1-.063,.125,.143,.013,pal[Math.floor(rand()*pal.length)]);
+    }
+  }
+  ladder(px,12.84,1,.77);ladder(qx,9.35,-1,.77);
+  for(let j=0;j<3;j++)box(px,-.81,14.07+j*.27,1.60,(j+1)*.19,.81-j*.27,M.mosaic);
+  wallZ(14.866,-.29,.29,-.29,-.16,M.dark);
+  // Right-hand tube is close enough to retain its distinct reflected highlights.
+  rail([4.47,.02,-6.65],[4.47,.02,6.33],.89,M.steel,1.46,.028);
+}
+
+// Pinhole projection and a light-space depth map allow the mullions, arches,
+// pipework and open stair treads to cast their own shadows on tiled surfaces.
+function camera(eye,target,fov,w,h){
+  const f=unit(sub(target,eye)),r=unit(cross([0,1,0],f)),u=cross(f,r);
+  return {eye,f,r,u,w,h,focal:h*.5/Math.tan(fov*Math.PI/360)};
+}
+function cameraPoints(points,cam){
+  let p=points.map(v=>{
+    const d=sub(v,cam.eye); return [dot(d,cam.r),dot(d,cam.u),dot(d,cam.f)];
+  });
+  const near=.13;
+  if(p.some(v=>v[2]<near)){
+    const clip=[];
+    for(let i=0;i<p.length;i++){
+      const a=p[(i+p.length-1)%p.length],b=p[i];
+      if((a[2]<near)!==(b[2]<near)){
+        const t=(near-a[2])/(b[2]-a[2]);
+        clip.push([mix(a[0],b[0],t),mix(a[1],b[1],t),near]);
+      }
+      if(b[2]>=near)clip.push(b);
+    }
+    p=clip;
+  }
+  return p.map(a=>[cam.w*.5+a[0]*cam.focal/a[2],cam.h*.5-a[1]*cam.focal/a[2],1/a[2]]);
+}
+// Scan-convert convex planar faces. Reciprocal depth is affine in image space.
+function scan(p,w,h,depth,ids,id) {
+  if(p.length<3)return;
+  let lo=h,hi=-1,minX=w,maxX=-1;
+  for(const v of p){lo=Math.min(lo,v[1]);hi=Math.max(hi,v[1]);minX=Math.min(minX,v[0]);maxX=Math.max(maxX,v[0]);}
+  if(lo>=h||hi<0||minX>=w||maxX<0)return;
+  const first=Math.max(0,Math.ceil(lo-.5)),last=Math.min(h-1,Math.floor(hi-.5));
+  for(let y=first;y<=last;y++){
+    const py=y+.5;
+    let xl=Infinity,xr=-Infinity,zl=0,zr=0;
+    for(let n=0,prev=p.length-1;n<p.length;prev=n++){
+      const a=p[prev],b=p[n];
+      if((a[1]<=py)!==(b[1]<=py)){
+        const t=(py-a[1])/(b[1]-a[1]),x=a[0]+(b[0]-a[0])*t,z=a[2]+(b[2]-a[2])*t;
+        if(x<xl){xl=x;zl=z;}if(x>xr){xr=x;zr=z;}
+      }
+    }
+    const begin=Math.max(0,Math.ceil(xl-.5)),end=Math.min(w-1,Math.floor(xr-.5));
+    if(end<begin)continue;
+    const step=(zr-zl)/(xr-xl||1);let z=zl+(begin+.5-xl)*step;
+    let j=y*w+begin,limit=y*w+end;
+    if(ids){
+      for(;j<=limit;j++,z+=step)if(z>depth[j]){depth[j]=z;ids[j]=id;}
+    }else for(;j<=limit;j++,z+=step)if(z>depth[j])depth[j]=z;
+  }
+}
+function lightMap(scene){
+  const sun=scene.sun,r=unit(cross([0,1,0],sun)),u=cross(sun,r),center=[0,3,6],n=1152;
+  const pixels=new Float32Array(n*n),scale=n/40;pixels.fill(-1000);
+  const offsetX=n*.5-dot(center,r)*scale,offsetY=n*.5+dot(center,u)*scale;
+  for(const f of scene.faces){
+    if(materials[f.m].noShadow)continue;
+    const p=f.p.map(v=>[offsetX+dot(v,r)*scale,offsetY-dot(v,u)*scale,dot(v,sun)]);
+    scan(p,n,n,pixels,null,0);
+  }
+  return {r,u,sun,n,pixels,scale,offsetX,offsetY};
+}
+function litAt(sh,x,y,z,bias,nl){
+  if(nl<.001)return 0;
+  const ix=Math.floor(sh.offsetX+(x*sh.r[0]+y*sh.r[1]+z*sh.r[2])*sh.scale),
+        iy=Math.floor(sh.offsetY-(x*sh.u[0]+y*sh.u[1]+z*sh.u[2])*sh.scale);
+  if(ix<3||ix>sh.n-4||iy<3||iy>sh.n-4)return 1;
+  const q=x*sh.sun[0]+y*sh.sun[1]+z*sh.sun[2]+bias;
+  const p=iy*sh.n+ix,n=sh.n,b=sh.pixels;
+  return ((b[p]<=q)*4+(b[p+n+1]<=q)*2+(b[p-n-1]<=q)*2+(b[p-n+1]<=q)*2+
+    (b[p+n-1]<=q)*2+(b[p+2*n]<=q)+(b[p-2*n]<=q)+(b[p+2]<=q)+(b[p-2]<=q))/16;
+}
+function canvasOf(w,h){
+  const c=document.createElement('canvas');c.width=w;c.height=h;return c;
+}
+function prepare(scene){
+  for(const f of scene.faces){
+    const m=materials[f.m]; texture(m);
+    const [nx,ny,nz]=f.n;
+    f.axis=Math.abs(ny)>.66 ? 1: Math.abs(nx)>Math.abs(nz)?0:2;
+    f.aoNormal=ny;
+  }
+}
+// A sparse screen-space hemisphere darkens contact at sills, ribs and overhangs.
+const taps=[[1,0,.17],[-.64,.77,.24],[-.30,-.95,.32],[.91,.42,.46],
+            [-.94,-.34,.59],[.42,-.91,.76],[.09,1,.94],[-.55,-.84,1.20]];
+function ambientOcclusion(cam,depth,x,y,d,nx,ny,nz,rx,ry,rz) {
+  let sum=0;
+  for(let k=0;k<taps.length;k++){
+    const t=taps[k],rad=Math.min(70,t[2]*cam.focal/d);
+    const sx=Math.round(x+t[0]*rad),sy=Math.round(y+t[1]*rad);
+    if(sx<0||sx>=cam.w||sy<0||sy>=cam.h)continue;
+    const inv=depth[sy*cam.w+sx];if(inv===0)continue;
+    const sd=1/inv,dd=sd-d;
+    if(Math.abs(dd)>1.42)continue;
+    const a=(sx-x)*sd/cam.focal,b=(y-sy)*sd/cam.focal;
+    const dx=rx*dd+cam.r[0]*a+cam.u[0]*b,dy=ry*dd+cam.r[1]*a+cam.u[1]*b,dz=rz*dd+cam.r[2]*a+cam.u[2]*b;
+    const dist=dx*dx+dy*dy+dz*dz;
+    if(dist>.0001)sum+=clamp((dx*nx+dy*ny+dz*nz-.018)/Math.sqrt(dist))*clamp(1-dist*.49);
+  }
+  return 1-.092*sum;
+}
+function renderPlate(scene,cam,sh,mode){
+  const w=cam.w,h=cam.h,depth=new Float32Array(w*h),ids=new Int32Array(w*h);
+  ids.fill(-1);
+  for(let i=0;i<scene.faces.length;i++){
+    const f=scene.faces[i];
+    if(mode==='near' ? !f.layer : f.layer)continue;
+    let polygon=f.p;
+    if(mode==='mirror'){
+      const surfaceY=scene.water.y;
+      if(polygon.every(v=>v[1]<surfaceY))continue;
+      if(polygon.some(v=>v[1]<surfaceY)){
+        const clipped=[];
+        for(let j=0;j<polygon.length;j++){
+          const a=polygon[(j+polygon.length-1)%polygon.length],b=polygon[j];
+          if((a[1]<surfaceY)!==(b[1]<surfaceY)){
+            const t=(surfaceY-a[1])/(b[1]-a[1]);
+            clipped.push([mix(a[0],b[0],t),surfaceY,mix(a[2],b[2],t)]);
+          }
+          if(b[1]>=surfaceY)clipped.push(b);
+        }
+        polygon=clipped;
+      }
+    }
+    scan(cameraPoints(polygon,cam),w,h,depth,ids,i);
+  }
+  const surface=canvasOf(w,h),ctx=surface.getContext('2d'),img=ctx.createImageData(w,h),pix=img.data;
+  const {eye,r,u,f}=cam, kind=scene.kind,sun=scene.sun,fill=scene.fill,light=scene.light;
+  const shade=scene.faces.map(face=>{
+    let n=face.n;
+    if(dot(n,sub(eye,face.p[0]))<0)n=mul(n,-1);
+    const nl=Math.max(0,dot(n,sun));
+    const sideLight=kind===1?n[0]*.125:kind===2?-n[0]*.10:-n[0]*.12;
+    return {nx:n[0],ny:n[1],nz:n[2],nl,ambient:.91+.125*n[1]+sideLight,
+      bias:.034+.069*(1-nl),m:materials[face.m],axis:face.axis};
+  });
+  for(let y=0;y<h;y++){
+    const v=(h*.5-y-.5)/cam.focal;
+    const ax=f[0]+u[0]*v,ay=f[1]+u[1]*v,az=f[2]+u[2]*v;
+    for(let x=0;x<w;x++){
+      const idx=y*w+x, off=idx*4, id=ids[idx];
+      if(id<0){
+        if(mode!=='near'){pix[off]=187;pix[off+1]=200;pix[off+2]=190;pix[off+3]=255;}
+        continue;
+      }
+      const s=shade[id],m=s.m,d=1/depth[idx],a=(x+.5-w*.5)/cam.focal;
+      const rx=ax+a*r[0],ry=ay+a*r[1],rz=az+a*r[2];
+      const X=eye[0]+rx*d,Y=eye[1]+ry*d,Z=eye[2]+rz*d;
+      const U=s.axis===0?Z:X,V=s.axis===1?Z:Y;
+      const macro=stoneNoise[ni(Math.floor(U*27),Math.floor(V*27))];
+      const facing=Math.abs(s.nx*rx+s.ny*ry+s.nz*rz);
+      const density=512*d/(cam.focal*m.size*Math.max(.077,facing));
+      const lod=clamp(Math.floor(Math.log2(Math.max(1,density*.92))),0,8),tw=512>>lod;
+      const tx=(Math.floor(U*tw/m.size)&(tw-1)),ty=(Math.floor(V*tw/m.size)&(tw-1));
+      const tex=m.levels[lod],p=(ty*tw+tx)*4;
+      let R=tex[p],G=tex[p+1],B=tex[p+2],spec=0;
+      let bounce=s.ambient, shadeSun=litAt(sh,X,Y,Z,s.bias,s.nl),direct=s.nl*shadeSun;
+      let ao=ambientOcclusion(cam,depth,x,y,d,s.nx,s.ny,s.nz,rx,ry,rz);
+      if(kind===1){
+        bounce*=.86+.18*clamp((X+4)*.14)+.12*clamp((Z+5)*.045);
+        if(Y<.01)bounce*=.86+.14*clamp(Y+3);
+        if(s.ny<-.6)bounce*=.80+.18*clamp((X+6)/12);
+      }else if(kind===2){
+        bounce*=.89+.13*clamp((Y+2)*.14);
+        // Cool overcast light falls in from the two bands of clerestories.
+        bounce+=.096*Math.max(0,1-Math.abs(Y-6.2)*.19);
+        if(Y<-.17)bounce*=.95;
+      }else{
+        bounce*=1+.065*clamp((3-X)*.16);
+      }
+      if(m.aged || m.wood || m.moss || m===materials[M.bluePool]){
+        const stains=macro*(kind===3?14:40);
+        R+=stains;G+=stains;B+=stains*.88;
+      }
+      if(kind===1 && Y<-.38 && s.ny>.65){
+        const dry=clamp((6.8-Z)*.18+macro*3+.16);
+        R=mix(R,R*.69+15,dry);G=mix(G,G*.76+14,dry);B=mix(B,B*.58+6,dry);
+      }
+      if(kind===2 && s.ny>.85 && Y<-.5){
+        const damp=clamp((stoneNoise[ni(Math.floor(X*51+85),Math.floor(Z*43))]+macro*1.1+.06)*2.6);
+        R*=1-.19*damp;G*=1-.15*damp;B*=1-.11*damp;
+      }
+      if(Y<-.06 && s.axis!==1 && (kind===1||kind===2)){
+        // Mineral deposits and runnels under the former water level.
+        const stripe=Math.exp(-Math.abs(Y+.34+macro*.068)*37);
+        const streak=stoneNoise[ni(Math.floor(U*184),Math.floor(Y*16))];
+        const decay=clamp((streak-.045)*1.7)*clamp((1.32+Y)*.88);
+        R=R*(1-.26*decay)+stripe*13;G=G*(1-.23*decay)+stripe*14;B=B*(1-.32*decay)+stripe*10;
+      }
+      if(kind===3 && s.axis===0 && X<-4.20 && Y>2.28 && !m.emission){
+        const along=((Z+9-.23)%4.45+6.675)%4.45-2.225,up=Y-2.88;
+        if(up>-.08){
+          const wash=Math.exp(-along*along/(.06+Math.max(0,up)*.24)-Math.max(0,up)*3.2);
+          R+=57*wash;G+=42*wash;B+=22*wash;
+        }
+      }
+      if(m.emission){
+        const bright=m.emission;
+        if(m===materials[M.exterior]){
+          const h=Y+.26*stoneNoise[ni(Math.floor(Z*57),45)];
+          const lawn=clamp((1.64-h)*7),trees=clamp(1-Math.abs(h-1.7)*4);
+          R=209-41*lawn-53*trees+macro*80;G=218-27*lawn-49*trees+macro*80;B=208-80*lawn-74*trees+macro*63;
+        }
+        R*=bright;G*=bright;B*=bright;
+      }else{
+        if(m.gloss){
+          const length=Math.hypot(rx,ry,rz),eyeDot=facing/length;
+          const reflectionY=ry/length+2*eyeDot*s.ny;
+          const shine=clamp((reflectionY+.08)*1.8)*(.18+.82*(1-clamp(eyeDot))**3);
+          spec=m.gloss*(5+shine*(kind===1?42:66))+m.gloss*direct*11;
+          if(m.metal){
+            const stripe=.5+.5*Math.tanh((reflectionY-.14)*9);
+            R=R*(.42+.67*stripe);G=G*(.45+.66*stripe);B=B*(.48+.61*stripe);spec+=stripe*27;
+          }
+        }
+        R=R*(bounce*fill[0]*ao+direct*light[0])+spec;
+        G=G*(bounce*fill[1]*ao+direct*light[1])+spec;
+        B=B*(bounce*fill[2]*ao+direct*light[2])+spec*.95;
+      }
+      const grain=fineNoise[ni(x+31*y,y-19*x)]*(kind===3?3.6:5);
+      // A gentle photographic shoulder retains detail on the sunlit coping.
+      pix[off]=(R>221?221+36*(1-Math.exp((221-R)/36)):R)+grain;
+      pix[off+1]=(G>221?221+36*(1-Math.exp((221-G)/36)):G)+grain;
+      pix[off+2]=(B>221?221+36*(1-Math.exp((221-B)/36)):B)+grain;
+      pix[off+3]=255;
+    }
+  }
+  ctx.putImageData(img,0,0);
+  return {surface,img,depth};
+}
+function atmosphere(scene,cam,sh,plate){
+  const w=Math.ceil(cam.w/6),h=Math.ceil(cam.h/6),fog=canvasOf(w,h);
+  const fx=fog.getContext('2d'), haze=fx.createImageData(w,h);
+  const glow=canvasOf(w,h),gx=glow.getContext('2d'),bloom=gx.createImageData(w,h);
+  const {eye,r,u,f}=cam;
+  for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+    const sx=Math.min(cam.w-1,x*6+3),sy=Math.min(cam.h-1,y*6+3);
+    const i=sy*cam.w+sx,k=(y*w+x)*4,d=Math.min(38,1/(plate.depth[i]||.03));
+    const a=(sx+.5-cam.w*.5)/cam.focal,b=(cam.h*.5-sy-.5)/cam.focal;
+    const rx=f[0]+a*r[0]+b*u[0],ry=f[1]+a*r[1]+b*u[1],rz=f[2]+a*r[2]+b*u[2];
+    const samples=40,step=d/samples;
+    let sunlit=0;
+    for(let j=0;j<samples;j++){
+      const dist=step*(j+.5),X=eye[0]+rx*dist,Y=eye[1]+ry*dist,Z=eye[2]+rz*dist;
+      sunlit+=litAt(sh,X,Y,Z,.011,1)*step;
+    }
+    const density=scene.kind===1?.023:scene.kind===2?.009:.003;
+    haze.data[k]=scene.kind===1?210:204;haze.data[k+1]=204;haze.data[k+2]=scene.kind===1?166:187;
+    haze.data[k+3]=255*clamp(1-Math.exp(-d*.00125-sunlit*density),0,.31);
+    const p=i*4,src=plate.img.data;
+    const bright=clamp((.24*src[p]+.64*src[p+1]+.12*src[p+2]-159)/80);
+    for(let j=0;j<3;j++)bloom.data[k+j]=src[p+j]*bright;
+    bloom.data[k+3]=255;
+  }
+  fx.putImageData(haze,0,0);gx.putImageData(bloom,0,0);
+  const ctx=plate.surface.getContext('2d');
+  ctx.save();
+  ctx.drawImage(fog,0,0,cam.w,cam.h);
+  ctx.globalCompositeOperation='screen';ctx.globalAlpha=scene.kind===1?.14:.085;
+  ctx.filter='blur('+Math.round(cam.w*.009)+'px)';
+  ctx.drawImage(glow,0,0,cam.w,cam.h);ctx.restore();
+}
+function wetStone(plate,cam) {
+  // Remnants of a film of water mirror the clerestory only in the low spots.
+  const {w,h,eye,f,r,u}=cam,pix=plate.img.data;
+  for(let sy=Math.floor(h*.56);sy<h;sy++){
+    const v=(h*.5-sy-.5)/cam.focal;
+    for(let sx=0;sx<w;sx++){
+      const idx=sy*w+sx,d=1/plate.depth[idx];
+      if(!Number.isFinite(d)) continue;
+      const a=(sx+.5-w*.5)/cam.focal,ry=f[1]+a*r[1]+v*u[1],Y=eye[1]+ry*d;
+      if(Math.abs(Y+2.18)>.012)continue;
+      const rx=f[0]+a*r[0]+v*u[0],rz=f[2]+a*r[2]+v*u[2],X=eye[0]+d*rx,Z=eye[2]+d*rz;
+      const s=rx>0?1:-1,ray=(s*6.78-X)/rx,hY=Y-ry*ray,hZ=Z+rz*ray;
+      if(hY<6.98||hY>8.82||hZ>20.4||hZ<-9.6)continue;
+      const pool=stoneNoise[ni(X*67+29,Z*38)]+stoneNoise[ni(X*29,Z*24)]*.8;
+      const strip=(20.4-hZ)%3.72;
+      const t=clamp((pool+.07)*4.3)*clamp((.5-Math.abs(.5-strip/3.72))*15)*.36;
+      const j=idx*4;
+      pix[j]=mix(pix[j],204,t);pix[j+1]=mix(pix[j+1],215,t);pix[j+2]=mix(pix[j+2],205,t);
+    }
+  }
+  plate.surface.getContext('2d').putImageData(plate.img,0,0);
+}
+// Table of wave slopes and folded light filaments. Periodic coordinates let two
+// independently travelling wave trains animate without reallocating image data.
+const waveSize=256, waveX=new Int16Array(65536),waveY=new Int16Array(65536),caustic=new Uint8Array(65536);
+function makeWaves(){
+  for(let y=0;y<waveSize;y++)for(let x=0;x<waveSize;x++){
+    const a=x*TAU/waveSize,b=y*TAU/waveSize,i=y*256+x;
+    const p=2*a+3*b+.84*Math.sin(a-2*b),q=3*a-2*b+1.11*Math.cos(2*b+a);
+    waveX[i]=Math.round(43*Math.cos(p)+33*Math.cos(q)+15*Math.cos(5*a+4*b));
+    waveY[i]=Math.round(48*Math.cos(p)-27*Math.cos(q)+13*Math.sin(3*a+6*b));
+    const ridge=Math.abs(Math.sin(p)+.78*Math.sin(q)+.30*Math.sin(a+4*b));
+    caustic[i]=Math.round(255*Math.exp(-ridge*ridge*77));
+  }
+}
+function waterLayer(scene,cam,sh,plate){
+  const {w,h,eye,r,u,f}=cam,water=scene.water;
+  const mirror={...cam,eye:[eye[0],2*water.y-eye[1],eye[2]],
+    r:[r[0],-r[1],r[2]],u:[u[0],-u[1],u[2]],f:[f[0],-f[1],f[2]]};
+  const reflect=renderPlate(scene,mirror,sh,'mirror');
+  const region=new Int32Array(h*2);region.fill(-1);
+  const texU=new Int16Array(w*h), texV=new Int16Array(w*h);
+  const fresnel=new Uint8Array(w*h), sunlit=new Uint8Array(w*h), sizes=new Uint8Array(w*h);
+  let top=h,bottom=0;
+  for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+    const i=y*w+x,fx=(x+.5-w*.5)/cam.focal,fy=(h*.5-y-.5)/cam.focal;
+    const ry=f[1]+r[1]*fx+u[1]*fy,rx=f[0]+r[0]*fx+u[0]*fy,rz=f[2]+r[2]*fx+u[2]*fy;
+    if(ry>-.015)continue;
+    const d=(water.y-eye[1])/ry;
+    if(plate.depth[i]*d>1.0001)continue;
+    const X=eye[0]+d*rx,Z=eye[2]+d*rz;
+    if(X<water.x1||X>water.x2||Z<water.z1||Z>water.z2)continue;
+    if(region[y*2]<0)region[y*2]=x;
+    region[y*2+1]=x;top=Math.min(top,y);bottom=y;
+    texU[i]=Math.floor((X*.9+Z*.14)*117);
+    texV[i]=Math.floor((Z*.84-X*.22)*117);
+    const cos=-ry/Math.hypot(rx,ry,rz);
+    fresnel[i]=Math.round(255*(.091+.81*(1-cos)**3.4));
+    sunlit[i]=Math.round(240*litAt(sh,X,water.y,Z,.04,1))+10;
+    sizes[i]=Math.round(clamp(cam.focal/d*.13,2,31));
+  }
+  const layer=canvasOf(w,bottom-top+1),ctx=layer.getContext('2d');
+  const out=ctx.createImageData(w,layer.height),dst=out.data,src=plate.img.data,reflection=reflect.img.data;
+  return {surface:layer,top,paint(time){
+    const ax=Math.round(time*13),ay=Math.round(time*8),bx=Math.round(time*9),by=Math.round(time*15);
+    for(let y=top;y<=bottom;y++){
+      let x0=region[y*2];if(x0<0)continue;
+      const x1=region[y*2+1];
+      for(let x=x0;x<=x1;x++){
+        const i=y*w+x;
+        if(!fresnel[i])continue;
+        const X=texU[i],Z=texV[i];
+        const a=((Z+ay&255)<<8)+(X+ax&255),b=((X-by&255)<<8)+(Z-bx&255);
+        const dx=waveX[a]+.47*waveY[b],dy=waveY[a]+.47*waveX[b],amp=sizes[i];
+        const rx=clamp(x+Math.round(dx*amp*.014),0,w-1),ry=clamp(y+Math.round(dy*amp*.021),0,h-1);
+        const ref=(ry*w+rx)*4;
+        const ux=clamp(x+Math.round(dx*amp*.0023),0,w-1),uy=clamp(y+Math.round(dy*amp*.0034),0,h-1);
+        const p=(uy*w+ux)*4,j=((y-top)*w+x)*4;
+        const refl=clamp(fresnel[i]/255+dy*.00053+.08*(reflection[ref]/255)**3,0,.84);
+        const sun=sunlit[i]/255;
+        const lace=(caustic[a]*.69+caustic[b]*.31)/255;
+        const light=(lace*lace*26-2.1)*(.14+.86*sun);
+        dst[j]=mix(src[p]*.77+5+light,reflection[ref],refl);
+        dst[j+1]=mix(src[p+1]*.88+13+light,reflection[ref+1],refl);
+        dst[j+2]=mix(src[p+2]*.87+13+light,reflection[ref+2],refl);
+        dst[j+3]=255;
+      }
+    }
+    ctx.putImageData(out,0,0);
+  }};
+}
+const screen=document.querySelector('canvas'),stage=screen.getContext('2d',{alpha:false});
+const cssWidth=Math.min(window.innerWidth,window.innerHeight*9/16);
+const W=Math.round(clamp(cssWidth*(window.devicePixelRatio||1),540,810)/9)*9,H=W*16/9;
+screen.width=W;screen.height=H;
+const shots=new Array(3);
+function buildShot(index){
+  if(shots[index])return shots[index];
+  room={faces:[]};layer=0;seed=7193+index*119;
+  [industrial,gallery,warmPool][index]();
+  const scene=room;
+  prepare(scene);
+  const cam=camera(scene.eye,scene.target,scene.fov,W,H),shadow=lightMap(scene);
+  const plate=renderPlate(scene,cam,shadow,'base');
+  if(index===1)wetStone(plate,cam);
+  atmosphere(scene,cam,shadow,plate);
+  const near=index===0?renderPlate(scene,cam,shadow,'near').surface:null;
+  let water=null;
+  if(index===2){makeWaves();water=waterLayer(scene,cam,shadow,plate);}
+  shots[index]={surface:plate.surface,near,water};
+  room=null;
+  return shots[index];
+}
+// A fixed lens vignette stays with the camera as the optical framing changes.
+function lens(){
+  const cv=canvasOf(W,H),c=cv.getContext('2d');
+  c.translate(W*.51,H*.47); c.scale(W*.76,H*.74);
+  const g=c.createRadialGradient(0,0,.23,0,0,1.04);
+  g.addColorStop(0,'rgba(15,21,20,0)');g.addColorStop(.64,'rgba(15,21,20,.045)');
+  g.addColorStop(1,'rgba(10,17,17,.37)');c.fillStyle=g;c.fillRect(-2,-2,4,4);
+  return cv;
+}
+const optics=lens(),CYCLE=12,SHOT=4;
+function draw(seconds){
+  const t=((seconds%CYCLE)+CYCLE)%CYCLE,idx=Math.min(2,Math.floor(t/SHOT));
+  const phase=(t-idx*SHOT)/SHOT, p=phase*.62+(.5-.5*Math.cos(Math.PI*phase))*.38;
+  const shot=buildShot(idx);
+  const zoom=[1.037+.083*p,1.018+.067*p,1.028+.124*p][idx];
+  const anchorX=[.49,.5,.34][idx],anchorY=[.57,.52,.70][idx];
+  const panX=[(.5-p)*.024,0,(p-.5)*.016][idx]*W,panY=[(.5-p)*.019,(.5-p)*.010,(.5-p)*.012][idx]*H;
+  stage.setTransform(zoom,0,0,zoom,(1-zoom)*W*anchorX+panX,(1-zoom)*H*anchorY+panY);
+  stage.drawImage(shot.surface,0,0);
+  if(shot.water){
+    shot.water.paint(t-idx*SHOT);
+    stage.drawImage(shot.water.surface,0,shot.water.top);
+  }
+  if(shot.near){
+    stage.translate((.5-p)*W*.094,(.5-p)*H*.032);
+    stage.drawImage(shot.near,0,0);
+  }
+  stage.setTransform(1,0,0,1,0,0);
+  stage.globalAlpha=idx===0?.94:idx===1?.78:.53;
+  stage.drawImage(optics,0,0);stage.globalAlpha=1;
+}
+const query=new URLSearchParams(location.search),raw=(query.get('t')||'').trim();
+const requested=raw===''?NaN:parseFloat(raw);
+const hold=Number.isFinite(requested)&&requested>=0 ? requested :
+  (!raw && window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 6:null);
+// With a virtual clock only the destination plate needs developing. The time
+// delivered to draw() still comes from the supplied requestAnimationFrame shim.
+if(hold!==null){
+  // Paint the requested still before the first browser paint as well as at the
+  // exact virtual timestamp, including seeks that fall on a cut.
+  draw(hold);
+  function sample(stamp){
+    if(stamp>=hold*1000)draw(stamp/1000);
+    else requestAnimationFrame(sample);
+  }
+  requestAnimationFrame(sample);
+}else{
+  // Show the first photograph while the other two are developing. All three
+  // plates are ready before the twelve-second travelling sequence starts.
+  draw(0);
+  requestAnimationFrame(()=>{
+    buildShot(1);
+    requestAnimationFrame(()=>{
+      buildShot(2);
+      const origin=performance.now();
+      let previous=-Infinity;
+      function frame(stamp){
+        if(stamp-previous>=1000/30-.6){
+          draw((stamp-origin)/1000);previous=stamp;
+        }
+        requestAnimationFrame(frame);
+      }
+      requestAnimationFrame(frame);
+    });
+  });
+}
+})();
+
+</script>
+</body>
+</html>

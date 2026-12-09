@@ -1,0 +1,676 @@
+<!doctype html>
+<html lang="zh-CN" data-reduced-motion-t="6">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>X光</title>
+  <style>
+    * { box-sizing: border-box; }
+    html, body { width: 100%; height: 100%; margin: 0; overflow: hidden; }
+    body { display: grid; place-items: center; background: #101113; }
+    main { width: min(100vw, 56.25vh); aspect-ratio: 9 / 16; }
+    @supports (height: 100dvh) { main { width: min(100vw, 56.25dvh); } }
+    canvas { display: block; width: 100%; height: 100%; background: #081779; }
+  </style>
+  <script>
+/* FallArt 约定：URL 参数 ?t=<秒> 跳到该时间点并暂停；?t= 不带值或没有该参数时正常播放。
+   做法：接管 performance.now 与 requestAnimationFrame，用虚拟时钟从 0 快进到 t（不改 demo 自身逻辑）。 */
+(function () {
+  var q = new URLSearchParams(location.search);
+  if (!q.has('t')) return;
+  var raw = (q.get('t') || '').trim();
+  if (raw === '') return;
+  var target = parseFloat(raw);
+  if (!isFinite(target) || target < 0) return;
+  var STEP = 1000 / 30, targetMs = target * 1000;
+  var vnow = 0, frozen = false, cbs = new Map(), nextId = 1;
+  var nativeRAF = window.requestAnimationFrame.bind(window);
+  performance.now = function () { return vnow; };
+  if (window.Date) { var base = Date.now(); Date.now = function () { return base + vnow; }; }
+  window.requestAnimationFrame = function (cb) { var id = nextId++; cbs.set(id, cb); return id; };
+  window.cancelAnimationFrame = function (id) { cbs.delete(id); };
+  function runFrame() { var list = Array.from(cbs.values()); cbs.clear(); list.forEach(function (cb) { try { cb(vnow); } catch (e) { console.error(e); } }); }
+  function advance() {
+    if (vnow >= targetMs) { frozen = true; runFrame(); return; }
+    vnow = Math.min(targetMs, vnow + STEP);
+    runFrame();
+    setTimeout(advance, 0);
+  }
+  function start() { setTimeout(advance, 0); }
+  if (document.readyState === 'complete') start(); else window.addEventListener('load', start);
+})();
+
+</script>
+  <script>
+/* FallArt 约定：响应 prefers-reduced-motion。
+   系统开启「减弱动效」时：demo 停在代表帧（data-reduced-motion-t，默认 6 秒）并暂停；未开启时不改变 demo 行为。
+   做法与 seek.js 相同：接管 performance.now / requestAnimationFrame，用虚拟时钟从 0 快进到代表帧后冻结。
+   若 URL 带 ?t=<秒>（seek.js 接管），本脚本不介入。 */
+(function () {
+  var q = new URLSearchParams(location.search);
+  if (q.has('t') && (q.get('t') || '').trim() !== '') return;
+  var mq = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+  if (!mq || !mq.matches) return;
+  var attr = document.documentElement.getAttribute('data-reduced-motion-t');
+  var target = parseFloat(attr);
+  if (!isFinite(target) || target < 0) target = 6;
+  var STEP = 1000 / 30, targetMs = target * 1000;
+  var vnow = 0, cbs = new Map(), nextId = 1;
+  performance.now = function () { return vnow; };
+  window.requestAnimationFrame = function (cb) { var id = nextId++; cbs.set(id, cb); return id; };
+  window.cancelAnimationFrame = function (id) { cbs.delete(id); };
+  function runFrame() { var list = Array.from(cbs.values()); cbs.clear(); list.forEach(function (cb) { try { cb(vnow); } catch (e) { console.error(e); } }); }
+  function markPausedUI() {
+    // 统一把播放控件显示成暂停态（各 demo 的控件写法不同，这里按常见约定逐一设置）
+    try {
+      document.body.classList.add('paused');
+      var btns = document.querySelectorAll('#play, #playback, .play-toggle');
+      btns.forEach(function (b) {
+        b.classList.add('paused');
+        b.setAttribute('data-paused', 'true');
+        var zh = /[\u4e00-\u9fff]/.test(b.getAttribute('aria-label') || '');
+        var lab = zh ? '继续播放' : 'Play';
+        b.setAttribute('aria-label', lab); b.title = lab;
+      });
+      document.querySelectorAll('#status, .status, #live-label, #play-label').forEach(function (el) {
+        el.setAttribute('data-paused', '');
+        var leaf = el.children.length ? el.lastElementChild : el;
+        var t = (leaf.textContent || '').trim();
+        if (/^(Playing|Live|PLAYING)$/i.test(t)) leaf.textContent = 'Paused';
+        else if (/^(Pause|PAUSE)$/.test(t)) leaf.textContent = 'Still';
+      });
+    } catch (e) { console.error(e); }
+  }
+  function advance() {
+    if (vnow >= targetMs) { runFrame(); document.documentElement.setAttribute('data-reduced-motion', 'frozen'); markPausedUI(); return; }
+    vnow = Math.min(targetMs, vnow + STEP);
+    runFrame();
+    setTimeout(advance, 0);
+  }
+  function start() { setTimeout(advance, 0); }
+  if (document.readyState === 'complete') start(); else window.addEventListener('load', start);
+})();
+
+</script>
+</head>
+<body>
+  <main aria-label="X光">
+    <canvas id="exposure" role="img" aria-label="循环显影的三幅程序放射影像：钴蓝叠片、银灰色手骨和弯曲的螺壳隔膜。"></canvas>
+  </main>
+  <script>
+(() => {
+  'use strict';
+
+  const W = 540, H = 960, R = 1.6, PERIOD = 12;
+  const TAU = Math.PI * 2;
+  const canvas = document.getElementById('exposure');
+  const screen = canvas.getContext('2d', { alpha: false });
+  const clamp = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x));
+  const smooth = (a, b, x) => {
+    const u = clamp((x - a) / (b - a));
+    return u * u * (3 - 2 * u);
+  };
+  function random(seed) {
+    return () => {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      return seed / 4294967296;
+    };
+  }
+  function surface(w, h, scale = R) {
+    const el = document.createElement('canvas');
+    el.width = Math.ceil(w * scale);
+    el.height = Math.ceil(h * scale);
+    const g = el.getContext('2d', { willReadFrequently: true });
+    g.scale(scale, scale);
+    return { el, g, w, h, scale };
+  }
+  function contour(g, points, tension = 0.83) {
+    const n = points.length, k = tension / 6;
+    g.beginPath();
+    g.moveTo(...points[0]);
+    for (let i = 0; i < n; i++) {
+      const a = points[(i+n-1)%n], b = points[i], c = points[(i+1)%n], d = points[(i+2)%n];
+      g.bezierCurveTo(b[0]+k*(c[0]-a[0]), b[1]+k*(c[1]-a[1]),
+                      c[0]-k*(d[0]-b[0]), c[1]-k*(d[1]-b[1]), ...c);
+    }
+    g.closePath();
+  }
+
+  // Periodic stochastic fields. The cell walls form discontinuous, anisotropic trabeculae.
+  const N = 256, mask = N-1, dice = random(81742);
+  const grain = new Float32Array(N*N), lattice = new Float32Array(N*N);
+  const cx = new Float32Array(1024), cy = new Float32Array(1024);
+  for (let i=0; i<grain.length; i++) grain[i] = dice();
+  for (let i=0; i<cx.length; i++) { cx[i] = 0.08+0.84*dice(); cy[i] = 0.08+0.84*dice(); }
+  for (let y=0; y<N; y++) for (let x=0; x<N; x++) {
+    const bx=x>>3, by=y>>3;
+    let first=10, second=10;
+    for (let j=-1; j<=1; j++) for (let i=-1; i<=1; i++) {
+      const n = (((by+j)&31)<<5) + ((bx+i)&31);
+      const dx=x/8-bx-i-cx[n], dy=y/8-by-j-cy[n], d=dx*dx+dy*dy;
+      if (d<first) { second=first; first=d; } else if (d<second) second=d;
+    }
+    const edge = (Math.sqrt(second)-Math.sqrt(first))*5.3;
+    lattice[y*N+x] = 1/(1+edge*edge*2.8);
+  }
+  function sample(field, x, y) {
+    const i=Math.floor(x), j=Math.floor(y), u=x-i, v=y-j;
+    const idx=(j&mask)*N, next=((j+1)&mask)*N, a=i&mask, b=(i+1)&mask;
+    return (1-v)*(field[idx+a]*(1-u)+field[idx+b]*u) + v*(field[next+a]*(1-u)+field[next+b]*u);
+  }
+  const noise = (x,y) => sample(grain,x,y);
+  // Distance in physical film pixels gives a continuous material thickness inside each silhouette.
+  function distances(pixels, w, h) {
+    const dist = new Float32Array(w*h), diag=1.4142;
+    for (let i=0; i<dist.length; i++) {
+      const a=pixels[i*4+3];
+      dist[i] = a===255 ? 8192 : a/255;
+    }
+    for (let y=1; y<h; y++) for (let x=1; x<w-1; x++) {
+      const k=y*w+x;
+      if (dist[k]>1) dist[k]=Math.min(dist[k],dist[k-1]+1,dist[k-w]+1,dist[k-w-1]+diag,dist[k-w+1]+diag);
+    }
+    for (let y=h-2; y>=0; y--) for (let x=w-2; x>0; x--) {
+      const k=y*w+x;
+      if (dist[k]>1) dist[k]=Math.min(dist[k],dist[k+1]+1,dist[k+w]+1,dist[k+w+1]+diag,dist[k+w-1]+diag);
+    }
+    return dist;
+  }
+
+  // Coordinates are half-breadths across the bone and fractions of its axial length.
+  // Each type has separate articular surfaces, shaft, condyles and tuberosities.
+  const forms = {
+    proximal: [[-.91,.028],[-.39,.009],[.14,.018],[.72,.006],[1,.047],[.99,.11],[.75,.21],[.57,.42],[.54,.68],[.65,.82],[.75,.91],[.65,.978],[.37,.997],[.05,.981],[-.25,1],[-.61,.976],[-.75,.913],[-.58,.785],[-.51,.59],[-.56,.335],[-.71,.18],[-.96,.105]],
+    middle: [[-.96,.041],[-.66,.008],[-.16,.029],[.18,.014],[.72,.008],[.98,.062],[.86,.184],[.66,.285],[.57,.59],[.68,.79],[.83,.90],[.69,.972],[.32,1],[-.06,.97],[-.39,.992],[-.77,.952],[-.84,.873],[-.62,.72],[-.52,.49],[-.63,.29],[-.91,.148]],
+    distal: [[-.99,.047],[-.56,.012],[.06,.03],[.63,.009],[.99,.074],[.8,.177],[.48,.277],[.385,.52],[.51,.675],[.67,.76],[.72,.851],[.55,.937],[.31,.984],[-.06,1],[-.42,.968],[-.68,.9],[-.73,.818],[-.55,.72],[-.45,.61],[-.44,.39],[-.61,.225],[-.85,.158]],
+    metacarpal: [[-.93,.055],[-.65,.024],[-.35,.041],[.15,.01],[.55,.022],[.82,.004],[.99,.062],[.9,.133],[.57,.247],[.46,.48],[.46,.655],[.63,.802],[.94,.875],[1,.93],[.74,.987],[.3,1],[-.27,.996],[-.73,.977],[-.91,.935],[-.87,.871],[-.65,.787],[-.5,.592],[-.55,.364],[-.7,.214],[-1,.142]],
+    radius: [[-.40,.002],[.30,.005],[.29,.18],[.235,.40],[.29,.62],[.46,.78],[.76,.907],[.85,.954],[.71,.969],[.34,.967],[-.04,.976],[-.48,.983],[-.93,1],[-1,.972],[-.89,.896],[-.64,.761],[-.47,.56],[-.43,.36]],
+    ulna: [[-.38,.005],[.35,.002],[.34,.27],[.32,.52],[.34,.69],[.49,.822],[.65,.91],[.88,.97],[.76,1],[.50,.986],[.34,.954],[-.16,.973],[-.63,.955],[-.73,.915],[-.5,.836],[-.34,.68],[-.31,.4]],
+    femur: [[-.47,.002],[.48,.003],[.38,.27],[.47,.53],[.62,.71],[.94,.851],[1,.927],[.91,.981],[.62,1],[.24,.994],[.05,.976],[-.18,.989],[-.52,.998],[-.83,.982],[-.96,.937],[-.94,.864],[-.67,.748],[-.49,.58],[-.37,.31]],
+    tibia: [[-.98,.014],[-.6,.012],[-.28,.023],[-.09,.001],[.02,.019],[.15,.004],[.31,.026],[.63,.023],[.95,.032],[.99,.072],[.78,.119],[.54,.21],[.36,.39],[.31,.59],[.34,.78],[.47,.902],[.57,.97],[.53,.998],[.28,.983],[-.01,.978],[-.37,.983],[-.5,.965],[-.43,.88],[-.35,.67],[-.43,.46],[-.58,.29],[-.82,.15],[-1,.082]],
+    fibula: [[-.73,.02],[-.21,.002],[.38,.025],[.87,.071],[.72,.111],[.29,.176],[.18,.423],[.24,.65],[.47,.838],[.82,.93],[.72,.974],[.3,1],[-.15,.992],[-.51,.953],[-.55,.902],[-.34,.811],[-.23,.628],[-.36,.409],[-.50,.209],[-.86,.092]],
+    carpal: [[-.91,.19],[-.48,.046],[.09,.01],[.76,.13],[1,.4],[.85,.71],[.43,.94],[-.13,1],[-.7,.85],[-1,.55]],
+    scaphoid: [[-.97,.21],[-.73,.048],[-.31,.002],[.17,.124],[.38,.335],[.79,.49],[.99,.682],[.81,.885],[.36,1],[-.29,.959],[-.54,.749],[-.63,.56],[-.91,.413]],
+    capitate: [[-.78,.103],[-.26,.026],[.18,.006],[.76,.067],[.94,.258],[.79,.487],[.61,.638],[.74,.80],[.58,.943],[.17,1],[-.3,.983],[-.65,.897],[-.71,.751],[-.61,.601],[-.86,.416],[-.99,.25]],
+    trapezium: [[-.99,.212],[-.64,.018],[-.14,.071],[.34,.004],[.87,.167],[.97,.439],[.65,.688],[.74,.873],[.28,.994],[-.24,.92],[-.69,.993],[-.96,.783],[-.77,.502]],
+    lunate: [[-.97,.19],[-.47,.221],[.14,.19],[.86,.013],[.99,.204],[.9,.596],[.59,.844],[.1,.993],[-.43,.963],[-.82,.75],[-1,.426]]
+  };
+  function mineral(g, a, b, half, type, seed, strength=1, shape=forms[type]) {
+    const dx=b[0]-a[0], dy=b[1]-a[1], length=Math.hypot(dx,dy);
+    const pad=4, ox=half*1.15+pad, oy=pad;
+    const s=surface(ox*2,length+2*pad);
+    const rng=random(seed), bend=(rng()-.5)*.36*half, drift=rng()*20;
+    const points=shape.map(([x,y]) => [
+      ox+x*half*(.965+.07*rng())+bend*Math.sin(Math.PI*y)+half*.014*Math.sin(y*14+drift),
+      oy+y*length+.006*length*(rng()-.5)
+    ]);
+    contour(s.g,points);
+    s.g.fill();
+    const w=s.el.width,h=s.el.height, img=s.g.getImageData(0,0,w,h), p=img.data;
+    const dmap=distances(p,w,h), broad=length<half*3.5;
+    const sx=rng()*220, sy=rng()*230;
+    for (let j=0; j<h; j++) {
+      const y=j/R-oy, v=clamp(y/length), end=Math.pow(Math.abs(v*2-1),1.9);
+      const spongy=broad ? .94 : .10+.9*smooth(.14,.76,end);
+      const wave=Math.sin(v*Math.PI)*bend+Math.sin(v*7.4+drift)*half*.034;
+      for (let i=0; i<w; i++) {
+        const k=j*w+i, t=k*4;
+        if (!p[t+3]) continue;
+        const x=i/R-ox-wave, u=x/half, d=dmap[k]/R;
+        const cloud=noise(sx+x*.071,sy+y*.054);
+        const shell=Math.max(.76,half*(broad?.073:.17)*(1-.48*end)*(.82+.32*cloud+.15*u));
+        const cort=(Math.sqrt(d)-Math.sqrt(Math.max(0,d-shell)))/Math.sqrt(shell);
+        const warp=noise(x*.11+sx,y*.078+sy)-.5;
+        const fan=x*(1+.52*(1-end)) + 1.9*warp;
+        const tr1=sample(lattice,sx+fan*2.3+Math.sin(v*4+u)*2.6,sy+y*(broad?1.65:.72)+u*u*5);
+        const tr2=sample(lattice,sy+x*2.6+y*.81, sx+y*1.6-x*.68+warp*2.2);
+        const fibre=noise(sx+fan*1.75+warp,sy+y*.094);
+        const endplate = Math.exp(-Math.min(v,1-v)*length/3.0);
+        const body=.087+.075*cloud+.055*noise(sy+x*.019,sx+y*.022);
+        const signal=body+cort*(.39+.12*cloud)+spongy*(.042+.234*tr1+.124*tr2)
+                     +(.067+.046*(1-spongy))*fibre+.09*endplate+.032*u;
+        const value=255*clamp(strength*signal*(.42+.58*smooth(0,1.65,d)));
+        p[t]=p[t+1]=p[t+2]=value;
+      }
+    }
+    s.g.putImageData(img,0,0);
+    g.save();
+    g.transform(-dy/length, dx/length, dx/length, dy/length, a[0],a[1]);
+    g.globalCompositeOperation='screen';
+    g.drawImage(s.el,-ox,-oy,s.el.width/R,s.el.height/R);
+    g.restore();
+  }
+  function tissue(s, outline, amount, seed) {
+    const m=surface(s.w,s.h);
+    contour(m.g,outline,.80); m.g.fill();
+    const w=m.el.width,h=m.el.height, img=m.g.getImageData(0,0,w,h), p=img.data, ds=distances(p,w,h);
+    for (let j=0; j<h; j++) for (let i=0; i<w; i++) {
+      const k=j*w+i,t=k*4;
+      if (!p[t+3]) continue;
+      const x=i/R,y=j/R,d=ds[k]/R;
+      const field=.7*noise(seed+x*.026,y*.019)+.3*noise(x*.078,seed+y*.098);
+      const v=255*amount*(.43+.31*field+.30*(1-Math.exp(-d/20))+.073*Math.exp(-Math.pow((d-3.5)/2.8,2)));
+      p[t]=p[t+1]=p[t+2]=v*smooth(0,3,d);
+    }
+    m.g.putImageData(img,0,0);
+    s.g.drawImage(m.el,0,0,s.w,s.h);
+  }
+  function articulated(g, joints, widths, types, seed) {
+    for (let i=0; i<widths.length; i++) {
+      const a=joints[i], b=joints[i+1], dx=b[0]-a[0], dy=b[1]-a[1], l=Math.hypot(dx,dy);
+      const trim=(i===widths.length-1 ? 0 : 2.1)/l, start=i===0 ? 0 : 2.2/l;
+      mineral(g,[a[0]+dx*start,a[1]+dy*start],[b[0]-dx*trim,b[1]-dy*trim],widths[i],types[i],seed+i*97);
+    }
+  }
+  const blackPlate=(w,h) => { const s=surface(w,h); s.g.fillStyle='#000'; s.g.fillRect(0,0,w,h); return s; };
+
+  function handStudy() {
+    const s=blackPlate(540,1320), g=s.g;
+    tissue(s,[[149,1332],[155,1069],[161,891],[151,800],[128,724],[90,655],[51,575],
+      [37,515],[31,447],[26,389],[30,352],[44,336],[61,337],[76,353],[82,379],[85,420],
+      [106,460],[118,483],[126,465],[133,416],[119,344],[109,280],[100,209],[93,153],
+      [94,113],[104,87],[122,79],[140,86],[152,103],[160,147],[167,197],[175,247],
+      [185,289],[199,359],[209,375],[219,363],[225,310],[225,250],[226,190],[229,120],
+      [233,75],[241,49],[256,38],[273,41],[285,53],[291,75],[288,137],[293,203],
+      [293,253],[293,306],[297,370],[308,385],[320,362],[325,310],[331,261],[338,205],
+      [345,151],[353,127],[370,115],[387,117],[401,131],[407,151],[403,204],[396,263],
+      [391,302],[386,355],[382,414],[389,430],[402,411],[410,367],[417,316],[425,281],
+      [434,261],[450,251],[466,255],[478,270],[481,292],[474,335],[465,397],[461,452],
+      [461,509],[450,572],[437,625],[414,699],[397,755],[390,826],[377,930],[367,1100],[375,1330]],.246,37);
+    // The thenar pad and the spill of soft tissue across the palm expose the
+    // negative before the mineral structures are superimposed.
+    for (const [x,y,rx,ry,angle,dose] of [
+      [145,611,29,104,-.48,.074],[375,596,33,103,.24,.054],
+      [248,568,69,99,-.1,.037],[220,900,34,115,.06,.033]
+    ]) {
+      g.save();g.translate(x,y);g.rotate(angle);g.scale(rx,ry);
+      const pad=g.createRadialGradient(-.08,-.09,0,0,0,1);
+      pad.addColorStop(0,'rgba(235,235,235,'+dose+')');
+      pad.addColorStop(.55,'rgba(235,235,235,'+dose*.61+')');
+      pad.addColorStop(1,'rgba(235,235,235,0)');
+      g.fillStyle=pad;g.fillRect(-1,-1,2,2);g.restore();
+    }
+    mineral(g,[201,1324],[236,781],75,'radius',120,.96);
+    mineral(g,[329,1326],[350,784],42,'ulna',132,.98);
+    const carpals=[
+      [[178,720],[188,665],27,'trapezium'],[[225,714],[228,667],25,'carpal'],
+      [[270,744],[269,664],33,'capitate'],[[319,752],[329,677],31,'trapezium'],
+      [[244,779],[202,715],26,'scaphoid'],[[286,784],[273,745],34,'lunate'],
+      [[345,776],[346,727],27,'carpal']
+    ];
+    carpals.forEach(([a,b,w,key],i)=>mineral(g,a,b,w,key,411+i*117,.99));
+    mineral(g,[359,752],[348,712],18,'carpal',341,.54);
+    const long=['metacarpal','proximal','middle','distal'];
+    articulated(g,[[182,683],[85,537],[56,430],[46,358]],[26,21,17],['metacarpal','proximal','distal'],701);
+    articulated(g,[[211,666],[174,425],[145,266],[129,163],[119,102]],[28,23,20,16],long,762);
+    articulated(g,[[265,661],[262,417],[260,245],[261,136],[263,61]],[29,25,21,17.5],long,823);
+    articulated(g,[[302,674],[344,449],[358,297],[369,204],[375,138]],[26,23,19,15.5],long,914);
+    articulated(g,[[345,688],[413,505],[432,400],[442,331],[452,274]],[25,19,15.5,13.6],long,1092);
+    mineral(g,[102,553],[107,529],9,'carpal',131,.67);
+    // Low-contrast palmar folds and tendon shadows in the intermetacarpal spaces.
+    const folds=[[110,543,165,506,188,541,186,605],[121,555,166,531,178,550,183,574],
+      [184,489,230,475,317,490,384,525],[206,504,260,489,325,507,354,523],
+      [186,790,235,801,307,813,369,787],[169,805,215,815,294,822,355,803]];
+    g.lineCap='round';
+    for (const f of folds) {
+      g.beginPath();g.moveTo(f[0],f[1]);g.bezierCurveTo(...f.slice(2));
+      g.lineWidth=2.1;g.strokeStyle='rgba(8,8,8,.18)';g.stroke();
+    }
+    return s;
+  }
+
+  function specimen(g, points, seed, density=1) {
+    const xs=points.map(p=>p[0]), ys=points.map(p=>p[1]);
+    const left=Math.min(...xs),right=Math.max(...xs),top=Math.min(...ys),bottom=Math.max(...ys);
+    const mid=(left+right)/2, half=(right-left)/2;
+    const shape=points.map(([x,y])=>[(x-mid)/half,(bottom-y)/(bottom-top)]);
+    mineral(g,[mid,bottom],[mid,top],half,'custom',seed,density,shape);
+  }
+  function footStudy() {
+    const s=blackPlate(475,223), g=s.g;
+    tissue(s,[[-3,50],[3,31],[18,20],[48,15],[81,17],[111,21],[158,17],[221,15],
+      [289,24],[345,26],[407,22],[483,19],[489,196],[442,192],[396,179],[352,165],
+      [300,166],[256,179],[212,191],[174,206],[138,214],[108,213],[91,202],
+      [75,202],[59,196],[54,187],[41,185],[30,177],[28,159],[18,157],[9,144],
+      [10,126],[19,113],[8,112],[-1,102],[-2,89],[3,77],[19,65],[26,62],[8,65]],.29,22);
+    const bones=[
+      [[[274,55],[143,43],[76,41],[13,44]],[19.2,16.2,15.2]],
+      [[[279,80],[124,87],[72,88],[41,88],[8,93]],[15.4,11.2,9.2,8.3]],
+      [[[279,103],[134,120],[84,124],[56,128],[23,135]],[14.2,10.7,8.7,8.2]],
+      [[[288,125],[150,150],[111,157],[81,164],[49,170]],[13.3,10.3,8.1,7.8]],
+      [[[306,145],[173,181],[143,187],[119,193],[88,197]],[15.5,9.8,8.2,7.8]]
+    ];
+    bones.forEach(([joints,widths],i)=>articulated(g,joints,widths,i===0 ?
+      ['metacarpal','proximal','distal'] : ['metacarpal','proximal','middle','distal'],2000+i*79));
+    const tarsals=[
+      [[275,34],[302,29],[320,39],[330,57],[314,75],[286,75],[275,65]],
+      [[280,76],[305,78],[319,73],[324,92],[309,111],[284,102]],
+      [[282,106],[312,111],[330,96],[338,117],[317,136],[292,128]],
+      [[300,131],[328,121],[344,104],[364,116],[368,140],[354,157],[328,164],[310,153]],
+      [[316,39],[341,33],[365,45],[371,70],[358,99],[340,116],[322,106],[328,81],[311,69]],
+      [[351,37],[388,30],[409,42],[429,65],[417,91],[390,106],[365,101],[370,81],[371,56]],
+      [[359,114],[386,93],[425,76],[455,70],[482,76],[488,150],[458,172],[419,179],[382,157],[367,143]]
+    ];
+    tarsals.forEach((p,i)=>specimen(g,p,2421+i*73,.92));
+    specimen(g,[[401,35],[444,32],[482,25],[496,28],[496,116],[459,107],[430,112],[411,101],[417,77],[401,62]],2711,.61);
+    return s;
+  }
+  function hipStudy() {
+    const s=blackPlate(419,283),g=s.g;
+    tissue(s,[[-20,-20],[440,-20],[434,298],[188,299],[156,250],[132,189],[99,145],[19,106],[-14,83]],.34,67);
+    specimen(g,[[-23,-23],[192,-23],[191,3],[183,23],[160,32],[137,38],[124,53],[120,72],
+      [111,90],[98,98],[80,96],[67,110],[74,124],[93,141],[95,154],[77,158],[47,132],[22,110],[-18,112]],3011,1.02);
+    specimen(g,[[190,316],[178,258],[159,205],[147,169],[135,139],[123,119],[109,106],
+      [99,91],[97,73],[104,56],[118,45],[137,42],[156,46],[171,58],[178,76],[175,94],
+      [170,105],[182,117],[200,122],[214,115],[226,99],[239,96],[249,107],[249,139],
+      [236,174],[229,207],[230,253],[247,312]],3221,1.07);
+    return s;
+  }
+  function kneeStudy() {
+    const s=blackPlate(228,468),g=s.g;
+    tissue(s,[[55,-13],[183,-13],[183,63],[197,126],[203,159],[194,202],[196,246],
+      [184,303],[166,367],[158,481],[45,481],[46,374],[36,299],[25,226],[29,161],[45,99]],.29,74);
+    mineral(g,[111,-180],[117,190],71,'femur',3528,1.10);
+    mineral(g,[116,193],[93,627],68,'tibia',3694,.98);
+    mineral(g,[178,220],[161,608],19,'fibula',3701,.95);
+    specimen(g,[[85,117],[113,103],[136,109],[150,130],[140,151],[116,170],[99,158],[85,143]],3782,.34);
+    return s;
+  }
+  function elbowStudy() {
+    const s=blackPlate(218,555),g=s.g;
+    tissue(s,[[79,-20],[185,-20],[171,108],[170,166],[187,213],[191,249],[176,281],
+      [166,355],[145,427],[134,572],[31,569],[38,459],[25,365],[22,287],[27,225],[45,177],[62,100]],.30,21);
+    specimen(g,[[88,-22],[156,-23],[144,104],[144,153],[157,183],[170,199],[169,217],[154,231],
+      [132,228],[118,218],[110,227],[90,233],[77,231],[65,221],[52,215],[52,204],
+      [70,184],[78,154],[85,116]],3988,1.03);
+    specimen(g,[[66,235],[84,237],[106,230],[110,239],[103,254],[89,263],[87,289],
+      [96,307],[85,330],[74,360],[61,460],[63,574],[43,575],[42,468],[51,367],
+      [56,309],[62,275],[63,258],[57,248]],3942,.95);
+    specimen(g,[[123,233],[139,240],[156,230],[158,210],[153,197],[163,190],[173,198],
+      [179,221],[177,250],[162,283],[150,336],[136,403],[124,463],[121,572],
+      [101,574],[103,477],[111,408],[119,339],[119,291],[106,267],[108,252]],4018,1.01);
+    return s;
+  }
+  function ankleStudy() {
+    const s=blackPlate(240,555),g=s.g;
+    tissue(s,[[16,-20],[238,-20],[223,81],[189,210],[172,299],[172,346],[185,372],
+      [192,420],[180,461],[161,502],[158,571],[12,572],[25,496],[41,419],[53,375],[46,312],[56,229],[52,142]],.27,32);
+    mineral(g,[150,-164],[108,372],72,'tibia',4527,1.11);
+    mineral(g,[221,-164],[170,393],22,'fibula',4732,.98);
+    specimen(g,[[71,378],[83,373],[110,375],[137,371],[151,379],[158,397],[154,418],
+      [139,433],[121,437],[103,425],[81,420],[67,405]],4822);
+    specimen(g,[[60,404],[79,402],[98,423],[119,437],[146,432],[159,442],[151,468],
+      [136,492],[102,506],[79,491],[71,464],[49,447]],4982,.9);
+    specimen(g,[[56,431],[72,438],[84,459],[79,481],[66,502],[43,507],[29,494],[34,466]],5041);
+    mineral(g,[112,477],[74,537],24,'carpal',5111,.93);
+    mineral(g,[144,486],[115,553],25,'trapezium',5218);
+    return s;
+  }
+
+  const blueStops=[[0,4,12,99],[.13,5,34,153],[.27,0,78,179],[.44,24,132,198],
+    [.61,96,170,215],[.79,163,204,233],[1,223,234,247]];
+  const silverStops=[[0,11,12,13],[.20,46,47,48],[.45,99,100,100],[.72,166,167,165],[1,232,233,229]];
+  const pearlStops=[[0,14,14,15],[.18,48,48,48],[.48,111,111,111],[.78,178,178,177],[1,240,239,236]];
+  function palette(stops) {
+    const lut=new Uint8Array(3*1024);
+    for (let i=0; i<1024; i++) {
+      const v=i/1023;
+      let j=1; while (j<stops.length-1 && v>stops[j][0]) j++;
+      const a=stops[j-1], b=stops[j], u=(v-a[0])/(b[0]-a[0]);
+      for (let c=1; c<=3; c++) lut[i*3+c-1]=Math.round(a[c]+(b[c]-a[c])*u);
+    }
+    return lut;
+  }
+  const palettes={blue:palette(blueStops),silver:palette(silverStops),pearl:palette(pearlStops)};
+  function develop(s, stock, seed, gain=1, fog=0) {
+    const g=s.g, w=s.el.width,h=s.el.height, img=g.getImageData(0,0,w,h),p=img.data;
+    const lut=palettes[stock],blue=stock==='blue', rng=random(seed);
+    const ax=rng()*150,ay=rng()*180, grainWidth=blue?.048:.037;
+    for (let j=0; j<h; j++) {
+      const y=j/s.scale, ny=j/h-.5, row=((j+seed)&255)<<8;
+      for (let i=0; i<w; i++) {
+        const x=i/s.scale,nx=i/w-.5,k=(j*w+i)*4;
+        const cloud=.6*noise(x*.012+ax,y*.012+ay)+.4*noise(x*.043+ay,y*.043+ax)-.5;
+        const coarse=grain[row+((i+seed*3)&255)]-.5;
+        const fine=grain[(((j*3+i+seed)&255)<<8)+((i*3-j)&255)]-.5;
+        const input=p[k]/255;
+        const dose=input*gain+fog+(blue?.084:.042)*cloud+
+          (coarse*.76+fine*.43)*grainWidth*(.55+1.2*Math.sqrt(input))-.016*(nx*nx+ny*ny);
+        const idx=Math.round(clamp(dose)*1023)*3;
+        p[k]=lut[idx]; p[k+1]=lut[idx+1]; p[k+2]=lut[idx+2];
+      }
+    }
+    g.putImageData(img,0,0);
+    // Sparse emulsion pinpricks and hairline handling marks, fixed to their film.
+    for (let i=0; i<s.w*s.h/250; i++) {
+      const x=rng()*s.w,y=rng()*s.h,r=(.16+Math.pow(rng(),6)*.78);
+      g.fillStyle='rgba(230,237,238,'+(.03+rng()*(blue?.30:.13))+')';
+      g.fillRect(x,y,r,r*(.65+rng()*.8));
+    }
+    g.lineWidth=.38;
+    for (let i=0; i<Math.ceil(s.w/65); i++) {
+      const x=rng()*s.w,y=rng()*s.h,l=3+14*rng();
+      g.strokeStyle='rgba(229,237,240,'+(.04+.13*rng())+')';
+      g.beginPath();g.moveTo(x,y);g.quadraticCurveTo(x+l*.36,y-l*.44,x+l*.39,y-l);g.stroke();
+    }
+    return s;
+  }
+  function mark(g,x,y,code,alpha=.52) {
+    g.save();
+    g.fillStyle='rgba(228,231,228,'+alpha+')';
+    g.font='600 16px monospace'; g.fillText(code[0],x,y);
+    g.font='9px monospace';g.fillText(code.slice(1),x+14,y-.5);
+    g.restore();
+  }
+  function edge(s) {
+    const g=s.g;
+    g.strokeStyle='rgba(200,222,238,.32)';g.lineWidth=.65;
+    g.strokeRect(.38,.38,s.w-.76,s.h-.76);
+    g.fillStyle='rgba(2,9,58,.19)';g.fillRect(0,1.1,2.3,s.h-2.2);
+    return s;
+  }
+
+  const hand=handStudy();
+  const wrist=blackPlate(239,577);
+  wrist.g.save();
+  wrist.g.translate(113,365);wrist.g.rotate(Math.PI+.145);wrist.g.scale(.975,.975);
+  wrist.g.drawImage(hand.el,-263,-755,hand.w,hand.h);wrist.g.restore();
+
+  const plates = [
+    {s:develop(elbowStudy(),'blue',12,1.16,.025),x:-48,y:411,a:.031,dx:-17,dy:13,under:.9},
+    {s:develop(ankleStudy(),'blue',18,1.14,.024),x:308,y:422,a:.044,dx:17,dy:18,under:.81},
+    {s:develop(hipStudy(),'blue',24,1.18,.113),x:136,y:-23,a:.028,dx:13,dy:-13,under:.90},
+    {s:develop(kneeStudy(),'blue',42,1.13,.064),x:-69,y:-1,a:-.016,dx:-11,dy:-19,under:.85},
+    {s:develop(wrist,'blue',51,1.22,.005),x:125,y:401,a:.045,dx:-13,dy:13,under:.86},
+    {s:develop(footStudy(),'blue',91,1.16,.015),x:110,y:223,a:-.051,dx:22,dy:-16,under:.83}
+  ];
+  plates.forEach(({s})=>edge(s));
+  mark(plates[0].s.g,65,539,'C05',.32);
+  mark(plates[3].s.g,85,30,'A02',.52);
+  mark(plates[5].s.g,16,207,'B04',.49);
+  const palm=blackPlate(W,H+64);
+  palm.g.drawImage(hand.el,0,0,hand.w,hand.h);
+  develop(palm,'silver',102,1.08,.015);
+  mark(palm.g,30,65,'B02',.57);
+  hand.el.width=hand.el.height=1;
+
+  // A growing, hollow tube and its curved septa, projected through their depth.
+  // Each surface sample contributes its area to the film. Tangencies expose it most.
+  function shellStudy() {
+    const s=blackPlate(700,920), ww=s.el.width,hh=s.el.height;
+    const film=new Float32Array(ww*hh);
+    const poleX=365*R,poleY=555*R, end=-1.035,growth=.165,outer=432;
+    const inner=.267, mid=(1+inner)/2, half=(1-inner)/2, depth=.343;
+    function deposit(x,y,dose) {
+      const i=Math.floor(x),j=Math.floor(y);
+      if (i<0||j<0||i>=ww-1||j>=hh-1) return;
+      const fx=x-i,fy=y-j,k=j*ww+i;
+      film[k]+=(1-fx)*(1-fy)*dose;film[k+1]+=fx*(1-fy)*dose;
+      film[k+ww]+=(1-fx)*fy*dose;film[k+ww+1]+=fx*fy*dose;
+    }
+    const rings=new Map();
+    function ring(n) {
+      if (!rings.has(n)) {
+        const radial=new Float32Array(n),z=new Float32Array(n),area=new Float32Array(n);
+        for (let i=0; i<n; i++) {
+          const phi=(i+.5)*TAU/n, co=Math.cos(phi),si=Math.sin(phi);
+          radial[i]=mid+half*co;z[i]=depth*si*(1+.072*co);
+          area[i]=radial[i]*Math.hypot(half*si,depth*co);
+        }
+        rings.set(n,{radial,z,area});
+      }
+      return rings.get(n);
+    }
+    for (let t=end-34; t<=end;) {
+      const r=outer*Math.exp(growth*(t-end)),rp=r*R,dt=Math.min(.075,.67/rp);
+      const n=Math.max(24,Math.ceil(TAU*rp*half/.68/16)*16), table=ring(n);
+      const ca=Math.cos(t),sa=Math.sin(t),lamina=1+.12*Math.sin(t*37+.8*Math.sin(t*9))
+        +.043*Math.sin(t*151+2.1*Math.cos(t*11))+.093*Math.sin(t*5.3);
+      const lip=1+.72*Math.exp(-(end-t)*rp/1.45);
+      const mass=(.051+.095*Math.exp(-r/49))*rp*rp*dt*TAU/n*lamina*lip;
+      for (let i=0; i<n; i++) {
+        const rd=rp*table.radial[i],z=rp*table.z[i];
+        deposit(poleX+rd*ca+z*.137,poleY+1.088*rd*sa-z*.096,mass*table.area[i]);
+      }
+      t+=dt;
+    }
+    let t=end-1.87;
+    const rng=random(603);
+    while (t>end-33.8) {
+      const r=outer*Math.exp(growth*(t-end)),rp=r*R;
+      const n=Math.max(8,Math.ceil(rp*(1-inner)/.59));
+      const power=.108+.12*Math.exp(-r/52),curl=.59+.035*rng(), sweep=.60+.075*rng();
+      for (let i=0; i<n; i++) {
+        const u=(i+.5)/n, arc=Math.sqrt(4*u*(1-u)), rc=1-(1-inner)*u;
+        const angle=t-sweep*Math.pow(Math.sin(Math.PI*u),.78)+curl*u*u;
+        const vz=depth*rp*arc, nv=Math.max(8,Math.ceil(2*vz/.65));
+        const mass=power*rp*(1-inner)/n*2*vz/nv*(.83+.29*u);
+        for (let j=0; j<nv; j++) {
+          const v=2*(j+.5)/nv-1, z=v*vz;
+          const a=angle+arc*(.51*v*v+.022*v)+.023*Math.sin(u*7+t)*arc*v;
+          const rd=rc*rp*Math.exp(growth*(a-t));
+          deposit(poleX+rd*Math.cos(a)+z*.137,poleY+1.088*rd*Math.sin(a)-z*.096,mass);
+        }
+      }
+      t-=.337+.129*Math.min(1,r/180)+.025*(rng()-.5);
+    }
+    const img=s.g.getImageData(0,0,ww,hh),p=img.data;
+    for (let j=1; j<hh-1; j++) for (let i=1; i<ww-1; i++) {
+      const k=j*ww+i;
+      const d=film[k]*.58+.105*(film[k-1]+film[k+1]+film[k-ww]+film[k+ww]);
+      const fog=1+.065*(noise(i*.019,j*.019)-.5);
+      const val=255*(1-Math.exp(-1.59*d*fog));
+      p[k*4]=p[k*4+1]=p[k*4+2]=val;
+    }
+    s.g.putImageData(img,0,0);
+    develop(s,'pearl',133,1.09,.012);
+    return s;
+  }
+
+  const lamp=surface(W,H,1);
+  const background=lamp.g.createRadialGradient(228,488,9,224,491,681);
+  background.addColorStop(0,'#103caa');background.addColorStop(.78,'#071a87');background.addColorStop(1,'#080c69');
+  lamp.g.fillStyle=background;lamp.g.fillRect(0,0,W,H);
+  const blueFrame=surface(W,H);
+  const monoFrame=surface(W,H);
+  const shell=shellStudy();
+
+  function blueExposure(t) {
+    const g=blueFrame.g, returnPhase=t>8, phase=returnPhase ? (t-12)/4.5 : t/4.5;
+    const settle=Math.sin(phase*1.48), opening=smooth(2.55,4.45,t)*(returnPhase ? 0 : 1);
+    g.save();
+    g.drawImage(lamp.el,0,0,W,H);
+    g.translate(W/2,H/2);
+    const zoom=1.042+.042*settle+.078*opening;
+    g.scale(zoom,zoom);g.translate(-W/2,-H/2);
+    for (let i=0; i<plates.length; i++) {
+      const p=plates[i],w=p.s.w,h=p.s.h;
+      const x=p.x+p.dx*settle+p.dx*.9*opening,y=p.y+p.dy*settle+p.dy*.65*opening;
+      g.save();g.translate(x+w/2,y+h/2);g.rotate(p.a+settle*(i%2===0?.007:-.013));
+      // Each sheet absorbs part of the transmitted light before adding its own exposure.
+      g.fillStyle='rgba(0,0,8,'+p.under+')';g.fillRect(-w/2,-h/2,w,h);
+      g.globalCompositeOperation='screen';g.drawImage(p.s.el,-w/2,-h/2,w,h);g.restore();
+    }
+    g.restore();
+    return blueFrame.el;
+  }
+  function handExposure(t) {
+    const g=monoFrame.g, u=clamp((t-3)/5.4),v=smooth(0,1,u);
+    g.fillStyle='#0d0e0f';g.fillRect(0,0,W,H);g.save();
+    g.translate(268+11*v,496-29*v);
+    g.rotate(-.046+.067*v);
+    const zoom=.982+.118*v;g.scale(zoom,zoom);
+    g.drawImage(palm.el,-270,-495,W,palm.h);g.restore();
+    return monoFrame.el;
+  }
+  function shellExposure(t) {
+    const g=monoFrame.g, u=smooth(7.02,11.96,t);
+    g.fillStyle='#101011';g.fillRect(0,0,W,H);g.save();
+    g.translate(282+22*u,522+13*u);
+    g.rotate(.072-.102*u);
+    const zoom=.96+.188*u;g.scale(zoom,zoom);
+    g.drawImage(shell.el,-336,-501,shell.w,shell.h);g.restore();
+    return monoFrame.el;
+  }
+
+  // Long, soft light falloff moving across the emulsion. No hard scanning bar.
+  const light=surface(220,220,1), halo=light.g.createRadialGradient(110,110,0,110,110,110);
+  halo.addColorStop(0,'rgba(224,232,237,.30)');halo.addColorStop(.53,'rgba(220,231,235,.13)');
+  halo.addColorStop(1,'rgba(220,231,235,0)');light.g.fillStyle=halo;light.g.fillRect(0,0,220,220);
+  function printImage(image) {
+    screen.drawImage(image,0,0,W,H);
+  }
+  function exposeNext(image,u) {
+    screen.save();
+    screen.fillStyle='rgba(0,0,0,'+Math.pow(u,1.25)+')';
+    screen.fillRect(0,0,W,H);
+    screen.globalCompositeOperation='screen';
+    screen.globalAlpha=Math.pow(u,.87);
+    printImage(image);
+    screen.restore();
+  }
+  function render(t) {
+    const intoHand=smooth(3.08,4.37,t),intoShell=smooth(7.04,8.39,t),intoBlue=smooth(10.98,12,t);
+    if (t<4.37) {
+      printImage(blueExposure(t));
+      if (intoHand>0) exposeNext(handExposure(t),intoHand);
+    } else if (t<7.04) {
+      printImage(handExposure(t));
+    } else if (t<8.39) {
+      printImage(handExposure(t));
+      exposeNext(shellExposure(t),intoShell);
+    } else {
+      printImage(shellExposure(t));
+      if (intoBlue>0) exposeNext(blueExposure(t),intoBlue);
+    }
+    const phase=TAU*t/PERIOD;
+    screen.save();screen.globalCompositeOperation='screen';
+    const doubleExposure=Math.sin(intoHand*Math.PI)+Math.sin(intoShell*Math.PI)+Math.sin(intoBlue*Math.PI);
+    screen.globalAlpha=.13+.38*doubleExposure;
+    screen.drawImage(light.el, -410+290*Math.sin(phase-.72),-235+336*Math.cos(phase+.4),1020,1170);
+    screen.restore();
+  }
+  function sizeScreen() {
+    const bounds=canvas.getBoundingClientRect();
+    const dpr=Math.min(2,window.devicePixelRatio||1);
+    canvas.width=Math.max(1,Math.round(bounds.width*dpr));
+    canvas.height=Math.max(1,Math.round(bounds.height*dpr));
+    screen.setTransform(canvas.width/W,0,0,canvas.height/H,0,0);
+  }
+  sizeScreen();
+  let shown=0;
+  window.addEventListener('resize',()=>{sizeScreen();render(shown);});
+  const start=performance.now();
+  function frame(stamp) {
+    shown=(Math.max(0,stamp-start)*.001)%PERIOD;
+    render(shown);
+    requestAnimationFrame(frame);
+  }
+  render(0);
+  requestAnimationFrame(frame);
+})();
+
+</script>
+</body>
+</html>

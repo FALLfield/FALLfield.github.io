@@ -1,0 +1,533 @@
+<!doctype html>
+<html lang="zh-CN" data-reduced-motion-t="6.75">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>纸间问集 · 三期封面</title>
+  <style>
+:root {
+  color-scheme: light;
+  --paper: #fcfbf8;
+  --roman: "Bodoni 72", Didot, Baskerville, "Times New Roman", serif;
+  --song: "Songti SC", "Noto Serif CJK SC", "Source Han Serif SC", "STSong", SimSun, "PMingLiU", serif;
+}
+
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body { background: #e5e4e0; }
+main {
+  height: 100%;
+  height: 100dvh;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+}
+#cover {
+  display: block;
+  width: min(100vw, 56.25vh);
+  width: min(100vw, 56.25dvh);
+  height: auto;
+  background: var(--paper);
+  font-family: var(--roman);
+  fill: #000;
+  isolation: isolate;
+}
+.paper { fill: var(--paper); }
+.rule, .heavy-rule { fill: none; stroke: #141413; }
+.rule { stroke-width: 1; }
+.heavy-rule { stroke-width: 2.4; }
+.running-head, .small-caps {
+  font-family: Baskerville, Georgia, "Times New Roman", serif;
+  fill: #363633;
+  font-size: 13px;
+  letter-spacing: 1.7px;
+}
+.running-zh { font: 15px var(--song); letter-spacing: 3px; }
+.question { fill: #2c2b29; font-size: 32px; letter-spacing: 1px; }
+.question-tail { font-size: 45px; font-style: italic; letter-spacing: .1px; }
+.series-name { font: 600 30px var(--song); letter-spacing: 5px; }
+.headline { font-family: var(--song); font-weight: 700; }
+.query-mark { font-family: var(--roman); font-style: italic; }
+.figure-caption, .contents-en { font-style: italic; fill: #353532; }
+.figure-caption { font-size: 14px; letter-spacing: .4px; }
+.contents-zh { font: 600 21px var(--song); letter-spacing: 2px; }
+.contents-en { font-size: 21px; }
+.plate-index { font-size: 16px; font-style: italic; }
+.plate-name { font: 15px var(--song); letter-spacing: 1.5px; }
+.issue-name { font: 27px var(--song); letter-spacing: 3px; }
+.volume-label { font-size: 35px; font-style: italic; }
+.volume-number { font-variant-numeric: lining-nums; }
+.poster-type {
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: 5px;
+  letter-spacing: 1px;
+}
+
+</style>
+</head>
+<body>
+  <main aria-label="纸间问集，三期循环刊物封面">
+    <svg id="cover" viewBox="0 0 720 1280" role="img" aria-labelledby="cover-title cover-description">
+      <title id="cover-title">纸间问集</title>
+      <desc id="cover-description">第十七至十九期。三张纸白封面依次探讨留白、秩序与折痕，附五幅彩色图目。</desc>
+      <defs id="definitions"></defs>
+      <rect width="720" height="1280" class="paper"></rect>
+      <g class="running-head">
+        <text x="50" y="54">© MMXXVI<tspan dx="16">ALL RIGHTS RESERVED</tspan></text>
+        <text x="670" y="54" text-anchor="end" class="running-zh">不定期刊行</text>
+      </g>
+      <path d="M50 73H670" class="heavy-rule"></path>
+      <path d="M50 79H670" class="rule"></path>
+      <g id="questions"></g>
+      <g id="series">
+        <text x="50" y="322" class="series-name">纸间问集</text>
+        <path d="M205 314H245" class="rule"></path>
+        <text x="259" y="319" class="small-caps">PAPER INQUIRIES</text>
+      </g>
+      <g id="headlines"></g>
+      <g id="studies"></g>
+      <g id="contents">
+        <text x="50" y="896" class="contents-zh">本期图目</text>
+        <text x="154" y="896" class="contents-en">Contents</text>
+        <text x="670" y="895" text-anchor="end" class="small-caps">PLATES I–V</text>
+        <path d="M50 910H670" class="rule"></path>
+      </g>
+      <g id="strips"></g>
+      <path d="M50 1139H670" class="rule"></path>
+      <g id="imprints"></g>
+    </svg>
+  </main>
+  <script>
+/* FallArt 约定：URL 参数 ?t=<秒> 跳到该时间点并暂停；?t= 不带值或没有该参数时正常播放。
+   做法：接管 performance.now 与 requestAnimationFrame，用虚拟时钟从 0 快进到 t（不改 demo 自身逻辑）。 */
+(function () {
+  var q = new URLSearchParams(location.search);
+  if (!q.has('t')) return;
+  var raw = (q.get('t') || '').trim();
+  if (raw === '') return;
+  var target = parseFloat(raw);
+  if (!isFinite(target) || target < 0) return;
+  var STEP = 1000 / 30, targetMs = target * 1000;
+  var vnow = 0, frozen = false, cbs = new Map(), nextId = 1;
+  var nativeRAF = window.requestAnimationFrame.bind(window);
+  performance.now = function () { return vnow; };
+  if (window.Date) { var base = Date.now(); Date.now = function () { return base + vnow; }; }
+  window.requestAnimationFrame = function (cb) { var id = nextId++; cbs.set(id, cb); return id; };
+  window.cancelAnimationFrame = function (id) { cbs.delete(id); };
+  function runFrame() { var list = Array.from(cbs.values()); cbs.clear(); list.forEach(function (cb) { try { cb(vnow); } catch (e) { console.error(e); } }); }
+  function advance() {
+    if (vnow >= targetMs) { frozen = true; runFrame(); return; }
+    vnow = Math.min(targetMs, vnow + STEP);
+    runFrame();
+    setTimeout(advance, 0);
+  }
+  function start() { setTimeout(advance, 0); }
+  if (document.readyState === 'complete') start(); else window.addEventListener('load', start);
+})();
+
+</script>
+  <script>
+/* FallArt 约定：响应 prefers-reduced-motion。
+   系统开启「减弱动效」时：demo 停在代表帧（data-reduced-motion-t，默认 6 秒）并暂停；未开启时不改变 demo 行为。
+   做法与 seek.js 相同：接管 performance.now / requestAnimationFrame，用虚拟时钟从 0 快进到代表帧后冻结。
+   若 URL 带 ?t=<秒>（seek.js 接管），本脚本不介入。 */
+(function () {
+  var q = new URLSearchParams(location.search);
+  if (q.has('t') && (q.get('t') || '').trim() !== '') return;
+  var mq = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+  if (!mq || !mq.matches) return;
+  var attr = document.documentElement.getAttribute('data-reduced-motion-t');
+  var target = parseFloat(attr);
+  if (!isFinite(target) || target < 0) target = 6;
+  var STEP = 1000 / 30, targetMs = target * 1000;
+  var vnow = 0, cbs = new Map(), nextId = 1;
+  performance.now = function () { return vnow; };
+  window.requestAnimationFrame = function (cb) { var id = nextId++; cbs.set(id, cb); return id; };
+  window.cancelAnimationFrame = function (id) { cbs.delete(id); };
+  function runFrame() { var list = Array.from(cbs.values()); cbs.clear(); list.forEach(function (cb) { try { cb(vnow); } catch (e) { console.error(e); } }); }
+  function markPausedUI() {
+    // 统一把播放控件显示成暂停态（各 demo 的控件写法不同，这里按常见约定逐一设置）
+    try {
+      document.body.classList.add('paused');
+      var btns = document.querySelectorAll('#play, #playback, .play-toggle');
+      btns.forEach(function (b) {
+        b.classList.add('paused');
+        b.setAttribute('data-paused', 'true');
+        var zh = /[\u4e00-\u9fff]/.test(b.getAttribute('aria-label') || '');
+        var lab = zh ? '继续播放' : 'Play';
+        b.setAttribute('aria-label', lab); b.title = lab;
+      });
+      document.querySelectorAll('#status, .status, #live-label, #play-label').forEach(function (el) {
+        el.setAttribute('data-paused', '');
+        var leaf = el.children.length ? el.lastElementChild : el;
+        var t = (leaf.textContent || '').trim();
+        if (/^(Playing|Live|PLAYING)$/i.test(t)) leaf.textContent = 'Paused';
+        else if (/^(Pause|PAUSE)$/.test(t)) leaf.textContent = 'Still';
+      });
+    } catch (e) { console.error(e); }
+  }
+  function advance() {
+    if (vnow >= targetMs) { runFrame(); document.documentElement.setAttribute('data-reduced-motion', 'frozen'); markPausedUI(); return; }
+    vnow = Math.min(targetMs, vnow + STEP);
+    runFrame();
+    setTimeout(advance, 0);
+  }
+  function start() { setTimeout(advance, 0); }
+  if (document.readyState === 'complete') start(); else window.addEventListener('load', start);
+})();
+
+</script>
+  <script>
+(() => {
+  "use strict";
+
+  const cover = document.getElementById("cover");
+  const defs = document.getElementById("definitions");
+  const svgNS = cover.namespaceURI;
+  const paper = "#fcfbf8";
+  const ink = "#141413";
+  const tau = Math.PI * 2;
+  const issueSeconds = 4.5;
+  const issues = [
+    {
+      n: "017", zh: "第十七期", question: ["Can a blank page", "make a sound?"],
+      lines: ["留白", "有声吗"], x: [44, 44], widths: [386, 477],
+      sizes: [204, 166], markX: 535, markSize: 175,
+      figure: [459, 376, 201, 162], caption: "Fig. 1   /   Plica",
+      order: [0, 1, 2, 3, 4]
+    },
+    {
+      n: "018", zh: "第十八期", question: ["Where does", "order begin?"],
+      lines: ["秩序", "从何而来"], x: [263, 50], widths: [406, 530],
+      sizes: [203, 143], markX: 583, markSize: 151,
+      figure: [58, 390, 169, 155], caption: "Fig. 2   /   Strata",
+      order: [2, 4, 3, 0, 1]
+    },
+    {
+      n: "019", zh: "第十九期", question: ["Where does", "a crease lead?"],
+      lines: ["折痕", "通向何处"], x: [47, 77], widths: [371, 504],
+      sizes: [196, 137], markX: 586, markSize: 146,
+      figure: [456, 356, 195, 181], caption: "Fig. 3   /   Helix",
+      order: [4, 3, 1, 2, 0]
+    }
+  ];
+
+  function svg(tag, attributes, parent, content) {
+    const element = document.createElementNS(svgNS, tag);
+    for (const [key, value] of Object.entries(attributes)) {
+      element.setAttribute(key, value);
+    }
+    if (content !== undefined) element.textContent = content;
+    parent.appendChild(element);
+    return element;
+  }
+
+  const group = (parent, attrs = {}) => svg("g", attrs, parent);
+  const path = (parent, d, attrs = {}) => svg("path", { d, ...attrs }, parent);
+  const label = (parent, x, y, content, cls, attrs = {}) =>
+    svg("text", { x, y, class: cls, ...attrs }, parent, content);
+  const num = value => +value.toFixed(2);
+  const point = ([x, y]) => num(x) + "," + num(y);
+  const outline = points => "M" + points.map(point).join("L") + "Z";
+  const lerp = (a, b, f) => a + (b - a) * f;
+  const mix = (a, b, f) => [lerp(a[0], b[0], f), lerp(a[1], b[1], f)];
+  const ease = x => {
+    const t = Math.max(0, Math.min(1, x));
+    return t * t * (3 - 2 * t);
+  };
+
+  function clipRect(id, x, y, width, height) {
+    const clip = svg("clipPath", { id, clipPathUnits: "userSpaceOnUse" }, defs);
+    return svg("rect", { x, y, width, height }, clip);
+  }
+
+  // Original copperplate-style studies. Each sheet or fold obscures the
+  // hatching on the surfaces behind it, like opaque ink on a sheet.
+  function makeStudy(kind, holder, box) {
+    const faces = [];
+    const project = ([x, y, z]) => [x + 0.32 * y, 0.53 * y - z, y + 0.53 * z];
+    const face = (corners, lines, solid = false, seam = true, layer = null) => {
+      const pts = corners.map(project);
+      const depth = layer ?? pts.reduce((sum, p) => sum + p[2], 0) / pts.length;
+      faces.push({ pts, depth, lines, solid, seam });
+    };
+    if (kind === 0) {
+      // An open pleated sector. The crest and trough share the same hinge.
+      const rib = (i, outer) => {
+        const a = -2.85 + i / 40 * 4.78;
+        const r = outer ? 1.04 - 0.12 * Math.cos(a + 1.1) : 0.13;
+        const z = outer ? 0.25 * Math.cos(a + 1.3) + (i % 2) * 0.14 : 0.02;
+        return [r * Math.cos(a), r * Math.sin(a), z - 0.30 * r * Math.sin(a)];
+      };
+      for (let i = 0; i < 40; i++) {
+        face([rib(i, false), rib(i + 1, false), rib(i + 1, true), rib(i, true)],
+          i % 2 ? 6 : 1, i % 8 === 3);
+      }
+    } else if (kind === 1) {
+      // A stack of quadrilateral leaves, each one pivoting on the previous.
+      for (let i = 0; i < 20; i++) {
+        const a = -0.48 + i * 0.055;
+        const leafPoint = (x, y) => [
+          x * Math.cos(a) - y * Math.sin(a),
+          x * Math.sin(a) + y * Math.cos(a),
+          i * 0.053 + 0.10 * x * y
+        ];
+        face([leafPoint(-0.9, -0.64), leafPoint(0.9, -0.64),
+          leafPoint(0.9, 0.64), leafPoint(-0.9, 0.64)], i === 19 ? 22 : 10,
+          false, true, i);
+      }
+    } else {
+      // A continuous strip turning through a helix; two drawn edges and
+      // closely spaced cross-cuts keep the front and back distinguishable.
+      const ribbon = (i, edge) => {
+        const a = -0.6 + i / 72 * tau * 1.18;
+        const r = 0.68 + edge * 0.24 * Math.cos(a * 0.82);
+        return [r * Math.cos(a), r * Math.sin(a),
+          0.17 * a + edge * 0.30 * Math.sin(a * 0.82) - 0.18 * Math.cos(a)];
+      };
+      for (let i = 0; i < 72; i++) {
+        face([ribbon(i, -1), ribbon(i + 1, -1), ribbon(i + 1, 1), ribbon(i, 1)],
+          i % 3 === 0 ? 3 : 1, false, false);
+      }
+    }
+
+    const vertices = faces.flatMap(f => f.pts);
+    const xs = vertices.map(p => p[0]), ys = vertices.map(p => p[1]);
+    const left = Math.min(...xs), top = Math.min(...ys);
+    const w = Math.max(...xs) - left, h = Math.max(...ys) - top;
+    const [bx, by, bw, bh] = box;
+    const scale = Math.min(bw / w, bh / h);
+    const map = ([x, y]) => [bx + (bw - w * scale) / 2 + (x - left) * scale,
+      by + (bh - h * scale) / 2 + (y - top) * scale];
+    faces.sort((a, b) => a.depth - b.depth);
+    for (const f of faces) {
+      const pts = f.pts.map(map);
+      path(holder, outline(pts), {
+        fill: f.solid ? ink : paper, stroke: f.seam ? ink : paper,
+        "stroke-width": f.seam ? 0.97 : 0.44, "stroke-linejoin": "round"
+      });
+      let cuts = "";
+      for (let j = 1; j <= f.lines; j++) {
+        const t = j / (f.lines + 1);
+        const a = mix(pts[0], pts[1], t), b = mix(pts[3], pts[2], t);
+        cuts += "M" + point(a) + "L" + point(b);
+      }
+      if (!f.seam) {
+        cuts += "M" + point(pts[0]) + "L" + point(pts[1]);
+        cuts += "M" + point(pts[3]) + "L" + point(pts[2]);
+      }
+      path(holder, cuts, {
+        fill: "none", stroke: f.solid ? paper : ink,
+        "stroke-width": f.solid ? 0.37 : 0.62
+      });
+    }
+  }
+
+  // Five small original print plates, all cut to the same trim size.
+  const plates = [
+    { name: "环列", en: "ORBIT", bg: "#234cda", fg: "#fff1c9", dark: "#111c42" },
+    { name: "剪形", en: "INCISION", bg: "#f38cb5", fg: "#ffe5ec", dark: "#24121b" },
+    { name: "波格", en: "LATTICE", bg: "#ed4a32", fg: "#ffddb4", dark: "#311a19" },
+    { name: "放射", en: "RADIUS", bg: "#f1c52e", fg: "#fff1ab", dark: "#211e13" },
+    { name: "错版", en: "OFFSET", bg: "#71d8d0", fg: "#f34f24", dark: "#142c30" }
+  ];
+
+  function orbit(g, p, variant) {
+    const rings = group(g, { transform: 'rotate(' + (-27 + 8 * variant) + ' 60 73)' });
+    for (let i = 0; i < 14; i++) {
+      const t = i / 13;
+      svg("ellipse", { cx: 60 + 6 * Math.sin(t * Math.PI), cy: 39 + t * 68,
+        rx: 42 - 18 * Math.sin(t * Math.PI), ry: 13 + 6 * t,
+        fill: p.bg, stroke: p.fg, "stroke-width": 1.5 }, rings);
+    }
+    svg("ellipse", { cx: 60, cy: 107, rx: 30, ry: 12, fill: p.dark }, rings);
+    svg("ellipse", { cx: 60, cy: 107, rx: 24, ry: 8, fill: p.bg }, rings);
+  }
+
+  function incision(g, p, variant) {
+    const cuts = group(g, { transform: 'rotate(' + (variant * 8 - 4) + ' 60 71)' });
+    path(cuts, "M-9 92L41 37L87 22L59 55L128 37L86 73L121 68L51 119L72 86L12 106L43 75Z",
+      { fill: p.dark });
+    path(cuts, "M43 75L87 22L59 55ZM51 119L86 73L72 86Z", { fill: p.fg });
+    let hatch = "";
+    for (let i = 0; i < 12; i++) {
+      const t = i / 12;
+      hatch += "M" + point([lerp(12, 43, t), lerp(106, 75, t)]) +
+        "L" + point([lerp(48, 63, t), lerp(92, 66, t)]);
+    }
+    path(cuts, hatch, { stroke: p.bg, "stroke-width": 0.8 });
+  }
+
+  function lattice(g, p, variant) {
+    const warp = (i, j) => {
+      const x = i * 12 - 16, y = j * 12 + 21;
+      return [x + 5.5 * Math.sin(y / 19 + x / 42 + variant * 0.6),
+        y + 9 * Math.sin(x / 28 + y / 38 + variant * 0.6)];
+    };
+    let tiles = "";
+    for (let j = 0; j < 9; j++) {
+      for (let i = j % 2; i < 13; i += 2) {
+        tiles += outline([warp(i, j), warp(i + 0.5, j), warp(i + 1, j),
+          warp(i + 1, j + 0.5), warp(i + 1, j + 1), warp(i + 0.5, j + 1),
+          warp(i, j + 1), warp(i, j + 0.5)]);
+      }
+    }
+    path(g, tiles, { fill: p.fg });
+    svg("circle", { cx: 83 - variant * 18, cy: 63, r: 17, fill: p.dark }, g);
+    svg("circle", { cx: 83 - variant * 18, cy: 63, r: 6.3, fill: p.bg }, g);
+  }
+
+  function radius(g, p, variant) {
+    const blades = group(g, { transform: 'rotate(' + (variant * 21 - 10) + ' 59 74)' });
+    let rays = "";
+    for (let i = 0; i < 48; i++) {
+      const a = tau * i / 48;
+      const r = 51 + 8 * Math.sin(3 * a + 0.5);
+      const tip = angle => [59 + r * Math.cos(angle), 74 + r * Math.sin(angle)];
+      rays += "M" + point([59 + 9 * Math.cos(a), 74 + 9 * Math.sin(a)]) +
+        "Q" + point([59 + 33 * Math.cos(a + 0.32), 74 + 33 * Math.sin(a + 0.32)]) +
+        " " + point(tip(a + 0.40)) + "L" + point(tip(a + 0.48)) +
+        "Q" + point([59 + 31 * Math.cos(a + 0.5), 74 + 31 * Math.sin(a + 0.5)]) +
+        " " + point([59 + 9 * Math.cos(a + 0.15), 74 + 9 * Math.sin(a + 0.15)]) + "Z";
+    }
+    path(blades, rays, { fill: p.dark });
+    svg("circle", { cx: 59, cy: 74, r: 6, fill: p.fg }, blades);
+  }
+
+  function offset(g, p, variant) {
+    const block = group(g, { transform: 'translate(0 3) rotate(' + (-27 + variant * 7) + ' 60 68)' });
+    const cut = "M12 62L41 62L41 49L59 49L59 34L107 34L107 54L84 54L84 69L65 69L65 84L39 84L39 97L12 97Z";
+    for (let i = 8; i >= 0; i--) {
+      path(block, cut, { transform: 'translate(' + (i * 0.9) + ' ' + (i * 2.2) + ')',
+        fill: i === 0 ? p.fg : i % 2 ? p.dark : p.bg });
+    }
+    path(block, "M21 68H46V56H66V41H97", {
+      fill: "none", stroke: "#ffe1ae", "stroke-width": 1.1
+    });
+  }
+
+  const illustrations = [orbit, incision, lattice, radius, offset];
+  clipRect("plate-trim", 0, 0, 120, 142);
+
+  function makePlate(parent, id, slot, variant) {
+    const plate = plates[id];
+    const x = 50 + slot * 125;
+    const holder = group(parent, { transform: 'translate(' + x + ' 925)' });
+    const trimmed = group(holder, { "clip-path": "url(#plate-trim)" });
+    const stock = group(trimmed);
+    svg("rect", { width: 120, height: 142, fill: plate.bg }, stock);
+    illustrations[id](stock, plate, variant);
+    const typeInk = id === 0 ? plate.fg : plate.dark;
+    label(stock, 7, 12, plate.en, "poster-type", { fill: typeInk });
+    label(stock, 113, 12, ["I", "II", "III", "IV", "V"][slot], "poster-type",
+      { fill: typeInk, "text-anchor": "end" });
+    path(stock, "M7 128H34", { stroke: typeInk, "stroke-width": 0.8 });
+    label(stock, 113, 136, "ETUDE " + issues[variant].n, "poster-type",
+      { fill: typeInk, "text-anchor": "end" });
+    label(holder, 0, 167, "0" + (slot + 1), "plate-index");
+    label(holder, 26, 167, plate.name, "plate-name");
+    return stock;
+  }
+
+  function maskedLine(parent, id, y, height) {
+    const clip = clipRect(id, 26, y, 668, height);
+    const content = group(group(parent, { "clip-path": "url(#" + id + ")" }));
+    return { clip, content, height };
+  }
+
+  function makeIssue(data, i) {
+    const q = group(document.getElementById("questions"));
+    const right = i === 2;
+    const qx = right ? 668 : 50;
+    label(q, qx, 167, data.question[0], "question", { "text-anchor": right ? "end" : "start" });
+    label(q, qx, 217, data.question[1], "question question-tail",
+      { "text-anchor": right ? "end" : "start" });
+
+    const title = group(document.getElementById("headlines"));
+    const rows = [maskedLine(title, "line-a-" + i, 341, 238),
+      maskedLine(title, "line-b-" + i, 576, 203)];
+    data.lines.forEach((str, k) => {
+      label(rows[k].content, data.x[k], k === 0 ? 540 : 720, str, "headline", {
+        "font-size": data.sizes[k], textLength: data.widths[k], lengthAdjust: "spacingAndGlyphs"
+      });
+    });
+    label(rows[1].content, data.markX, 720, "?", "query-mark", {
+      "font-size": data.markSize, textLength: 76, lengthAdjust: "spacingAndGlyphs"
+    });
+
+    const study = group(document.getElementById("studies"));
+    const engraving = group(study);
+    makeStudy(i, engraving, data.figure);
+    const [bx, by, bw, bh] = data.figure;
+    label(study, bx + bw / 2, by + bh + 22, data.caption, "figure-caption",
+      { "text-anchor": "middle" });
+
+    const strip = group(document.getElementById("strips"));
+    const stocks = data.order.map((id, slot) => makePlate(strip, id, slot, i));
+    const imprint = group(document.getElementById("imprints"));
+    label(imprint, 50, 1204, data.zh, "issue-name");
+    label(imprint, 52, 1233, "SERIAL ISSUE", "small-caps");
+    label(imprint, 457, 1215, "Vol.", "volume-label");
+    label(imprint, 670, 1228, data.n, "volume-number", { "font-size": 89,
+      "text-anchor": "end", textLength: 140, lengthAdjust: "spacingAndGlyphs" });
+    return { q, title, rows, study, engraving, strip, stocks, imprint };
+  }
+
+  const pages = issues.map(makeIssue);
+  let visibleIssue = -1, visibleQuestion = -1;
+  function draw(seconds) {
+    const time = seconds % (issues.length * issueSeconds);
+    const index = Math.floor(time / issueSeconds);
+    const age = time - index * issueSeconds;
+    const questionTime = time + 0.32;
+    const questionIndex = Math.floor(questionTime / issueSeconds) % issues.length;
+    if (index !== visibleIssue) {
+      pages.forEach((p, i) => {
+        for (const element of [p.title, p.study, p.strip, p.imprint]) {
+          element.style.display = i === index ? "" : "none";
+        }
+      });
+      visibleIssue = index;
+    }
+    if (questionIndex !== visibleQuestion) {
+      pages.forEach((p, i) => { p.q.style.display = i === questionIndex ? "" : "none"; });
+      visibleQuestion = questionIndex;
+    }
+
+    const qAge = questionTime % issueSeconds;
+    const qIn = ease(qAge / 0.17);
+    pages[questionIndex].q.setAttribute("opacity", num(qIn * ease((issueSeconds - qAge) / 0.12)));
+    pages[questionIndex].q.setAttribute("transform", "translate(0 " + num(6 * (1 - qIn)) + ")");
+
+    const p = pages[index];
+    const leave = ease((issueSeconds - age) / 0.24);
+    p.rows.forEach((row, k) => {
+      const settle = ease((age - k * 0.10) / 0.34);
+      row.clip.setAttribute("height", num(row.height * settle));
+      row.content.setAttribute("transform", "translate(0 " + num(12 * (1 - settle) - 5 * (1 - leave)) + ")");
+    });
+    p.title.setAttribute("opacity", num(leave));
+    p.study.setAttribute("opacity", num(ease((age - 0.08) / 0.36) * leave));
+    const [x, y, w, h] = issues[index].figure;
+    const tilt = 1.6 * Math.sin(tau * age / issueSeconds);
+    p.engraving.setAttribute("transform", "rotate(" + num(tilt) + " " + (x + w / 2) + " " + (y + h / 2) + ")");
+    p.stocks.forEach((stock, slot) => {
+      const settle = ease((age - 0.12 - 0.035 * slot) / 0.28);
+      stock.setAttribute("transform", "translate(0 " + num(12 * (1 - settle)) + ")");
+      stock.setAttribute("opacity", num(settle));
+    });
+  }
+
+  const origin = performance.now();
+  draw(0);
+  function frame(timestamp) {
+    draw(Math.max(0, timestamp - origin) / 1000);
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+})();
+
+</script>
+</body>
+</html>

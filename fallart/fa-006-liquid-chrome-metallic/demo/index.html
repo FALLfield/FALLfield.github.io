@@ -1,0 +1,665 @@
+<!doctype html>
+<html lang="zh-Hans" data-reduced-motion-t="7">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>材质习作</title>
+  <style>
+* { box-sizing: border-box; }
+html, body { width: 100%; height: 100%; margin: 0; background: #000; }
+body { display: grid; place-items: center; overflow: hidden; }
+main { width: min(100vw, 56.25vh); aspect-ratio: 9 / 16; overflow: hidden; }
+@supports (height: 100dvh) {
+  main { width: min(100vw, 56.25dvh); }
+}
+canvas { display: block; width: 100%; height: 100%; }
+
+</style>
+</head>
+<body>
+  <main>
+    <canvas aria-label="蓝银色液态波峰舒展为橄榄金折面，退远后露出黑底上的银金球壳与环件。" role="img"></canvas>
+  </main>
+  <script>
+/* FallArt 约定：URL 参数 ?t=<秒> 跳到该时间点并暂停；?t= 不带值或没有该参数时正常播放。
+   做法：接管 performance.now 与 requestAnimationFrame，用虚拟时钟从 0 快进到 t（不改 demo 自身逻辑）。 */
+(function () {
+  var q = new URLSearchParams(location.search);
+  if (!q.has('t')) return;
+  var raw = (q.get('t') || '').trim();
+  if (raw === '') return;
+  var target = parseFloat(raw);
+  if (!isFinite(target) || target < 0) return;
+  var STEP = 1000 / 30, targetMs = target * 1000;
+  var vnow = 0, frozen = false, cbs = new Map(), nextId = 1;
+  var nativeRAF = window.requestAnimationFrame.bind(window);
+  performance.now = function () { return vnow; };
+  if (window.Date) { var base = Date.now(); Date.now = function () { return base + vnow; }; }
+  window.requestAnimationFrame = function (cb) { var id = nextId++; cbs.set(id, cb); return id; };
+  window.cancelAnimationFrame = function (id) { cbs.delete(id); };
+  function runFrame() { var list = Array.from(cbs.values()); cbs.clear(); list.forEach(function (cb) { try { cb(vnow); } catch (e) { console.error(e); } }); }
+  function advance() {
+    if (vnow >= targetMs) { frozen = true; runFrame(); return; }
+    vnow = Math.min(targetMs, vnow + STEP);
+    runFrame();
+    setTimeout(advance, 0);
+  }
+  function start() { setTimeout(advance, 0); }
+  if (document.readyState === 'complete') start(); else window.addEventListener('load', start);
+})();
+
+</script>
+  <script>
+/* FallArt 约定：响应 prefers-reduced-motion。
+   系统开启「减弱动效」时：demo 停在代表帧（data-reduced-motion-t，默认 6 秒）并暂停；未开启时不改变 demo 行为。
+   做法与 seek.js 相同：接管 performance.now / requestAnimationFrame，用虚拟时钟从 0 快进到代表帧后冻结。
+   若 URL 带 ?t=<秒>（seek.js 接管），本脚本不介入。 */
+(function () {
+  var q = new URLSearchParams(location.search);
+  if (q.has('t') && (q.get('t') || '').trim() !== '') return;
+  var mq = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+  if (!mq || !mq.matches) return;
+  var attr = document.documentElement.getAttribute('data-reduced-motion-t');
+  var target = parseFloat(attr);
+  if (!isFinite(target) || target < 0) target = 6;
+  var STEP = 1000 / 30, targetMs = target * 1000;
+  var vnow = 0, cbs = new Map(), nextId = 1;
+  performance.now = function () { return vnow; };
+  window.requestAnimationFrame = function (cb) { var id = nextId++; cbs.set(id, cb); return id; };
+  window.cancelAnimationFrame = function (id) { cbs.delete(id); };
+  function runFrame() { var list = Array.from(cbs.values()); cbs.clear(); list.forEach(function (cb) { try { cb(vnow); } catch (e) { console.error(e); } }); }
+  function markPausedUI() {
+    // 统一把播放控件显示成暂停态（各 demo 的控件写法不同，这里按常见约定逐一设置）
+    try {
+      document.body.classList.add('paused');
+      var btns = document.querySelectorAll('#play, #playback, .play-toggle');
+      btns.forEach(function (b) {
+        b.classList.add('paused');
+        b.setAttribute('data-paused', 'true');
+        var zh = /[\u4e00-\u9fff]/.test(b.getAttribute('aria-label') || '');
+        var lab = zh ? '继续播放' : 'Play';
+        b.setAttribute('aria-label', lab); b.title = lab;
+      });
+      document.querySelectorAll('#status, .status, #live-label, #play-label').forEach(function (el) {
+        el.setAttribute('data-paused', '');
+        var leaf = el.children.length ? el.lastElementChild : el;
+        var t = (leaf.textContent || '').trim();
+        if (/^(Playing|Live|PLAYING)$/i.test(t)) leaf.textContent = 'Paused';
+        else if (/^(Pause|PAUSE)$/.test(t)) leaf.textContent = 'Still';
+      });
+    } catch (e) { console.error(e); }
+  }
+  function advance() {
+    if (vnow >= targetMs) { runFrame(); document.documentElement.setAttribute('data-reduced-motion', 'frozen'); markPausedUI(); return; }
+    vnow = Math.min(targetMs, vnow + STEP);
+    runFrame();
+    setTimeout(advance, 0);
+  }
+  function start() { setTimeout(advance, 0); }
+  if (document.readyState === 'complete') start(); else window.addEventListener('load', start);
+})();
+
+</script>
+  <script>
+(() => {
+  'use strict';
+
+  const canvas = document.querySelector('canvas');
+  const gl = canvas.getContext('webgl', {
+    alpha: false, antialias: false, depth: true, powerPreference: 'high-performance'
+  });
+  if (!gl) throw new Error('此画面需要 WebGL。');
+
+  const TAU = Math.PI * 2;
+  const PERIOD = 14;
+  const FOV = 34 * Math.PI / 180;
+  const start = performance.now();
+  const instancing = gl.getExtension('ANGLE_instanced_arrays');
+
+  function eased(a, b, x) {
+    const u = Math.max(0, Math.min(1, (x - a) / (b - a)));
+    return u * u * (3 - 2 * u);
+  }
+  const mix = (a, b, u) => a + (b - a) * u;
+  const unit = a => {
+    const length = Math.hypot(...a);
+    return a.map(x => x / length);
+  };
+  const dot = (a, b) => a.reduce((sum, x, i) => sum + x * b[i], 0);
+  const cross = (a, b) => [
+    a[1] * b[2] - a[2] * b[1],
+    a[2] * b[0] - a[0] * b[2],
+    a[0] * b[1] - a[1] * b[0]
+  ];
+
+  // Every moving quantity is a function of this closed path through time.
+  function shot(seconds) {
+    const t = seconds % PERIOD;
+    const phase = TAU * t / PERIOD;
+    const fold = eased(3.25, 6.25, t) * (1 - eased(12.65, 13.94, t));
+    const pull = eased(8.08, 11.15, t) * (1 - eased(12.62, 14, t));
+    const assemble = eased(8.38, 10.84, t) * (1 - eased(12.65, 13.96, t));
+    const radius = mix(6, 1.36, pull);
+    const target = [
+      mix(0.16 * Math.sin(phase) - 0.06 + 0.09*fold, -0.035, pull),
+      mix(0.10 + 0.15 * Math.sin(phase - 0.6), 0.035, pull),
+      (radius + 0.03) * (1 - pull)
+    ];
+    const offset = [
+      mix(0.10 + 0.24 * Math.sin(phase + 0.2), 1.26, pull),
+      mix(-1.57 + 1.08 * fold, 0.67, pull),
+      mix(2.54 - 0.22 * fold, 13.0, pull)
+    ];
+    const eye = target.map((x, i) => x + offset[i]);
+    return { phase, fold, pull, assemble, radius, eye, target, focus: Math.hypot(...offset) };
+  }
+
+  function cameraMatrix(eye, target, aspect) {
+    const back = unit(eye.map((x, i) => x - target[i]));
+    const right = unit(cross([0, 1, 0], back));
+    const up = cross(back, right);
+    const fy = 1 / Math.tan(FOV / 2);
+    const fx = fy / aspect;
+    const near = 0.45, far = 37;
+    const z = (far + near) / (near - far);
+    const w = 2 * far * near / (near - far);
+    return new Float32Array([
+      right[0] * fx, up[0] * fy, back[0] * z, -back[0],
+      right[1] * fx, up[1] * fy, back[1] * z, -back[1],
+      right[2] * fx, up[2] * fy, back[2] * z, -back[2],
+      -dot(right, eye) * fx, -dot(up, eye) * fy, w - z * dot(back, eye), dot(back, eye)
+    ]);
+  }
+
+  const vertexHeader = `
+    precision highp float;
+    uniform mat4 uCamera;
+    uniform vec4 uTime; // phase, olive folds, assembly, camera pullback
+    uniform float uRadius;
+    varying vec3 vPosition;
+    varying vec3 vNormal;
+    varying vec4 vFinish; // machined alloy, gold content, polish width, crevice visibility
+  `;
+
+  const surfaceVertex = vertexHeader + `
+    attribute vec3 aDirection;
+
+    // A corrugated membrane. Tangential travel lets the lip overhang its valley.
+    vec3 membrane(vec3 s, out float visibility) {
+      if (uTime.z >= 0.9999) {
+        visibility = 0.48;
+        return s*uRadius;
+      }
+      float t = uTime.x;
+      vec2 p = s.xy * 6.0 + vec2(0.14 * sin(t), 0.22 * cos(t));
+      float x = p.x, y = p.y;
+      float a = 8.4*x + 2.1*y + 1.44*sin(3.12*y + 1.32*x - 0.80*sin(t))
+                + 0.73*cos(3.31*x - 2.49*y + 0.66*cos(t));
+      float b = 7.30*y - 1.41*x + 1.60*sin(2.66*x - 0.94*y + 0.71*cos(t))
+                + 0.42*sin(4.7*y + 0.48*sin(t));
+      float pools = 0.62*sin(a) + 0.55*cos(b) + 0.24*sin(0.72*a + 0.68*b + 1.2);
+      float neck = pools - 0.24 - 0.14*sin(2.5*x + 1.8*y);
+      float crest = exp(-5.6 * neck * neck);
+      float blue = 0.18*pools + (0.097 + 0.047*cos(b - 0.45*a))*crest
+                   + 0.078*sin(3.23*x + 3.76*y + 0.7*cos(t));
+      vec2 drift = vec2(0.039*crest + 0.044*sin(b), -0.045*cos(a) + 0.06*pools);
+
+      // Sweep the second cross-section along a bent spine. Its doubled-back
+      // leading edge actually occludes the face behind it in the depth buffer.
+      float spine = 8.9*x - 1.59*y + 3.1*sin(2.55*y + 0.46*x + 0.62*sin(t))
+                    + 0.61*cos(2.61*y + 1.16*x - 0.72*cos(t)) + 0.21;
+      float bend = spine + 0.43*sin(spine + 0.82);
+      float shoulder = 0.88 + 0.16*sin(2.29*y - 0.73*x + cos(t));
+      float olive = 0.32*cos(bend)*shoulder + 0.115*sin(2.40*y + 2.1*x + 0.52*sin(t))
+                    + 0.042*cos(2.0*spine - 0.80*y);
+      vec2 lip = vec2(-0.08*sin(bend - 0.39)*shoulder, 0.092*cos(spine + 0.9*y));
+      float blend = smoothstep(-0.09, 1.09, uTime.y + 0.075*sin(1.6*y + x));
+      float h = mix(blue, olive, blend);
+      float tension = 1.0 - smoothstep(0.0, 0.95, uTime.z);
+      visibility = mix(0.44 + 0.56*smoothstep(-0.31, 0.23, h), 0.48, uTime.z);
+      return s*(uRadius + h*tension) + vec3(mix(drift, lip, blend)*tension, 0.0);
+    }
+    void main() {
+      vec3 s = aDirection;
+      vec3 east = abs(s.y) < 0.9999 ? normalize(cross(vec3(0.,1.,0.), s)) : vec3(1.,0.,0.);
+      vec3 north = normalize(cross(s, east));
+      float visible, unused;
+      vec3 p = membrane(s, visible);
+      vec3 du = membrane(normalize(s + east*0.00022), unused) - p;
+      vec3 dv = membrane(normalize(s + north*0.00022), unused) - p;
+      vNormal = normalize(cross(du, dv));
+      vPosition = p;
+      vFinish = vec4(uTime.z, 0.33, 0.3 + 0.45*uTime.z, visible*(1.0 - 0.87*uTime.z));
+      gl_Position = uCamera * vec4(p, 1.);
+    }
+  `;
+
+  const pieceVertex = vertexHeader + `
+    attribute vec3 aPoint;
+    attribute vec3 aNormal;
+    attribute float aInside;
+    attribute vec4 iSite;    // resting direction and size
+    attribute vec4 iFrame;   // local orientation quaternion
+    attribute vec4 iAlloy;   // gold, polish, layer depth, variation
+    vec3 oriented(vec3 v) {
+      return v + 2.0*cross(iFrame.xyz, cross(iFrame.xyz, v) + iFrame.w*v);
+    }
+    mat2 turn(float angle) {
+      float c = cos(angle), s = sin(angle);
+      return mat2(c, s, -s, c);
+    }
+    void main() {
+      float t = uTime.x, seed = iAlloy.w;
+      float release = smoothstep(0.05 + 0.20*seed, 0.89 + 0.10*seed, uTime.z);
+      float scale = iSite.w * mix(0.62, 1.0, release);
+      vec3 stretch = vec3(0.96 + 0.12*seed, 1., 0.84 + 0.30*fract(seed*13.31));
+      vec3 local = aPoint*stretch;
+      vec3 normal = aNormal/stretch;
+      mat2 nod = turn(0.21*sin(t + seed*6.28) + (1.0-release)*(seed-0.5)*1.72);
+      local.yz = nod*local.yz;
+      normal.yz = nod*normal.yz;
+      vec3 n = oriented(normal);
+      float distanceToCentre = uRadius + mix(-0.69, iAlloy.z, release);
+      distanceToCentre += 0.023*sin(t + 12.0*seed)*release;
+      vec3 p = iSite.xyz*distanceToCentre*vec3(1.00, 1.046, 0.99) + scale*oriented(local);
+      mat2 roll = turn(-0.19 + 0.19*sin(t - 0.2));
+      mat2 orbit = turn(1.16*sin(t - 0.57));
+      p.xz = orbit*p.xz; n.xz = orbit*n.xz;
+      p.xy = roll*p.xy;  n.xy = roll*n.xy;
+      vPosition = p;
+      vNormal = normalize(n);
+      float nesting = smoothstep(-0.75, 0.67, dot(vNormal, normalize(p)));
+      float visible = (0.57 + 0.43*nesting)*(1.0 - 0.47*aInside);
+      vFinish = vec4(1., iAlloy.x, iAlloy.y, visible);
+      gl_Position = uCamera*vec4(p, 1.);
+    }
+  `;
+
+  const metalFragment = `
+    precision highp float;
+    uniform vec4 uTime;
+    uniform vec3 uEye;
+    uniform float uFocus;
+    varying vec3 vNormal;
+    varying vec3 vPosition;
+    varying vec4 vFinish;
+
+    // Project the reflected ray onto an analytic rectangular studio light.
+    // The long falloff around the emitting fabric is part of the reflection.
+    float softbox(vec3 r, vec3 direction, vec2 extent, float blur, float tilt) {
+      vec3 l = normalize(direction);
+      vec3 h = normalize(cross(vec3(0.,1.,0.), l));
+      vec3 v = cross(l, h);
+      float facing = dot(r, l);
+      vec2 q = vec2(dot(r,h), dot(r,v)) / max(0.12, facing);
+      q = mat2(cos(tilt),sin(tilt),-sin(tilt),cos(tilt))*q;
+      vec2 edge = abs(q) - extent;
+      float sd = length(max(edge,0.)) + min(max(edge.x,edge.y),0.);
+      float area = 1.0 - smoothstep(-blur, blur, sd);
+      vec2 dome = q/(extent + blur*0.58);
+      return area * (0.52 + 0.48*exp(-0.82*dot(dome,dome))) * smoothstep(0.05,0.46,facing);
+    }
+    void main() {
+      float t = uTime.x, fold = uTime.y;
+      vec3 view = normalize(uEye - vPosition);
+      vec3 n = normalize(vNormal);
+      if (dot(n,view) < 0.) n = -n;
+      vec3 r = reflect(-view,n);
+      float alloy = vFinish.x, rough = vFinish.z;
+      float defocus = clamp(abs(length(uEye-vPosition)-uFocus)*0.76, 0., 1.);
+      float polish = 0.14*rough + 0.09*defocus*(1.0-uTime.w);
+      vec3 keyDir = mix(vec3(-0.37,0.90,0.46), vec3(0.60,0.98,0.40), max(fold,alloy));
+      keyDir.x += 0.18*sin(t + 0.28);
+      keyDir.z += 0.13*cos(t);
+      float key = softbox(r,keyDir,mix(vec2(1.36,0.46),vec2(0.90,0.33),alloy),
+                          0.55 + polish, -0.32 + 0.28*fold);
+      vec3 stripDir = vec3(0.89,0.12 + 0.26*cos(t),0.37 + 0.24*sin(t));
+      float strip = softbox(r,stripDir,vec2(mix(0.155,0.070,fold),1.19),
+                            0.165 + polish, 0.16 + 0.14*sin(t));
+      float edge = softbox(r,vec3(-0.62,0.58,-0.63),vec2(1.02,0.11),
+                           0.18 + polish, -0.38);
+      float canopy = exp(-2.7*(1.0-dot(r,normalize(keyDir))));
+      float bounce = exp(-3.4*(1.0-dot(r,normalize(vec3(-0.91,-0.18,0.35)))));
+      float grazing = pow(1.0 - max(0.,dot(n,view)), 3.0);
+      float shade = vFinish.w;
+
+      vec3 steel = vec3(0.0014,0.0045,0.0088)
+                 + vec3(0.012,0.054,0.083)*(canopy + 0.54*bounce + 0.41*grazing)
+                 + vec3(0.58,0.77,0.84)*(1.33*key + 0.88*strip + 0.42*edge);
+      float yellowRoom = 0.028 + 0.85*canopy + 0.39*bounce + 0.48*grazing;
+      vec3 olive = vec3(0.195,0.182,0.0015)*yellowRoom
+                 + vec3(0.26,0.244,0.0018)*key
+                 + vec3(3.9,3.9,1.6)*pow(strip,1.68)
+                 + vec3(1.22,1.20,0.32)*edge;
+      // A black camera flag cuts a deep, soft pocket into the olive belly.
+      float flag = smoothstep(0.34,0.92,dot(r,normalize(vec3(-0.13,-0.42,0.92))));
+      olive *= 1.0 - 0.979*flag;
+      vec3 sheet = mix(steel,olive,fold)*shade;
+
+      vec3 tint = mix(vec3(0.81,0.83,0.85),vec3(0.92,0.53,0.037),vFinish.y);
+      float litSide = dot(normalize(vPosition),normalize(vec3(0.83,0.89,0.26)));
+      float shadow = 0.008 + 0.992*smoothstep(-0.43,0.74,litSide);
+      float room = 0.002 + 0.105*canopy + 0.030*bounce + 0.021*grazing;
+      vec3 hardware = tint*(room + 1.48*key + 0.93*strip + 0.58*edge);
+      hardware += vec3(0.29)*pow(max(key,strip),5.0)*vFinish.y;
+      hardware += vec3(0.071,0.035,0.004)*bounce*(1.0-shade);
+      hardware *= shade*shadow;
+      vec3 radiance = mix(sheet,hardware,alloy);
+      vec3 display = pow(1.0 - exp(-radiance*1.42), vec3(1.0/2.2));
+      // Alpha stores the circle of confusion for the optical pass.
+      gl_FragColor = vec4(display, defocus*mix(1.0,0.29,uTime.w));
+    }
+  `;
+
+  const screenVertex = `
+    attribute vec2 aCorner;
+    varying vec2 vUv;
+    void main() {
+      vUv = aCorner*0.5 + 0.5;
+      gl_Position = vec4(aCorner,0.,1.);
+    }
+  `;
+  const lensFragment = `
+    precision highp float;
+    uniform sampler2D uFilm;
+    uniform vec2 uPixel;
+    varying vec2 vUv;
+    void main() {
+      vec4 centre = texture2D(uFilm,vUv);
+      vec2 d = uPixel*(0.42 + 0.0027*centre.a/uPixel.y);
+      vec3 sum = centre.rgb*2.0;
+      sum += texture2D(uFilm,vUv + d*vec2(0.28,0.94)).rgb;
+      sum += texture2D(uFilm,vUv + d*vec2(-0.61,0.70)).rgb;
+      sum += texture2D(uFilm,vUv + d*vec2(-0.96,-0.13)).rgb;
+      sum += texture2D(uFilm,vUv + d*vec2(-0.29,-0.97)).rgb;
+      sum += texture2D(uFilm,vUv + d*vec2(0.70,-0.59)).rgb;
+      sum += texture2D(uFilm,vUv + d*vec2(0.91,0.22)).rgb;
+      vec3 color = sum*0.125;
+      float dither = fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(0.06711056,0.00583715))));
+      color += (dither-0.5)/255.0*smoothstep(0.0,0.04,max(color.g,color.b));
+      gl_FragColor = vec4(color,1.);
+    }
+  `;
+
+  function program(vertex, fragment) {
+    const handle = gl.createProgram();
+    for (const [type, source] of [[gl.VERTEX_SHADER, vertex], [gl.FRAGMENT_SHADER, fragment]]) {
+      const shader = gl.createShader(type);
+      gl.shaderSource(shader, source);
+      gl.compileShader(shader);
+      if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) throw Error(gl.getShaderInfoLog(shader));
+      gl.attachShader(handle, shader);
+      gl.deleteShader(shader);
+    }
+    gl.linkProgram(handle);
+    if (!gl.getProgramParameter(handle, gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(handle));
+    const attrs = {}, uniforms = {};
+    for (let i = 0; i < gl.getProgramParameter(handle, gl.ACTIVE_ATTRIBUTES); i++) {
+      const name = gl.getActiveAttrib(handle, i).name;
+      attrs[name] = gl.getAttribLocation(handle, name);
+    }
+    for (let i = 0; i < gl.getProgramParameter(handle, gl.ACTIVE_UNIFORMS); i++) {
+      const name = gl.getActiveUniform(handle, i).name;
+      uniforms[name] = gl.getUniformLocation(handle, name);
+    }
+    return { handle, attrs, uniforms };
+  }
+
+  function buffer(target, typedArray) {
+    const result = gl.createBuffer();
+    gl.bindBuffer(target, result);
+    gl.bufferData(target, typedArray, gl.STATIC_DRAW);
+    return result;
+  }
+  function triangles(vertices, indices) {
+    return {
+      vertices: buffer(gl.ARRAY_BUFFER, new Float32Array(vertices)),
+      indices: buffer(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array(indices)), count: indices.length
+    };
+  }
+  function gridIndices(cols, rows) {
+    const indices = [];
+    for (let j = 0; j < rows; j++) {
+      for (let i = 0; i < cols; i++) {
+        const lo = j*(cols + 1) + i, hi = lo + cols + 1;
+        indices.push(lo, lo+1, hi, lo+1, hi+1, hi);
+      }
+    }
+    return indices;
+  }
+  function surfaceMesh() {
+    const cols = 288, rows = 208;
+    const vertices = [];
+    for (let j = 0; j <= rows; j++) {
+      const v = 2*j/rows - 1;
+      const lat = Math.PI/2 * (0.16*v + 0.840*v**11);
+      for (let i = 0; i <= cols; i++) {
+        // More samples on the front cap, where the macro lens resolves the lip.
+        const u = 2*i/cols - 1;
+        const lon = Math.PI * (0.09*u + 0.910*u**13);
+        vertices.push(Math.cos(lat)*Math.sin(lon), Math.sin(lat), Math.cos(lat)*Math.cos(lon));
+      }
+    }
+    return triangles(vertices, gridIndices(cols, rows));
+  }
+
+  // Turn a meridian into a solid of revolution. Each sample includes a true
+  // surface normal, including the return surface and rolled rim inside a cup.
+  function lathe(profile, sides) {
+    const vertices = [];
+    for (const [radius, z, nr, nz, inside] of profile) {
+      for (let i = 0; i <= sides; i++) {
+        const angle = TAU*i/sides, c = Math.cos(angle), s = Math.sin(angle);
+        vertices.push(radius*c, radius*s, z, nr*c, nr*s, nz, inside);
+      }
+    }
+    return triangles(vertices, gridIndices(sides, profile.length - 1));
+  }
+  function bead() {
+    const profile = [];
+    for (let j = 0; j <= 24; j++) {
+      const a = Math.PI*j/24, r = Math.sin(a), z = Math.cos(a);
+      profile.push([r, z, r, z, 0]);
+    }
+    return lathe(profile, 48);
+  }
+  function ring(tube) {
+    const profile = [];
+    for (let j = 0; j <= 24; j++) {
+      const a = TAU*j/24, c = Math.cos(a), s = Math.sin(a);
+      profile.push([1 - tube + tube*c, tube*s, c, s, Math.max(0, -c)*0.60]);
+    }
+    return lathe(profile, 56);
+  }
+  function cup(cut) {
+    const profile = [];
+    const wall = 0.085;
+    function arc(a, scale, sign, inside) {
+      const r = Math.sin(a), z = Math.cos(a);
+      profile.push([scale*r, scale*z, sign*r, sign*z, inside]);
+    }
+    for (let j = 0; j <= 24; j++) arc(mix(Math.PI, cut, j/24), 1, 1, 0);
+    const rs = Math.sin(cut), zs = Math.cos(cut);
+    for (let j = 1; j <= 8; j++) {
+      const a = cut - Math.PI*j/8;
+      const nr = Math.sin(a), nz = Math.cos(a);
+      profile.push([(1-wall/2)*rs + wall/2*nr, (1-wall/2)*zs + wall/2*nz, nr, nz, j/8]);
+    }
+    for (let j = 1; j <= 24; j++) arc(mix(cut, Math.PI, j/24), 1-wall, -1, 1);
+    return lathe(profile, 48);
+  }
+
+  function parts() {
+    const kinds = [bead(), ring(0.275), ring(0.34), cup(1.09), cup(1.54)];
+    const groups = kinds.map(() => []);
+    let state = 0x5ab196;
+    function random() {
+      state = (Math.imul(1664525, state) + 1013904223) >>> 0;
+      return state / 4294967296;
+    }
+    // Two unequal shells give real overlap and glimpses into a second layer.
+    for (const [count, outer] of [[188, true], [72, false]]) {
+      for (let i = 0; i < count; i++) {
+        const y = 1 - 2*(i + 0.5)/count;
+        const angle = i*2.3999632297 + (outer ? 0 : 1.45);
+        const radial = Math.sqrt(1-y*y);
+        const site = unit([radial*Math.cos(angle) + (random()-0.5)*0.063,
+                           y + (random()-0.5)*0.063,
+                           radial*Math.sin(angle) + (random()-0.5)*0.063]);
+        const tangent = unit(cross(Math.abs(site[1]) > 0.97 ? [1,0,0] : [0,1,0], site));
+        const bitangent = cross(site, tangent);
+        const twist = TAU*random(), tilt = 0.12 + 1.13*random();
+        const axis = site.map((v, j) => v*Math.cos(tilt) + Math.sin(tilt)*
+          (Math.cos(twist)*tangent[j] + Math.sin(twist)*bitangent[j]));
+        const q = unit([-axis[1], axis[0], 0, 1 + axis[2]]);
+        const choice = random();
+        const kind = choice < 0.36 ? 0 : choice < 0.59 ? 1 : choice < 0.75 ? 2 : choice < 0.87 ? 3 : 4;
+        const size = outer ? 0.209 + 0.087*random() : 0.22 + 0.11*random();
+        const level = (outer ? 0.278 : -0.014) + 0.12*(random()-0.5);
+        const gold = random() < 0.45 ? 0.87 + 0.13*random() : 0.09*random();
+        groups[kind].push(...site, size, ...q, gold, 0.12 + 0.86*random(), level, random());
+      }
+    }
+    return kinds.map((mesh, i) => {
+      const data = new Float32Array(groups[i]);
+      return { mesh, data, instances: buffer(gl.ARRAY_BUFFER, data), count: data.length/12 };
+    });
+  }
+
+  const skinProgram = program(surfaceVertex, metalFragment);
+  const pieceProgram = program(pieceVertex, metalFragment);
+  const lensProgram = program(screenVertex, lensFragment);
+  const skin = surfaceMesh();
+  const groups = parts();
+  const screen = buffer(gl.ARRAY_BUFFER, new Float32Array([-1,-1, 3,-1, -1,3]));
+
+  const frame = gl.createFramebuffer();
+  const depth = gl.createRenderbuffer();
+  const film = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, film);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, frame);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, film, 0);
+  gl.bindRenderbuffer(gl.RENDERBUFFER, depth);
+  gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, depth);
+
+  let width = 0, height = 0, lastTime = 0;
+  function resize() {
+    const rect = canvas.getBoundingClientRect();
+    const ratio = Math.min(window.devicePixelRatio || 1, 2, 1728/Math.max(1,rect.height));
+    const w = Math.max(1, Math.round(rect.width*ratio));
+    const h = Math.max(1, Math.round(rect.height*ratio));
+    if (w === width && h === height) return;
+    width = canvas.width = w;
+    height = canvas.height = h;
+    gl.bindTexture(gl.TEXTURE_2D, film);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+    gl.bindRenderbuffer(gl.RENDERBUFFER, depth);
+    gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT16, w, h);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, frame);
+    if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) {
+      throw new Error('无法分配画布缓冲区。');
+    }
+  }
+
+  function attribute(loc, size, stride, offset) {
+    gl.enableVertexAttribArray(loc);
+    gl.vertexAttribPointer(loc, size, gl.FLOAT, false, stride*4, offset*4);
+  }
+  function studio(p, state, camera) {
+    gl.useProgram(p.handle);
+    const u = p.uniforms;
+    gl.uniformMatrix4fv(u.uCamera, false, camera);
+    gl.uniform4f(u.uTime, state.phase, state.fold, state.assemble, state.pull);
+    gl.uniform1f(u.uRadius, state.radius);
+    gl.uniform3fv(u.uEye, state.eye);
+    gl.uniform1f(u.uFocus, state.focus);
+  }
+  function drawSkin(state, camera) {
+    studio(skinProgram, state, camera);
+    const loc = skinProgram.attrs.aDirection;
+    gl.bindBuffer(gl.ARRAY_BUFFER, skin.vertices);
+    attribute(loc, 3, 0, 0);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, skin.indices);
+    gl.drawElements(gl.TRIANGLES, skin.count, gl.UNSIGNED_SHORT, 0);
+    gl.disableVertexAttribArray(loc);
+  }
+  function drawAssembly(state, camera) {
+    studio(pieceProgram, state, camera);
+    const a = pieceProgram.attrs;
+    const instanceLocs = [a.iSite, a.iFrame, a.iAlloy];
+    for (const group of groups) {
+      const mesh = group.mesh;
+      gl.bindBuffer(gl.ARRAY_BUFFER, mesh.vertices);
+      attribute(a.aPoint, 3, 7, 0);
+      attribute(a.aNormal, 3, 7, 3);
+      attribute(a.aInside, 1, 7, 6);
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, mesh.indices);
+      if (instancing) {
+        gl.bindBuffer(gl.ARRAY_BUFFER, group.instances);
+        instanceLocs.forEach((loc, i) => {
+          attribute(loc, 4, 12, 4*i);
+          instancing.vertexAttribDivisorANGLE(loc, 1);
+        });
+        instancing.drawElementsInstancedANGLE(gl.TRIANGLES, mesh.count, gl.UNSIGNED_SHORT, 0, group.count);
+      } else {
+        for (let j = 0; j < group.count; j++) {
+          instanceLocs.forEach((loc, i) => {
+            const k = 12*j + 4*i;
+            gl.vertexAttrib4fv(loc, group.data.subarray(k, k+4));
+          });
+          gl.drawElements(gl.TRIANGLES, mesh.count, gl.UNSIGNED_SHORT, 0);
+        }
+      }
+    }
+    for (const loc of Object.values(a)) gl.disableVertexAttribArray(loc);
+    if (instancing) instanceLocs.forEach(loc => instancing.vertexAttribDivisorANGLE(loc, 0));
+  }
+  function draw(seconds) {
+    lastTime = seconds;
+    resize();
+    const state = shot(seconds);
+    const camera = cameraMatrix(state.eye, state.target, width/height);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, frame);
+    gl.bindTexture(gl.TEXTURE_2D, null);
+    gl.viewport(0, 0, width, height);
+    gl.clearColor(0, 0, 0, 0);
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    gl.enable(gl.DEPTH_TEST);
+    drawSkin(state, camera);
+    if (state.assemble > 0.01) drawAssembly(state, camera);
+
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.disable(gl.DEPTH_TEST);
+    gl.useProgram(lensProgram.handle);
+    gl.bindTexture(gl.TEXTURE_2D, film);
+    gl.uniform1i(lensProgram.uniforms.uFilm, 0);
+    gl.uniform2f(lensProgram.uniforms.uPixel, 1/width, 1/height);
+    gl.bindBuffer(gl.ARRAY_BUFFER, screen);
+    attribute(lensProgram.attrs.aCorner, 2, 0, 0);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    gl.disableVertexAttribArray(lensProgram.attrs.aCorner);
+  }
+  // Fixed poses are deterministic. Render them once, including during the
+  // shared seek clock's advance, without queuing intermediate GPU frames.
+  const queryTime = (new URLSearchParams(location.search).get('t') || '').trim();
+  const requestedTime = Number.parseFloat(queryTime);
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const fixedTime = Number.isFinite(requestedTime) && requestedTime >= 0 ? requestedTime
+    : !queryTime && reduced ? Number(document.documentElement.dataset.reducedMotionT) : null;
+
+  function animate(stamp) {
+    draw(Math.max(0, stamp - start) / 1000);
+    requestAnimationFrame(animate);
+  }
+  window.addEventListener('resize', () => draw(lastTime));
+  if (fixedTime === null) requestAnimationFrame(animate);
+  else requestAnimationFrame(() => draw(fixedTime));
+})();
+
+</script>
+</body>
+</html>

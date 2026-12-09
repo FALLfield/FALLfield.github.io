@@ -1,0 +1,855 @@
+<!doctype html>
+<html lang="zh-CN" data-reduced-motion-t="6">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="dark">
+  <title>虹彩材质微距习作</title>
+  <style>
+    * { box-sizing: border-box; }
+    html, body { width: 100%; height: 100%; margin: 0; }
+    body { display: grid; place-items: center; overflow: hidden; background: #090a0b; }
+    main { position: relative; width: min(100vw, 56.25vh); aspect-ratio: 9 / 16; background: #030609; }
+    @supports (height: 100dvh) { main { width: min(100vw, 56.25dvh); } }
+    canvas { display: block; width: 100%; height: 100%; }
+    #error { position: absolute; inset: 40% 10% auto; text-align: center; color: #dfdfdf; font: 15px/1.6 system-ui, sans-serif; }
+  </style>
+</head>
+<body>
+  <main aria-label="十二秒循环的虹彩微距摄影习作">
+    <canvas id="stage" role="img" aria-label="水珠覆着的斜纹虹彩薄片、黑底流彩皂膜球冠、暖灰纸面上的阶梯状铋晶体依次出现。"></canvas>
+    <p id="error" hidden>当前设备无法建立 WebGL 画布。</p>
+  </main>
+  <script>
+/* FallArt 约定：URL 参数 ?t=<秒> 跳到该时间点并暂停；?t= 不带值或没有该参数时正常播放。
+   做法：接管 performance.now 与 requestAnimationFrame，用虚拟时钟从 0 快进到 t（不改 demo 自身逻辑）。 */
+(function () {
+  var q = new URLSearchParams(location.search);
+  if (!q.has('t')) return;
+  var raw = (q.get('t') || '').trim();
+  if (raw === '') return;
+  var target = parseFloat(raw);
+  if (!isFinite(target) || target < 0) return;
+  var STEP = 1000 / 30, targetMs = target * 1000;
+  var vnow = 0, frozen = false, cbs = new Map(), nextId = 1;
+  var nativeRAF = window.requestAnimationFrame.bind(window);
+  performance.now = function () { return vnow; };
+  if (window.Date) { var base = Date.now(); Date.now = function () { return base + vnow; }; }
+  window.requestAnimationFrame = function (cb) { var id = nextId++; cbs.set(id, cb); return id; };
+  window.cancelAnimationFrame = function (id) { cbs.delete(id); };
+  function runFrame() { var list = Array.from(cbs.values()); cbs.clear(); list.forEach(function (cb) { try { cb(vnow); } catch (e) { console.error(e); } }); }
+  function advance() {
+    if (vnow >= targetMs) { frozen = true; runFrame(); return; }
+    vnow = Math.min(targetMs, vnow + STEP);
+    runFrame();
+    setTimeout(advance, 0);
+  }
+  function start() { setTimeout(advance, 0); }
+  if (document.readyState === 'complete') start(); else window.addEventListener('load', start);
+})();
+
+</script>
+  <script>
+/* FallArt 约定：响应 prefers-reduced-motion。
+   系统开启「减弱动效」时：demo 停在代表帧（data-reduced-motion-t，默认 6 秒）并暂停；未开启时不改变 demo 行为。
+   做法与 seek.js 相同：接管 performance.now / requestAnimationFrame，用虚拟时钟从 0 快进到代表帧后冻结。
+   若 URL 带 ?t=<秒>（seek.js 接管），本脚本不介入。 */
+(function () {
+  var q = new URLSearchParams(location.search);
+  if (q.has('t') && (q.get('t') || '').trim() !== '') return;
+  var mq = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+  if (!mq || !mq.matches) return;
+  var attr = document.documentElement.getAttribute('data-reduced-motion-t');
+  var target = parseFloat(attr);
+  if (!isFinite(target) || target < 0) target = 6;
+  var STEP = 1000 / 30, targetMs = target * 1000;
+  var vnow = 0, cbs = new Map(), nextId = 1;
+  performance.now = function () { return vnow; };
+  window.requestAnimationFrame = function (cb) { var id = nextId++; cbs.set(id, cb); return id; };
+  window.cancelAnimationFrame = function (id) { cbs.delete(id); };
+  function runFrame() { var list = Array.from(cbs.values()); cbs.clear(); list.forEach(function (cb) { try { cb(vnow); } catch (e) { console.error(e); } }); }
+  function markPausedUI() {
+    // 统一把播放控件显示成暂停态（各 demo 的控件写法不同，这里按常见约定逐一设置）
+    try {
+      document.body.classList.add('paused');
+      var btns = document.querySelectorAll('#play, #playback, .play-toggle');
+      btns.forEach(function (b) {
+        b.classList.add('paused');
+        b.setAttribute('data-paused', 'true');
+        var zh = /[\u4e00-\u9fff]/.test(b.getAttribute('aria-label') || '');
+        var lab = zh ? '继续播放' : 'Play';
+        b.setAttribute('aria-label', lab); b.title = lab;
+      });
+      document.querySelectorAll('#status, .status, #live-label, #play-label').forEach(function (el) {
+        el.setAttribute('data-paused', '');
+        var leaf = el.children.length ? el.lastElementChild : el;
+        var t = (leaf.textContent || '').trim();
+        if (/^(Playing|Live|PLAYING)$/i.test(t)) leaf.textContent = 'Paused';
+        else if (/^(Pause|PAUSE)$/.test(t)) leaf.textContent = 'Still';
+      });
+    } catch (e) { console.error(e); }
+  }
+  function advance() {
+    if (vnow >= targetMs) { runFrame(); document.documentElement.setAttribute('data-reduced-motion', 'frozen'); markPausedUI(); return; }
+    vnow = Math.min(targetMs, vnow + STEP);
+    runFrame();
+    setTimeout(advance, 0);
+  }
+  function start() { setTimeout(advance, 0); }
+  if (document.readyState === 'complete') start(); else window.addEventListener('load', start);
+})();
+
+</script>
+  <script>
+'use strict';
+
+(() => {
+  const canvas = document.getElementById('stage');
+  const gl = canvas.getContext('webgl', {
+    alpha: false, antialias: false, depth: true, stencil: false,
+    preserveDrawingBuffer: false, powerPreference: 'high-performance'
+  });
+  if (!gl) {
+    document.getElementById('error').hidden = false;
+    return;
+  }
+
+  const SCREEN_VERTEX = `
+    attribute vec2 aPosition;
+    varying vec2 uv;
+    void main() {
+      uv = aPosition * 0.5 + 0.5;
+      gl_Position = vec4(aPosition, 0.0, 1.0);
+    }`;
+
+  const COMMON = `
+    precision highp float;
+    uniform sampler2D uNoise, uPalette;
+    uniform vec2 uSize;
+    uniform float uTime;
+    const float TAU = 6.28318530718;
+    mat2 rotation(float a) {
+      float c = cos(a), s = sin(a);
+      return mat2(c, s, -s, c);
+    }
+    float sat(float x) { return clamp(x, 0.0, 1.0); }
+    // One noise lattice unit per texel. The periodic lattice is generated at startup.
+    vec4 lattice(vec2 p) {
+      vec2 f = fract(p);
+      return texture2D(uNoise, (floor(p) + f*f*(3.0-2.0*f) + 0.5)/256.0);
+    }
+    float n(vec2 p) { return lattice(p).r; }
+    float fb(vec2 p) {
+      float a = n(p);
+      p = mat2(1.72, 1.24, -1.24, 1.72)*p + 31.0;
+      float b = n(p);
+      return 0.57*a + 0.29*b + 0.14*n(p*2.08);
+    }
+    vec3 palette(float s, float row) {
+      return texture2D(uPalette, vec2(clamp(s, 0.001, 0.999),row)).rgb;
+    }
+    vec3 spectrum(float s) { return palette(fract(s),0.125); }
+    float bell(float x, float w) { float a = x/w; return exp(-a*a); }
+  `;
+
+  const SCREEN_COMMON = COMMON + `
+    varying vec2 uv;
+    vec2 stage() { return vec2(uv.x, (1.0-uv.y)*16.0/9.0); }
+  `;
+
+  const WET_SHEET = SCREEN_COMMON + `
+    // xy contains the position on the drop footprint, z its geometric-mean radius.
+    void bead(inout vec4 hit, vec2 p, vec2 centre, vec2 radii, float angle) {
+      vec2 h = rotation(-angle)*(p-centre)/radii;
+      float d = dot(h,h);
+      if (d < hit.w) hit = vec4(rotation(angle)*h, sqrt(radii.x*radii.y), d);
+    }
+    void scatter(inout vec4 hit, vec2 p, float cells, float density, float seed) {
+      vec2 grid = p*cells + seed;
+      vec2 id = floor(grid);
+      vec4 r = texture2D(uNoise, (id+vec2(59.5, 13.5))/256.0);
+      if (r.a < density) {
+        vec2 c = (id + 0.28 + 0.44*r.xy-seed)/cells;
+        float size = (0.033 + 0.14*r.z*r.z)/cells;
+        bead(hit, p, c, size*vec2(1.21+0.5*r.y,0.76), -0.65+0.75*r.x);
+      }
+    }
+
+    vec3 foil(vec2 p, float focus) {
+      vec2 q = vec2(dot(p,vec2(0.81,-0.59)), dot(p,vec2(0.59,0.81)));
+      float wide = fb(q*vec2(3.2,2.25)+vec2(8.3,4.1));
+      float crumple = fb(q*vec2(13.0,5.8)+wide*3.8);
+      float crossFold = n(q*vec2(36.0,9.0)+crumple*2.0);
+      float u = q.x + 0.125*(wide-0.5) + 0.045*(crumple-0.5);
+      float v = q.y;
+      float slide = 0.24*sin(uTime*0.81+0.35);
+      float fold = 5.65*u+1.65*wide+0.53*crumple+0.11*sin(v*10.5);
+      float slope = sin(TAU*(fold+0.025*crossFold));
+      float ridge = 0.5+0.5*cos(TAU*fold);
+      float facet = fb(vec2(u*18.0, v*6.4)+crumple*4.0);
+      float diffraction = u*3.6 + slope*0.24 + 0.74*crumple + 0.49*wide
+                        + 0.16*crossFold + 0.18*facet + slide;
+      float light = 0.56*ridge + 0.44*facet + 0.21*sin(15.0*u-5.0*v+slide);
+      float exposure = smoothstep(0.31,0.84,light);
+      float edge = bell(slope+0.14+0.55*(facet-0.5)+slide,0.19+0.095*(1.0-focus));
+      float slim = bell(fract(fold+0.18*crumple)-0.43,0.021);
+      vec3 color = mix(vec3(0.009,0.018,0.050),vec3(0.054,0.125,0.15),wide);
+      color += spectrum(diffraction)*(0.065 + exposure*(0.59+0.43*ridge));
+      color += spectrum(diffraction+0.15)*(edge*(0.19+0.36*facet)+slim*0.13);
+      // Transverse micro-creases break the long highlights into reflective flakes.
+      float cracks = abs(n(vec2(u*39.0, v*19.0)+3.0*crumple)-0.50);
+      float flake = bell(cracks,0.046)*smoothstep(0.52,0.79,crossFold)*ridge;
+      color += mix(spectrum(diffraction-0.11),vec3(0.94,0.98,1.0),facet)*flake*0.5*focus;
+      float scratch = bell(fract(u*318.0+1.9*n(vec2(u*18.0,v*5.0)))-0.5,0.055);
+      color += vec3(0.63,0.85,0.92)*scratch*smoothstep(0.56,0.84,facet)*focus*0.27;
+      color *= 0.80+0.26*crumple;
+      return color;
+    }
+
+    void main() {
+      vec2 p = stage();
+      float zoom = 1.038+0.026*sin(uTime*0.78-0.26);
+      p = rotation(0.025*sin(uTime*0.84))*(p-vec2(0.5,0.87))/zoom+vec2(0.5,0.87);
+      p += vec2(0.034*sin(uTime*0.93),0.058*sin(uTime*0.71));
+      vec4 hit = vec4(0.0,0.0,0.01,9.0);
+      bead(hit,p,vec2(0.29,0.61),vec2(0.096,0.047),-0.46);
+      bead(hit,p,vec2(0.71,0.89),vec2(0.064,0.040),-0.32);
+      bead(hit,p,vec2(0.56,0.37),vec2(0.031,0.020),-0.54);
+      bead(hit,p,vec2(0.19,1.22),vec2(0.047,0.025),-0.22);
+      bead(hit,p,vec2(0.64,1.47),vec2(0.077,0.039),-0.51);
+      bead(hit,p,vec2(0.89,0.22),vec2(0.051,0.026),-0.67);
+      scatter(hit,p,4.7,0.70,9.73);
+      scatter(hit,p,13.0,0.51,18.64);
+      scatter(hit,p,39.0,0.36,84.38);
+      float r = sqrt(hit.w);
+      float focus = 1.0-smoothstep(0.16,1.04,abs(p.y-0.78+0.24*(p.x-0.5)));
+      float aa = clamp(1.2/(hit.z*uSize.x),0.007,0.45);
+      float cover = 1.0-smoothstep(1.0-aa,1.0+aa,r);
+      float dome = sqrt(max(0.0,1.0-min(hit.w,1.0)));
+      vec2 sampleAt = p + cover*hit.z*(hit.xy*(-1.1-0.92*dome)+vec2(0.28,-0.27)*dome);
+      vec3 color = foil(sampleAt,focus);
+      float shade = bell(r-1.09,0.14)*sat(0.5+0.47*dot(hit.xy,vec2(0.58,0.82)));
+      color *= 1.0-0.53*shade;
+      if (cover > 0.0) {
+        vec3 norm = normalize(vec3(hit.xy,dome));
+        vec3 reflected = reflect(vec3(0.0,0.0,-1.0),norm);
+        vec3 l = normalize(vec3(-0.42+0.09*sin(uTime),-0.51,0.87));
+        float glint = pow(max(dot(norm,l),0.0),100.0);
+        float strip = bell(reflected.y+0.76,0.11)*smoothstep(-0.12,0.92,-reflected.x);
+        float bottomLight = bell(r-0.85,0.08)*sat(dot(hit.xy,vec2(0.3,1.15)));
+        vec3 wet = color*(0.78+0.24*dome);
+        wet *= 1.0-0.81*bell(r-0.92,0.12);
+        wet += vec3(0.44,0.61,0.72)*strip + vec3(1.0,0.99,0.92)*glint*0.89;
+        wet += mix(color,vec3(0.28,0.78,0.98),0.36)*bottomLight*0.93;
+        wet += vec3(0.77,0.87,0.93)*bell(r-0.992,0.024+aa*0.4)*sat(-hit.x-hit.y)*0.47;
+        color = mix(color,wet,cover);
+      }
+      color *= 1.0-0.16*dot(uv-0.5,uv-0.5)*2.3;
+      gl_FragColor = vec4(color, 0.08+0.85*(1.0-focus));
+    }`;
+
+  const SOAP_FILM = SCREEN_COMMON + `
+    // Inverse-map small parcels of film through a series of local circulation cells.
+    vec2 vortex(vec2 p, vec2 centre, vec2 radii, float angle) {
+      vec2 d = (p-centre)/radii;
+      return centre + radii*(rotation(angle*exp(-1.8*dot(d,d)))*d);
+    }
+    vec2 flow(vec2 g, float t) {
+      g += vec2(0.035*sin(t*0.64+g.y*4.3),0.022*sin(t*0.57-g.x*3.7));
+      g.x += 0.047*sin(8.0*g.y+1.1*sin(g.x*7.0));
+      g = vortex(g,vec2(-0.26,0.37),vec2(0.43,0.49),-4.55-0.38*sin(0.63*t));
+      g = vortex(g,vec2(0.34,0.49),vec2(0.32,0.41),3.84+0.30*sin(0.75*t));
+      g = vortex(g,vec2(-0.55,0.72),vec2(0.39,0.26),4.25);
+      g = vortex(g,vec2(0.02,0.85),vec2(0.36,0.27),-3.97);
+      g = vortex(g,vec2(0.18,-0.06),vec2(0.30,0.36),-2.97-0.27*sin(t*0.64));
+      g = vortex(g,vec2(-0.49,-0.12),vec2(0.27,0.39),3.40);
+      g.y += 0.076*sin(9.0*g.x+1.5*sin(g.y*5.1)) + 0.036*sin(23.0*g.x+g.y*3.8);
+      g.x += 0.043*sin(11.0*g.y+0.8*sin(14.0*g.x));
+      vec2 small = lattice(g*7.8+11.0).rg-0.5;
+      return g + 0.047*small + 0.009*(lattice(g*22.0+small).rg-0.5);
+    }
+    void main() {
+      float t = uTime;
+      vec2 p = stage();
+      float radius = 0.797+0.033*sin(t*0.63-0.1);
+      vec2 centre = vec2(0.529+0.040*sin(t*0.76-1.0),0.477+radius+0.043*cos(t*0.77));
+      vec2 xy = (p-centre)/radius*vec2(1.0,-1.0);
+      float r = length(xy);
+      float edgeWidth = max(1.45/uSize.x,0.0012);
+      float cover = 1.0-smoothstep(1.0-edgeWidth,1.0+edgeWidth,r);
+      vec3 black = vec3(0.004,0.006,0.009);
+      vec3 col = black;
+      if (r < 1.0+edgeWidth) {
+        float z = sqrt(max(0.0,1.0-dot(xy,xy)));
+        vec3 normal = vec3(xy,z);
+        vec2 shell = xy/(0.80+0.20*z) + vec2(0.17,-0.11)*z;
+        vec2 g = flow(shell,t);
+        float tNoise = fb(g*vec2(7.2,4.0)+17.3);
+        float thickness = g.y + 0.098*sin(4.6*g.x-0.7) + 0.15*(tNoise-0.5);
+        // Microscopic lines follow thickness contours, including the folded-over tips.
+        float k = thickness*51.0 + 2.5*n(g*vec2(11.0,6.0));
+        float line = bell(fract(k)-0.48,0.10);
+        float fine = bell(fract(k*2.17+0.6*tNoise)-0.52,0.093);
+        float deposit = smoothstep(0.32,0.72,n(g*vec2(24.0,3.8)+2.0));
+        col = palette((thickness+0.77)/2.14,0.375);
+        col *= 1.0-line*(0.08+0.24*deposit);
+        col += vec3(0.50,0.83,0.91)*fine*(0.033+0.067*deposit);
+        float strand = thickness+0.042*sin(g.x*14.0+2.0*tNoise);
+        float warm = bell(strand-0.295,0.019)+bell(strand-0.642,0.014);
+        col = mix(col,vec3(0.96,0.57,0.13),sat(warm*(0.47+0.44*deposit)));
+        float hair = bell(strand-0.260,0.007)+bell(strand-0.608,0.008);
+        col = mix(col,vec3(0.075,0.12,0.49),0.70*sat(hair));
+        float softLight = max(dot(normal,normalize(vec3(-0.30,0.74,0.81))),0.0);
+        col *= 0.78+0.24*softLight;
+        col += vec3(0.07,0.10,0.12)*bell(z-0.74,0.33)*softLight;
+        // The grazing film is cool at the shoulders and almost ivory at the very top.
+        float crown = smoothstep(0.51,1.0,xy.y);
+        vec3 rim = mix(vec3(0.035,0.16,0.49),vec3(0.99,0.85,0.60),crown);
+        col = mix(col,rim,0.70*exp(-11.0*z));
+        col += vec3(0.86,0.85,0.70)*bell(z-0.072,0.041)*(0.20+0.38*crown);
+        col *= 1.0-0.11*smoothstep(0.78,1.0,r)*(1.0-crown);
+        col = mix(black,col,cover);
+      }
+      gl_FragColor = vec4(col,0.16+0.37*smoothstep(0.76,1.0,r));
+    }`;
+
+  const LIGHT_SPACE = `
+    vec2 lightPlane(vec3 w) { return (w.xy-vec2(-0.32,0.44)*w.z)/4.65; }
+    float lightDepth(vec3 w) { return 0.5-w.z*0.092; }
+  `;
+  const CRYSTAL_VERTEX = `
+    precision highp float;
+    attribute vec3 aPosition, aNormal, aLocal;
+    attribute vec4 aMaterial;
+    uniform vec3 uOrbit;
+    uniform float uViewWidth;
+    varying vec3 wPos, wNormal, local;
+    varying vec4 material;
+    varying float distanceToLens;
+    void main() {
+      float cy = cos(uOrbit.x), sy = sin(uOrbit.x);
+      float cp = cos(uOrbit.y), sp = sin(uOrbit.y);
+      float cr = cos(uOrbit.z), sr = sin(uOrbit.z);
+      vec3 h = vec3(cy*aPosition.x+sy*aPosition.z, aPosition.y, -sy*aPosition.x+cy*aPosition.z);
+      vec3 eye = vec3(h.x, cp*h.y-sp*h.z, sp*h.y+cp*h.z);
+      vec2 screen = mat2(cr,sr,-sr,cr)*eye.xy;
+      gl_Position = vec4(2.0*screen/vec2(uViewWidth,uViewWidth*16.0/9.0),-eye.z*0.09,1.0);
+      wPos = aPosition;
+      wNormal = aNormal;
+      local = aLocal;
+      material = aMaterial;
+      distanceToLens = eye.z;
+    }`;
+  const SHADOW_VERTEX = `
+    precision highp float;
+    attribute vec3 aPosition;
+    varying float depth;
+  ` + LIGHT_SPACE + `
+    void main() {
+      depth = lightDepth(aPosition);
+      gl_Position = vec4(lightPlane(aPosition),depth*2.0-1.0,1.0);
+    }`;
+  const SHADOW_FRAGMENT = `
+    precision highp float;
+    varying float depth;
+    void main() {
+      float hi = floor(depth*255.0);
+      gl_FragColor = vec4(hi/255.0,fract(depth*255.0),0.0,1.0);
+    }`;
+  const METAL = COMMON + LIGHT_SPACE + `
+    varying vec3 wPos, wNormal, local;
+    varying vec4 material;
+    varying float distanceToLens;
+    uniform vec3 uView;
+    uniform sampler2D uShadow;
+
+    float storedDepth(vec2 at) {
+      vec2 rg = texture2D(uShadow,at).rg;
+      return rg.x+rg.y/255.0;
+    }
+    float occlusion(bool paper) {
+      vec2 at = lightPlane(wPos)*0.5+0.5;
+      float depth = lightDepth(wPos);
+      float front = storedDepth(at);
+      float penumbra = paper ? 0.013+0.10*max(depth-front,0.0) : 0.0015;
+      float angle = 2.0*n(wPos.xy*134.0);
+      float shade = 0.0;
+      for (int i=0; i<12; ++i) {
+        float j = float(i)+0.5;
+        vec2 offset = vec2(cos(angle+j*2.40),sin(angle+j*2.40))*sqrt(j/12.0)*penumbra;
+        shade += smoothstep(0.0008,0.0028,depth-storedDepth(at+offset));
+      }
+      return shade/12.0;
+    }
+
+    void main() {
+      bool paper = material.z < -0.5;
+      float blocked = occlusion(paper);
+      vec3 col;
+      float blur;
+      if (paper) {
+        vec2 p = wPos.xy;
+        float tooth = 0.5*(n(p*180.0)+n(p*77.0+22.3))-0.5;
+        float fibres = n(p*vec2(18.0,176.0)+7.0)-0.5;
+        float grad = sat(0.52+0.069*p.y-0.025*p.x);
+        col = mix(vec3(0.625,0.604,0.569),vec3(0.919,0.888,0.829),grad);
+        float contact = exp(-dot((p-vec2(0.12,-0.28))/vec2(1.37,2.14),
+                                 (p-vec2(0.12,-0.28))/vec2(1.37,2.14)));
+        col *= 1.0-0.36*blocked-0.20*contact;
+        col += (0.023*tooth+0.012*fibres+0.024*(fb(p*3.5)-0.5));
+        blur = 0.53;
+      } else {
+        float side = material.w;
+        float horizontal = step(0.5,abs(cos(side)));
+        float along = mix(local.y,local.x,horizontal);
+        float across = mix(local.x,local.y,horizontal);
+        bool wall = material.z > 0.5 && material.z < 2.5;
+        vec2 brushed = vec2(along,wall ? local.z : across);
+        float polish = n(brushed*vec2(15.0,134.0)+material.x*51.0);
+        float rough = fb(local.xy*17.0+local.z*4.5+material.x*15.0);
+        vec2 pits = lattice(local.xy*84.0+local.z*33.0).gb;
+        vec3 normal = normalize(wNormal+vec3(0.025*(polish-0.5),0.030*(rough-0.5),0.0));
+        vec3 r = reflect(-uView,normal);
+        float drift = 0.14*sin(uTime*0.78-0.8);
+        float tilt = 1.0-abs(dot(normal,uView));
+        float thickness = material.x+0.35*material.y+0.30*tilt+0.083*local.x-0.064*local.y
+                        +0.082*sin(2.1*along+3.4*local.z)+0.080*(rough-0.5)
+                        +0.060*dot(normal,vec3(-0.4,1.0,0.8))+0.16*drift;
+        vec3 oxide = palette(fract(thickness),0.625);
+        float ceiling = smoothstep(-0.22,0.91,dot(r,normalize(vec3(-0.52,0.51,0.81))));
+        float strip = bell(r.x+0.40*r.y+0.43+drift,0.18)*smoothstep(-0.83,0.66,r.z+0.4);
+        float silver = bell(r.y-0.42*r.x-0.60-drift,0.115);
+        float warmCard = smoothstep(0.31,0.98,dot(r,normalize(vec3(0.83,0.29,-0.34))));
+        float window = 0.07+0.90*ceiling+0.62*strip+0.38*silver+0.33*warmCard;
+        float cavity = (1.0-0.64*material.y)*(1.0-0.57*blocked);
+        float grain = 0.91+0.13*rough+0.065*polish;
+        float edge = step(2.5,material.z)*step(material.z,3.5);
+        col = (oxide*window + vec3(0.013,0.023,0.029))*grain*cavity;
+        col += (vec3(0.66,0.81,0.84)*strip*0.39+vec3(1.0,0.89,0.74)*silver*0.24)*cavity;
+        col += mix(oxide,vec3(0.89,0.94,0.93),0.43)*edge*(0.07+0.29*ceiling)*cavity;
+        // Patinated pits cut across the long parallel polishing striae.
+        float pit = smoothstep(0.72,0.91,pits.x)*smoothstep(0.67,0.95,pits.y);
+        col *= 1.0-0.47*pit;
+        col += vec3(0.72,0.76,0.72)*pit*smoothstep(0.54,0.81,rough)*0.32;
+        float scoring = smoothstep(0.74,0.93,polish)*smoothstep(0.46,0.71,rough);
+        col += vec3(0.52,0.69,0.70)*scoring*cavity*0.15;
+        blur = clamp(0.06+abs(distanceToLens-0.89)*0.52,0.06,1.0);
+      }
+      gl_FragColor = vec4(col,blur);
+    }`;
+
+  const DEVELOP = SCREEN_COMMON + `
+    uniform sampler2D uFirst, uSecond;
+    uniform float uDissolve;
+    vec3 lens(sampler2D scene, vec2 p, float rack) {
+      vec4 centre = texture2D(scene,p);
+      vec2 radius = vec2(1.0,9.0/16.0)*(0.00042+0.0049*centre.a*centre.a+0.0026*rack);
+      vec3 sum = 2.0*centre.rgb;
+      for (int i=0; i<8; ++i) {
+        float j = float(i)+0.5;
+        vec2 tap = vec2(cos(j*2.40),sin(j*2.40))*sqrt(j/8.0);
+        sum += texture2D(scene,p+radius*tap).rgb;
+      }
+      vec3 c = sum*0.1;
+      vec2 fringe = (p-0.5)*0.0019;
+      c.r += 0.19*(texture2D(scene,p+fringe).r-centre.r);
+      c.b += 0.19*(texture2D(scene,p-fringe).b-centre.b);
+      return c;
+    }
+    void main() {
+      float rack = 4.0*uDissolve*(1.0-uDissolve);
+      vec3 col = lens(uFirst,uv,rack);
+      if (uDissolve>0.0) {
+        vec3 next = lens(uSecond,uv,rack);
+        col = sqrt(mix(col*col,next*next,uDissolve));
+      }
+      vec2 grainUV = (gl_FragCoord.xy+vec2(37.0,73.0)*mod(floor(uTime*12.0),32.0))/256.0;
+      vec3 silver = texture2D(uNoise,grainUV).rgb-0.5;
+      float lum = dot(col,vec3(0.2126,0.7152,0.0722));
+      col += (0.025*silver.rrr+0.008*silver)*smoothstep(0.011,0.14,lum)*(1.0-0.35*lum);
+      gl_FragColor = vec4(col,1.0);
+    }`;
+
+  function program(vertexSource, fragmentSource) {
+    const compiled = [];
+    const handle = gl.createProgram();
+    for (const [kind, source] of [[gl.VERTEX_SHADER,vertexSource],[gl.FRAGMENT_SHADER,fragmentSource]]) {
+      const shader = gl.createShader(kind);
+      gl.shaderSource(shader, source);
+      gl.compileShader(shader);
+      if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(shader));
+      compiled.push(shader);
+      gl.attachShader(handle, shader);
+    }
+    gl.linkProgram(handle);
+    if (!gl.getProgramParameter(handle,gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(handle));
+    compiled.forEach(shader => gl.deleteShader(shader));
+    const uniforms = {};
+    const attributes = {};
+    for (let i=0; i<gl.getProgramParameter(handle,gl.ACTIVE_UNIFORMS); ++i) {
+      const name = gl.getActiveUniform(handle,i).name;
+      uniforms[name] = gl.getUniformLocation(handle,name);
+    }
+    for (let i=0; i<gl.getProgramParameter(handle,gl.ACTIVE_ATTRIBUTES); ++i) {
+      const name = gl.getActiveAttrib(handle,i).name;
+      attributes[name] = gl.getAttribLocation(handle,name);
+    }
+    return {handle,uniforms,attributes};
+  }
+
+  function noiseBytes() {
+    const bytes = new Uint8Array(256*256*4);
+    let state = 0x169ba4d1;
+    for (let i=0; i<bytes.length; ++i) {
+      state ^= state << 13;
+      state ^= state >>> 17;
+      state ^= state << 5;
+      bytes[i] = state >>> 24;
+    }
+    return bytes;
+  }
+
+  // Interpolation stops describe reflectance and film thickness, in display RGB.
+  function paletteBytes() {
+    const spectral = [
+      [0,'ff3227'],[0.10,'ff8409'],[0.19,'ffdc20'],[0.265,'c7f22a'],
+      [0.34,'1acc60'],[0.435,'06d8da'],[0.53,'158fea'],[0.625,'3030d4'],
+      [0.73,'6733b6'],[0.82,'ce318e'],[0.92,'f72649'],[1,'ff3227']
+    ];
+    const soap = [
+      [0,'7facbe'],[0.055,'c0d6a9'],[0.14,'d5dfa0'],[0.205,'a1dad1'],
+      [0.27,'86d9e2'],[0.335,'afe2db'],[0.393,'62ccdf'],[0.44,'24b7dc'],
+      [0.474,'36c9ea'],[0.504,'128fc9'],[0.516,'3a5bba'],[0.524,'e7af58'],
+      [0.535,'e8d5a7'],[0.543,'3889c1'],[0.566,'1b9bde'],[0.603,'1b75c5'],
+      [0.631,'2341a9'],[0.645,'2552bd'],[0.657,'f3d584'],[0.673,'f9e7b1'],
+      [0.686,'c48139'],[0.698,'63459f'],[0.721,'677dd3'],[0.740,'db9ada'],
+      [0.759,'e9a253'],[0.778,'ffd27a'],[0.801,'b47fb7'],[0.831,'e9b572'],
+      [0.86,'f9cf80'],[0.91,'f7dc9f'],[1,'fff1d3']
+    ];
+    const metal = [
+      [0,'28444c'],[0.09,'28737e'],[0.16,'2698bd'],[0.24,'85c7ce'],
+      [0.34,'b4d2c6'],[0.415,'d7c4a8'],[0.49,'c78c68'],[0.57,'a95e82'],
+      [0.65,'955bab'],[0.73,'484682'],[0.80,'28568d'],[0.87,'18799e'],
+      [0.94,'254b63'],[1,'28444c']
+    ];
+    const bytes = new Uint8Array(512*4*4);
+    [spectral,soap,metal,metal].forEach((stops,row) => {
+      const colors = stops.map(([p,hex]) => [p,[0,2,4].map(i=>parseInt(hex.slice(i,i+2),16))]);
+      let right = 1;
+      for (let i=0; i<512; ++i) {
+        const p = i/511;
+        while (right<colors.length-1 && p>colors[right][0]) ++right;
+        const [xa,a] = colors[right-1], [xb,b] = colors[right];
+        const blend = (p-xa)/(xb-xa);
+        const index = (row*512+i)*4;
+        for (let c=0; c<3; ++c) bytes[index+c] = Math.round(a[c]+(b[c]-a[c])*blend);
+        bytes[index+3] = 255;
+      }
+    });
+    return bytes;
+  }
+
+  // A hopper grows fastest at its perimeter. Each growth ledge turns over a
+  // narrow bevel, drops down a riser, then continues inward to the next ledge.
+  function crystalMesh() {
+    const data = [];
+    const radians = d => d*Math.PI/180;
+    const sub = (a,b) => a.map((v,i)=>v-b[i]);
+    const cross = (a,b) => [
+      a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0]
+    ];
+    function face(points, transform, material) {
+      const verts = points.map(transform);
+      const normal = cross(sub(verts[1],verts[0]),sub(verts[2],verts[0]));
+      const length = Math.hypot(...normal);
+      if (length < 1e-9) return;
+      const unit = normal.map(v=>v/length);
+      const indices = points.length===3 ? [0,1,2] : [0,1,2,0,2,3];
+      for (const i of indices) data.push(...verts[i],...unit,...points[i],...material);
+    }
+    function hopper(position, half, height, angles, count, seed, breakAt, loss, lean) {
+      const [cx,cy,cz] = angles.map(a=>Math.cos(radians(a)));
+      const [sx,sy,sz] = angles.map(a=>Math.sin(radians(a)));
+      const transform = ([x,y,z]) => {
+        const y1 = y*cx-z*sx, z1 = y*sx+z*cx;
+        const x2 = x*cy+z1*sy, z2 = -x*sy+z1*cy;
+        return [position[0]+cz*x2-sz*y1,position[1]+sz*x2+cz*y1,position[2]+z2];
+      };
+      const bevel = 0.047+0.028*Math.sin(seed*27);
+      const corners = [
+        [-1+bevel,-1],[1-2*bevel,-1],[1,-1+2*bevel],[1,1-bevel],
+        [1-bevel,1],[-1+1.3*bevel,1],[-1,1-1.3*bevel],[-1,-1+bevel]
+      ];
+      const segments = [];
+      for (let e=0; e<8; ++e) {
+        const a = corners[e], b = corners[(e+1)%8];
+        const along = e%2===0 ? [0,0.19,0.49,0.78,1] : [0,1];
+        const between = v => [a[0]+(b[0]-a[0])*v,a[1]+(b[1]-a[1])*v];
+        for (let k=0; k<along.length-1; ++k) {
+          const sector = e/2+0.48*(along[k]+along[k+1])*0.5;
+          const fault = (sector-breakAt+4.0)%4.0;
+          let fracture = 0;
+          if (fault<0.92) fracture = 1.0;
+          else if (fault<1.24) fracture = 0.46;
+          else if (fault>3.66) fracture = 0.24;
+          segments.push({
+            a: between(along[k]), b: between(along[k+1]), fracture,
+            angle: Math.atan2(b[1]-a[1],b[0]-a[0])
+          });
+        }
+      }
+
+      const top = height*0.36;
+      const levels = [
+        {f:0.15, z:top-height, kind:2},
+        {f:0.022,z:top-height*0.89,kind:3},
+        {f:0.012,z:top-height*0.25,kind:2},
+        {f:-0.010,z:top-height*0.24,kind:3},
+        {f:-0.010,z:top-height*0.035,kind:2},
+        {f:0.010,z:top,kind:3}
+      ];
+      for (let i=0; i<count; ++i) {
+        const f = (i+1)/count;
+        const end = Math.pow(f,0.91);
+        const z1 = top-height*0.72*Math.pow(i/count,1.12);
+        const z2 = top-height*0.72*Math.pow(f,1.12);
+        levels.push(
+          {f:end-0.075/count,z:z1-height*0.004,kind:0},
+          {f:end,z:z1-height*0.013,kind:3},
+          {f:end+0.004/count,z:z2,kind:1}
+        );
+      }
+      function point(c,level,fracture) {
+        const f = level.f;
+        const shift = Math.max(0,f);
+        const inset = 1-0.69*f;
+        const terraceSlip = 0.012*Math.sin(f*8.4+seed*11)*shift;
+        return [
+          half[0]*(c[0]*inset+lean[0]*shift+terraceSlip),
+          half[1]*(c[1]*(1-0.66*f)+lean[1]*shift),
+          level.z-height*loss*fracture*(1.0-0.63*shift)
+            +0.008*height*c[0]*c[1]+0.009*height*Math.sin(c[0]*5+c[1]*2+seed)
+        ];
+      }
+      for (let s=0; s<segments.length; ++s) {
+        const seg = segments[s];
+        const after = segments[(s+1)%segments.length];
+        for (let k=1; k<levels.length; ++k) {
+          const lo = levels[k-1], hi = levels[k];
+          const dep = k<6 ? 0.11 : Math.max(0,hi.f);
+          const tint = seed + (hi.kind===2 ? 0.142 : 0.0) + 0.014*Math.sin(k*7.3+seed);
+          const a = point(seg.a,lo,seg.fracture), b = point(seg.b,lo,seg.fracture);
+          const c = point(seg.b,hi,seg.fracture), d = point(seg.a,hi,seg.fracture);
+          face([a,b,c,d],transform,[tint,dep,hi.kind,seg.angle]);
+          if (seg.fracture!==after.fracture) {
+            const otherLo = point(seg.b,lo,after.fracture);
+            const otherHi = point(seg.b,hi,after.fracture);
+            const side = [b,otherLo,otherHi,c];
+            if (seg.fracture>after.fracture) side.reverse();
+            face(side,transform,[seed+0.12,dep,1,seg.angle+Math.PI/2]);
+          }
+        }
+        const bottom = levels[levels.length-1];
+        const centre = [half[0]*lean[0],half[1]*lean[1],bottom.z-height*0.17];
+        face([point(seg.a,bottom,seg.fracture),point(seg.b,bottom,seg.fracture),centre],
+             transform,[seed+0.21,1,4,seg.angle]);
+        if (seg.fracture!==after.fracture) {
+          face([point(seg.b,bottom,seg.fracture),point(seg.b,bottom,after.fracture),centre],
+               transform,[seed+0.19,1,4,seg.angle]);
+        }
+      }
+    }
+
+    // Intergrown, differently oriented grains. Some have a fractured lip or an eccentric pit.
+    hopper([-0.16,-0.08,-0.55],[1.14,1.37],0.98,[13,-9,-24],5,0.87,0.6,0.36,[0.13,-0.20]);
+    hopper([-0.51,1.59,-0.29],[0.66,0.81],0.91,[17,54,-22],6,0.39,0.9,0.38,[0.18,-0.05]);
+    hopper([0.16,1.79,-0.40],[0.56,0.60],0.84,[48,14,18],5,0.48,2.2,0.31,[-0.17,0.07]);
+    hopper([-1.02,0.88,-0.24],[0.53,0.73],0.86,[26,-36,9],5,0.51,1.2,0.32,[0.19,0.20]);
+    hopper([1.00,-0.45,-0.20],[0.66,0.89],0.92,[12,-33,-18],7,0.78,3.0,0.40,[0.18,0.14]);
+    hopper([0.18,-1.77,-0.25],[0.72,0.58],0.87,[28,19,8],5,0.29,3.3,0.53,[0.18,-0.12]);
+    hopper([0.73,1.02,0.14],[0.81,0.84],1.01,[49,16,-15],7,0.94,1.6,0.27,[0.18,-0.13]);
+    hopper([-0.52,0.10,0.42],[0.97,0.92],1.08,[27,-18,16],8,0.065,0.05,0.49,[0.24,0.17]);
+    hopper([-0.86,-1.25,0.02],[0.55,0.64],0.84,[22,34,18],5,0.60,0.4,0.44,[-0.17,0.04]);
+    hopper([0.28,-0.98,0.75],[0.84,0.67],0.84,[34,23,-19],7,0.145,3.3,0.57,[-0.18,0.20]);
+    hopper([1.08,-1.39,0.08],[0.44,0.51],0.73,[17,-36,-15],5,0.83,2.0,0.54,[0.23,0.13]);
+    hopper([-0.15,0.82,0.78],[0.27,0.32],0.65,[22,34,-10],4,0.66,0.22,0.56,[0.23,0.20]);
+    const mineralVertices = data.length/13;
+    face([[-9,-9,-1.06],[9,-9,-1.06],[9,9,-1.06],[-9,9,-1.06]],
+         p=>p,[0,0,-1,0]);
+    return {data:new Float32Array(data),mineralVertices};
+  }
+
+  function texture(width,height,pixels,repeat=false,filter=gl.LINEAR) {
+    const handle = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D,handle);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,repeat ? gl.REPEAT : gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,repeat ? gl.REPEAT : gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,filter);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,filter);
+    gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,width,height,0,gl.RGBA,gl.UNSIGNED_BYTE,pixels);
+    return handle;
+  }
+
+  function renderTarget(width,height,filter=gl.LINEAR) {
+    const color = texture(width,height,null,false,filter);
+    const frame = gl.createFramebuffer();
+    const depth = gl.createRenderbuffer();
+    gl.bindFramebuffer(gl.FRAMEBUFFER,frame);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,color,0);
+    gl.bindRenderbuffer(gl.RENDERBUFFER,depth);
+    gl.renderbufferStorage(gl.RENDERBUFFER,gl.DEPTH_COMPONENT16,width,height);
+    gl.framebufferRenderbuffer(gl.FRAMEBUFFER,gl.DEPTH_ATTACHMENT,gl.RENDERBUFFER,depth);
+    if (gl.checkFramebufferStatus(gl.FRAMEBUFFER)!==gl.FRAMEBUFFER_COMPLETE) {
+      throw new Error('无法建立离屏画布');
+    }
+    gl.bindFramebuffer(gl.FRAMEBUFFER,null);
+    return {color,frame,depth};
+  }
+
+  function buffer(values) {
+    const handle = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER,handle);
+    gl.bufferData(gl.ARRAY_BUFFER,values,gl.STATIC_DRAW);
+    return handle;
+  }
+
+  function start() {
+    const sheet = program(SCREEN_VERTEX,WET_SHEET);
+    const bubble = program(SCREEN_VERTEX,SOAP_FILM);
+    const metal = program(CRYSTAL_VERTEX,METAL);
+    const depthPass = program(SHADOW_VERTEX,SHADOW_FRAGMENT);
+    const develop = program(SCREEN_VERTEX,DEVELOP);
+    const noise = texture(256,256,noiseBytes(),true);
+    const palette = texture(512,4,paletteBytes());
+    const triangle = buffer(new Float32Array([-1,-1,3,-1,-1,3]));
+    const mesh = crystalMesh();
+    const mineral = buffer(mesh.data);
+    const shadowSize = Math.min(1024,gl.getParameter(gl.MAX_TEXTURE_SIZE));
+    const shadow = renderTarget(shadowSize,shadowSize,gl.NEAREST);
+    const enabled = new Set();
+
+    function use(pass,geometry=false) {
+      gl.useProgram(pass.handle);
+      const attrs = pass.attributes;
+      const needed = new Set(Object.values(attrs));
+      for (const id of enabled) {
+        if (!needed.has(id)) { gl.disableVertexAttribArray(id); enabled.delete(id); }
+      }
+      gl.bindBuffer(gl.ARRAY_BUFFER,geometry ? mineral : triangle);
+      const layout = geometry ? [
+        ['aPosition',3,0],['aNormal',3,3],['aLocal',3,6],['aMaterial',4,9]
+      ] : [['aPosition',2,0]];
+      for (const [key,size,offset] of layout) {
+        if (!(key in attrs)) continue;
+        const id = attrs[key];
+        if (!enabled.has(id)) { gl.enableVertexAttribArray(id); enabled.add(id); }
+        gl.vertexAttribPointer(id,size,gl.FLOAT,false,geometry ? 52 : 0,offset*4);
+      }
+    }
+    function sampler(pass,name,unit,tex) {
+      if (!(name in pass.uniforms)) return;
+      gl.activeTexture(gl.TEXTURE0+unit);
+      gl.bindTexture(gl.TEXTURE_2D,tex);
+      gl.uniform1i(pass.uniforms[name],unit);
+    }
+
+    gl.bindFramebuffer(gl.FRAMEBUFFER,shadow.frame);
+    gl.viewport(0,0,shadowSize,shadowSize);
+    gl.clearColor(1,1,1,1);
+    gl.enable(gl.DEPTH_TEST);
+    gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
+    use(depthPass,true);
+    gl.drawArrays(gl.TRIANGLES,0,mesh.mineralVertices);
+    gl.bindFramebuffer(gl.FRAMEBUFFER,null);
+
+    let width=0, height=0, targets=[];
+    function resize() {
+      const box = canvas.getBoundingClientRect();
+      const pixelsWide = Math.max(9,Math.min(864,Math.round(box.width*Math.min(2,window.devicePixelRatio||1))));
+      const pixelsHigh = Math.round(pixelsWide*16/9);
+      if (width===pixelsWide && height===pixelsHigh) return;
+      width=pixelsWide; height=pixelsHigh;
+      canvas.width=width; canvas.height=height;
+      for (const t of targets) {
+        gl.deleteFramebuffer(t.frame); gl.deleteTexture(t.color); gl.deleteRenderbuffer(t.depth);
+      }
+      targets = [renderTarget(width,height),renderTarget(width,height)];
+    }
+
+    function photograph(id,t,target) {
+      const pass = [sheet,bubble,metal][id];
+      gl.bindFramebuffer(gl.FRAMEBUFFER,target.frame);
+      gl.viewport(0,0,width,height);
+      use(pass,id===2);
+      sampler(pass,'uNoise',0,noise);
+      sampler(pass,'uPalette',1,palette);
+      gl.uniform1f(pass.uniforms.uTime,t);
+      if (pass.uniforms.uSize) gl.uniform2f(pass.uniforms.uSize,width,height);
+      if (id===2) {
+        gl.enable(gl.DEPTH_TEST);
+        gl.clearColor(0.78,0.75,0.71,0.6);
+        gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
+        sampler(pass,'uShadow',2,shadow.color);
+        const yaw = 0.125*Math.sin(0.77*t-0.85);
+        const pitch = -0.065+0.065*Math.cos(0.70*t);
+        gl.uniform3f(pass.uniforms.uOrbit,yaw,pitch,0.026*Math.sin(0.63*t-0.2));
+        gl.uniform3f(pass.uniforms.uView,-Math.sin(yaw)*Math.cos(pitch),Math.sin(pitch),
+                     Math.cos(yaw)*Math.cos(pitch));
+        gl.uniform1f(pass.uniforms.uViewWidth,3.91-0.18*Math.sin(0.74*t-0.62));
+        gl.drawArrays(gl.TRIANGLES,0,mesh.data.length/13);
+      } else {
+        gl.disable(gl.DEPTH_TEST);
+        gl.drawArrays(gl.TRIANGLES,0,3);
+      }
+    }
+
+    const origin = performance.now();
+    function draw(stamp) {
+      resize();
+      const sec = (((stamp-origin)/1000)%12+12)%12;
+      const [a,b,mix] = shotAt(sec);
+      function localTime(id) {
+        if (id===0) return sec>10 ? sec-12 : sec;
+        return sec-(id===1 ? 4 : 8);
+      }
+      photograph(a,localTime(a),targets[0]);
+      if (mix>0) photograph(b,localTime(b),targets[1]);
+      gl.bindFramebuffer(gl.FRAMEBUFFER,null);
+      gl.viewport(0,0,width,height);
+      gl.disable(gl.DEPTH_TEST);
+      use(develop);
+      sampler(develop,'uNoise',0,noise);
+      sampler(develop,'uFirst',3,targets[0].color);
+      sampler(develop,'uSecond',4,mix>0 ? targets[1].color : targets[0].color);
+      gl.uniform1f(develop.uniforms.uTime,sec);
+      gl.uniform1f(develop.uniforms.uDissolve,mix);
+      gl.drawArrays(gl.TRIANGLES,0,3);
+    }
+    function animate(stamp) {
+      draw(stamp);
+      requestAnimationFrame(animate);
+    }
+    draw(origin);
+    requestAnimationFrame(animate);
+    // A stopped seek frame also resizes when the window changes.
+    new ResizeObserver(() => draw(performance.now())).observe(canvas.parentElement);
+  }
+
+  function shotAt(sec) {
+    const transitions = [[3.68,4.16,0,1],[7.66,8.16,1,2],[11.58,12,2,0]];
+    for (const [begin,end,from,to] of transitions) {
+      if (sec<begin) return [from,from,0];
+      if (sec<end) {
+        const x=(sec-begin)/(end-begin);
+        return [from,to,x*x*(3-2*x)];
+      }
+    }
+    return [0,0,0];
+  }
+
+  start();
+})();
+
+</script>
+</body>
+</html>

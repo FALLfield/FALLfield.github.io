@@ -1,0 +1,823 @@
+<!doctype html>
+<html lang="zh-CN" data-reduced-motion-t="6.75">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#131517">
+  <title>参数化曲面习作</title>
+  <style>
+    * { box-sizing: border-box; }
+    html, body { margin: 0; height: 100%; overflow: hidden; }
+    body { display: grid; place-items: center; background: #131517; }
+    main { width: min(100vw, 56.25vh); width: min(100vw, 56.25dvh); aspect-ratio: 9 / 16; }
+    canvas { display: block; width: 100%; height: 100%; background: #282728; }
+  </style>
+</head>
+<body>
+  <main aria-label="参数化几何动态习作">
+    <canvas id="stage" role="img" aria-label="冷银窗格包围暖光中庭，镜头切过蓝天下的金色折片，最后沿陶土色肋片构成的拱形转动。"></canvas>
+  </main>
+  <script>
+/* FallArt 约定：URL 参数 ?t=<秒> 跳到该时间点并暂停；?t= 不带值或没有该参数时正常播放。
+   做法：接管 performance.now 与 requestAnimationFrame，用虚拟时钟从 0 快进到 t（不改 demo 自身逻辑）。 */
+(function () {
+  var q = new URLSearchParams(location.search);
+  if (!q.has('t')) return;
+  var raw = (q.get('t') || '').trim();
+  if (raw === '') return;
+  var target = parseFloat(raw);
+  if (!isFinite(target) || target < 0) return;
+  var STEP = 1000 / 30, targetMs = target * 1000;
+  var vnow = 0, frozen = false, cbs = new Map(), nextId = 1;
+  var nativeRAF = window.requestAnimationFrame.bind(window);
+  performance.now = function () { return vnow; };
+  if (window.Date) { var base = Date.now(); Date.now = function () { return base + vnow; }; }
+  window.requestAnimationFrame = function (cb) { var id = nextId++; cbs.set(id, cb); return id; };
+  window.cancelAnimationFrame = function (id) { cbs.delete(id); };
+  function runFrame() { var list = Array.from(cbs.values()); cbs.clear(); list.forEach(function (cb) { try { cb(vnow); } catch (e) { console.error(e); } }); }
+  function advance() {
+    if (vnow >= targetMs) { frozen = true; runFrame(); return; }
+    vnow = Math.min(targetMs, vnow + STEP);
+    runFrame();
+    setTimeout(advance, 0);
+  }
+  function start() { setTimeout(advance, 0); }
+  if (document.readyState === 'complete') start(); else window.addEventListener('load', start);
+})();
+
+</script>
+  <script>
+/* FallArt 约定：响应 prefers-reduced-motion。
+   系统开启「减弱动效」时：demo 停在代表帧（data-reduced-motion-t，默认 6 秒）并暂停；未开启时不改变 demo 行为。
+   做法与 seek.js 相同：接管 performance.now / requestAnimationFrame，用虚拟时钟从 0 快进到代表帧后冻结。
+   若 URL 带 ?t=<秒>（seek.js 接管），本脚本不介入。 */
+(function () {
+  var q = new URLSearchParams(location.search);
+  if (q.has('t') && (q.get('t') || '').trim() !== '') return;
+  var mq = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+  if (!mq || !mq.matches) return;
+  var attr = document.documentElement.getAttribute('data-reduced-motion-t');
+  var target = parseFloat(attr);
+  if (!isFinite(target) || target < 0) target = 6;
+  var STEP = 1000 / 30, targetMs = target * 1000;
+  var vnow = 0, cbs = new Map(), nextId = 1;
+  performance.now = function () { return vnow; };
+  window.requestAnimationFrame = function (cb) { var id = nextId++; cbs.set(id, cb); return id; };
+  window.cancelAnimationFrame = function (id) { cbs.delete(id); };
+  function runFrame() { var list = Array.from(cbs.values()); cbs.clear(); list.forEach(function (cb) { try { cb(vnow); } catch (e) { console.error(e); } }); }
+  function markPausedUI() {
+    // 统一把播放控件显示成暂停态（各 demo 的控件写法不同，这里按常见约定逐一设置）
+    try {
+      document.body.classList.add('paused');
+      var btns = document.querySelectorAll('#play, #playback, .play-toggle');
+      btns.forEach(function (b) {
+        b.classList.add('paused');
+        b.setAttribute('data-paused', 'true');
+        var zh = /[\u4e00-\u9fff]/.test(b.getAttribute('aria-label') || '');
+        var lab = zh ? '继续播放' : 'Play';
+        b.setAttribute('aria-label', lab); b.title = lab;
+      });
+      document.querySelectorAll('#status, .status, #live-label, #play-label').forEach(function (el) {
+        el.setAttribute('data-paused', '');
+        var leaf = el.children.length ? el.lastElementChild : el;
+        var t = (leaf.textContent || '').trim();
+        if (/^(Playing|Live|PLAYING)$/i.test(t)) leaf.textContent = 'Paused';
+        else if (/^(Pause|PAUSE)$/.test(t)) leaf.textContent = 'Still';
+      });
+    } catch (e) { console.error(e); }
+  }
+  function advance() {
+    if (vnow >= targetMs) { runFrame(); document.documentElement.setAttribute('data-reduced-motion', 'frozen'); markPausedUI(); return; }
+    vnow = Math.min(targetMs, vnow + STEP);
+    runFrame();
+    setTimeout(advance, 0);
+  }
+  function start() { setTimeout(advance, 0); }
+  if (document.readyState === 'complete') start(); else window.addEventListener('load', start);
+})();
+
+</script>
+  <script>
+(() => {
+  'use strict';
+
+  const PI = Math.PI, TAU = 2 * PI;
+  const { sin, cos, pow, abs, min, max } = Math;
+  const mix = (a, b, t) => a + (b - a) * t;
+  const clamp = t => max(0, min(1, t));
+  const ease = t => (1 - cos(PI * clamp(t))) / 2;
+  const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a)); return t * t * (3 - 2 * t); };
+  const dot = (a,b) => a[0]*b[0] + a[1]*b[1] + a[2]*b[2];
+  const cross = (a,b) => [a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0]];
+  const add = (a,b) => [a[0]+b[0], a[1]+b[1], a[2]+b[2]];
+  const sub = (a,b) => [a[0]-b[0], a[1]-b[1], a[2]-b[2]];
+  const mul = (a,s) => [a[0]*s, a[1]*s, a[2]*s];
+  const unit = a => mul(a, 1 / (Math.hypot(...a) || 1));
+  const lerp3 = (a,b,t) => [mix(a[0],b[0],t),mix(a[1],b[1],t),mix(a[2],b[2],t)];
+  function hash(i,j=0) {
+    const h = Math.imul(i + 98731, 1597334677) ^ Math.imul(j + 563, 3812015801);
+    return ((Math.imul(h ^ (h >>> 16), 2246822519) >>> 0) / 4294967296);
+  }
+  function paint(hex, material, gain=1) {
+    return [((hex>>16)&255)*gain/255, ((hex>>8)&255)*gain/255, (hex&255)*gain/255, material];
+  }
+
+  // Column-major matrices. All local model frames are rigid, so they can also rotate normals.
+  const identity = [1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1];
+  function basis(x,y,z,p) {
+    return [x[0],x[1],x[2],0, y[0],y[1],y[2],0, z[0],z[1],z[2],0, p[0],p[1],p[2],1];
+  }
+  function matrixProduct(a,b) {
+    const m = new Float32Array(16);
+    for (let c=0;c<4;c++) for (let r=0;r<4;r++)
+      m[c*4+r]=a[r]*b[c*4]+a[4+r]*b[c*4+1]+a[8+r]*b[c*4+2]+a[12+r]*b[c*4+3];
+    return m;
+  }
+  function lookAt(eye,target) {
+    const z=unit(sub(eye,target)), x=unit(cross([0,1,0],z)), y=cross(z,x);
+    return [x[0],y[0],z[0],0, x[1],y[1],z[1],0, x[2],y[2],z[2],0, -dot(x,eye),-dot(y,eye),-dot(z,eye),1];
+  }
+  function perspective(degrees,aspect) {
+    const f=1/Math.tan(degrees*PI/360), near=.16, far=90;
+    return [f/aspect,0,0,0, 0,f,0,0, 0,0,(far+near)/(near-far),-1, 0,0,2*far*near/(near-far),0];
+  }
+  function lightMatrix(center,direction,span) {
+    const ortho=[2/span,0,0,0, 0,2/span,0,0, 0,0,-2/60,0, 0,0,-1,1];
+    return matrixProduct(ortho,lookAt(add(center,mul(direction,30)),center));
+  }
+
+  const ZERO=[0,0,0,0], UV=[[0,0],[1,0],[1,1],[0,1]];
+  const STRIDE=16;
+  class Mesh {
+    constructor() {
+      this.part = new Float32Array(STRIDE*12288);
+      this.parts=[]; this.used=0; this.count=0;
+    }
+    vertex(p,n,c,uv=UV[0],wave=ZERO) {
+      if(this.used===this.part.length) {
+        this.parts.push(this.part); this.part=new Float32Array(this.part.length); this.used=0;
+      }
+      const a=this.part, i=this.used;
+      a.set(p,i); a.set(n,i+3); a.set(c,i+6); a.set(uv,i+10); a.set(wave,i+12);
+      this.used+=STRIDE; this.count++;
+    }
+    tri(a,b,c,ink) {
+      const n=unit(cross(sub(b,a),sub(c,a)));
+      this.vertex(a,n,ink,UV[0]); this.vertex(b,n,ink,UV[1]); this.vertex(c,n,ink,UV[2]);
+    }
+    quad(a,b,c,d,ink) {
+      const n=unit(cross(sub(b,a),sub(d,a)));
+      for(const i of [0,1,2,0,2,3]) this.vertex([a,b,c,d][i],n,ink,UV[i]);
+    }
+    upload(gl) {
+      this.buffer=gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER,this.buffer);
+      gl.bufferData(gl.ARRAY_BUFFER,this.count*STRIDE*4,gl.STATIC_DRAW);
+      let byte=0;
+      for(const part of [...this.parts,this.part.subarray(0,this.used)]) {
+        gl.bufferSubData(gl.ARRAY_BUFFER,byte,part); byte+=part.byteLength;
+      }
+      this.parts=null; this.part=null;
+    }
+  }
+  // A swept structural member with a rectangular section and closed end caps.
+  function beam(mesh,a,b,width,depth,guide,ink) {
+    const t=unit(sub(b,a)), across=unit(cross(t,guide)), out=unit(cross(across,t));
+    const offsets=[[-1,-1],[1,-1],[1,1],[-1,1]].map(([x,y])=>add(mul(across,x*width/2),mul(out,y*depth/2)));
+    const p=offsets.map(v=>add(a,v)), q=offsets.map(v=>add(b,v));
+    for(let i=0;i<4;i++) { const j=(i+1)%4; mesh.quad(p[i],p[j],q[j],q[i],ink); }
+    mesh.quad(...p,ink); mesh.quad(...q,ink);
+  }
+  function deck(mesh,outline,y,h,side,top) {
+    const lo=outline.map(([x,z])=>[x,y,z]), hi=lo.map(p=>add(p,[0,h,0]));
+    const center=mul(hi.reduce(add,[0,0,0]),1/hi.length);
+    for(let i=0;i<lo.length;i++) {
+      const j=(i+1)%lo.length;
+      mesh.quad(lo[i],hi[i],hi[j],lo[j],side); mesh.tri(center,hi[i],hi[j],top);
+    }
+  }
+  function ellipse(cx,cz,rx,rz,count) {
+    return Array.from({length:count},(_,i)=>[cx+rx*sin(TAU*i/count),cz+rz*cos(TAU*i/count)]);
+  }
+
+  // First study: the slot changes its azimuth with height. The floor bands stop at its reveals.
+  const H=13.9, foot=.24, FLOORS=43, BAYS=128;
+  function slot(t) {
+    return [.16 + .97*smooth(.32,.94,t)-.12*sin(PI*t),
+            .46 + .99*smooth(.04,.82,t)+.22*sin(PI*t)];
+  }
+  function envelope(t,a,dr=0) {
+    const bulge=sin(PI*t);
+    return [.12*sin(PI*(t-.18)) + (.01+.17*t)*t + (2.27+.49*bulge+.015*t+dr)*sin(a),
+            foot+H*t, .12*t + (1.90+.41*bulge+dr)*cos(a)];
+  }
+  function skin(t,u,dr=0) {
+    const [l,r]=slot(t); return envelope(t,mix(r,l+TAU,u),dr);
+  }
+  function atrium(t,u,dr=0) {
+    const [l,r]=slot(t); return envelope(t,mix(l,r,u),dr);
+  }
+  function cell(mesh,fn,t0,t1,u0,u1,d0,d1,ink) {
+    mesh.quad(fn(t0,u0,d0),fn(t0,u1,d0),fn(t1,u1,d1),fn(t1,u0,d1),ink);
+  }
+  const silver=paint(0xadbabe,1), bevel=paint(0xd7dcda,1), reveal=paint(0x58646a,1);
+  const bronze=paint(0x85765e,3), champagne=paint(0xc8b28c,3), sill=paint(0xc5b899,1);
+  function tower() {
+    const mesh=new Mesh();
+    for(let j=0;j<FLOORS;j++) {
+      const t0=j*.95/FLOORS, t1=(j+1)*.95/FLOORS, step=t1-t0;
+      for(let i=0;i<BAYS;i++) {
+        const u=i/BAYS, v=(i+1)/BAYS, rnd=hash(i,j);
+        const roomLight=rnd>.955 || (u>.955 && j<19 && rnd>.46);
+        const pane=roomLight?paint(0xc5aa80,10,.76+.22*rnd):paint(0x37474e,2,.79+.36*rnd);
+        cell(mesh,skin,t0,t1,u,v,-.076,-.076,pane);
+        const face=paint(0xafb9bd,1,.95+.1*hash(i));
+        cell(mesh,skin,t0,t0+step*.29,u,v,.016,.016,face);
+        cell(mesh,skin,t0+step*.29,t0+step*.32,u,v,.016,-.005,bevel);
+        cell(mesh,skin,t0,t0,u,v,-.074,.016,reveal);
+        // Each vertical has a front and two returns extending back to the glass.
+        const vM=u+.163/BAYS;
+        cell(mesh,skin,t0+step*.28,t1,u,vM,.022,.022,silver);
+        for(const k of [u,vM])
+          mesh.quad(skin(t0+step*.28,k,-.077),skin(t1,k,-.077),skin(t1,k,.022),skin(t0+step*.28,k,.022),reveal);
+        const plant=(j===10 && u>.81 && u<.979)||(j===21 && u>.77 && u<.957)||(j===32 && u>.82 && u<.986);
+        if(plant) {
+          cell(mesh,skin,t0+step*.27,t1,u,v,-.011,-.011,reveal);
+          for(let k=0;k<4;k++) cell(mesh,skin,t0+step*.27,t1,u+(k+.08)/4/BAYS,u+(k+.56)/4/BAYS,.032,.032,face);
+        }
+      }
+    }
+    for(let i=0;i<BAYS;i++) {
+      const u=i/BAYS,v=(i+1)/BAYS;
+      cell(mesh,skin,.95,1,u,v,0,-.018,paint(0xb6bfc0,1,.94+.11*hash(i)));
+      cell(mesh,skin,.95,1,u,u+.09/BAYS,.021,.009,bevel);
+      mesh.quad(skin(1,u,-.018),skin(1,v,-.018),skin(1,v,-.106),skin(1,u,-.106),bevel);
+    }
+    deck(mesh,ellipse(.16,.10,2.19,1.80,100),foot+H-.115,.078,reveal,paint(0x939795,1));
+    deck(mesh,ellipse(.62,-.25,.62,.45,54),foot+H-.039,.09,reveal,paint(0x888d8b,1));
+    deck(mesh,ellipse(.62,-.25,.66,.49,54),foot+H+.051,.035,bevel,paint(0xc1c5bf,1));
+    // Recessed illuminated wall, bridges, diagonals and a lighter outer glazing grid.
+    for(let j=0;j<46;j++) {
+      const t=j/46, T=(j+1)/46;
+      for(let i=0;i<9;i++) {
+        const u=i/9,v=(i+1)/9;
+        const reflected=1-.17*smooth(.15,.47,abs(u-.39));
+        cell(mesh,atrium,t,T,u,v,-.46,-.46,paint(0xcfad78,4,reflected*(.83+.17*hash(i,j))));
+        cell(mesh,atrium,t,t+.18/46,u,v,-.39,-.39,bronze);
+        for(let k=0;k<2;k++) {
+          const l=t+k/92;
+          cell(mesh,atrium,l,l+.045/H,u,v,-.022,-.022,sill);
+        }
+        if(i%2===0) cell(mesh,atrium,t,T,u,u+.0058,-.012,-.012,bevel);
+        if(j%10===1) {
+          cell(mesh,atrium,t,t+.085/H,u,v,-.027,-.027,champagne);
+          mesh.quad(atrium(t,u,-.03),atrium(t,v,-.03),atrium(t,v,-.46),atrium(t,u,-.46),reveal);
+          beam(mesh,atrium(t+(i%2)*.75/46,u,-.068),atrium(t+((i+1)%2)*.75/46,v,-.068),.026,.035,[0,0,1],sill);
+        }
+      }
+      for(const u of [.19,.78]) {
+        const sweep=h=>u+.081*sin(TAU*h+.4);
+        beam(mesh,atrium(t,sweep(t),-.25),atrium(T,sweep(T),-.25),.048,.072,[0,0,1],champagne);
+      }
+      for(const u of [0,1]) {
+        mesh.quad(atrium(t,u,.035),atrium(T,u,.035),atrium(T,u,-.48),atrium(t,u,-.48),bronze);
+        const a=atrium(t,u,.032), b=atrium(T,u,.032);
+        beam(mesh,a,b,.068,.052,[sin(slot(t)[u]),0,cos(slot(t)[u])],bevel);
+      }
+    }
+    for(let bay=0;bay<5;bay++) {
+      // K-braces on a separate plane are visible through the finer front transoms.
+      const lo=bay*.19+.015,mid=lo+.080,hi=lo+.160;
+      beam(mesh,atrium(lo,.79,-.21),atrium(mid,.18,-.21),.038,.052,[0,0,1],sill);
+      beam(mesh,atrium(mid,.18,-.21),atrium(hi,.79,-.21),.038,.052,[0,0,1],sill);
+    }
+    // The model rests on a chamfered graphite plate over translucent-looking acrylic laminae.
+    const outline=[[-3.92,-2.97],[3.35,-3.02],[4.04,-2.54],[4.04,2.26],[3.37,2.91],[-3.48,2.91],[-4.04,2.43],[-4.04,-2.49]];
+    deck(mesh,outline,-.85,.69,paint(0x9e9b9b,7),paint(0x9f9b99,7));
+    for(const y of [-.82,-.59,-.34]) deck(mesh,outline,y,.023,paint(0xc3c7c3,7),silver);
+    deck(mesh,outline,-.16,.14,paint(0x282e30,6),paint(0x555558,6));
+    deck(mesh,ellipse(.06,0,2.40,2.04,100),-.014,.062,reveal,paint(0xc1aca0,1));
+    deck(mesh,ellipse(.06,0,2.08,1.69,100),.045,.21,paint(0x564b40,6),bronze);
+    for(const [cx,cz,rx,rz,h] of [[-1.65,2.00,.75,.45,.59],[1.53,2.13,.63,.38,.67],[2.94,-.43,.43,.34,.53]]) {
+      const contour=ellipse(cx,cz,rx,rz,56);
+      deck(mesh,contour,-.02,h,paint(0x272c2d,6),paint(0x424748,6));
+      for(let i=0;i<56;i++) {
+        const a=TAU*i/56;
+        const p=[cx+(rx+.008)*sin(a),.006,cz+(rz+.008)*cos(a)];
+        beam(mesh,p,add(p,[0,h-.047,0]),.017,.024,[sin(a),0,cos(a)],paint(0x444949,1));
+      }
+    }
+    for(let i=0;i<4;i++) {
+      const z=2.19-i*.097, y=.004+i*.028;
+      const step=[[.16,z-.14],[.93,z-.14],[.89,z],[.12,z]];
+      deck(mesh,step,y,.026,bronze,champagne);
+    }
+    mesh.quad([-22,-.855,10],[22,-.855,10],[22,-.855,-4.55],[-22,-.855,-4.55],paint(0xb4ada9,6));
+    return [{mesh}];
+  }
+
+  // Second study: a perforated return, a bank of aerofoil louvres, and a nearer folded skin.
+  function edge(s) {
+    return [-3.55+7.28*(.19*s+.81*s*s),-2.98+6.57*sin(PI*.73*s)+.08*s,.09-.27*sin(PI*s)-.21*s];
+  }
+  function hood(s,v) {
+    const p=edge(s);
+    return [p[0]-3.05*v+.38*sin(PI*v)*s,p[1]+(3.60+2.50*(1-s))*v+.28*sin(PI*v),p[2]-3.35*v];
+  }
+  function veil(s,v) {
+    const p=edge(s);
+    return [p[0]+.47*v+.26*sin(PI*v),p[1]-8.6*v,p[2]-.15-1.10*sin(PI*.88*v)];
+  }
+  function foil(x,d) {
+    return [x+.12*sin(.36*d)*sin(.7*x),
+            .36+.71*x+.37*sin(.75*x-.27)-.067*x*x-d,
+            1.20+.35*sin(.67*x+.3)-.048*(x-.8)*(x-.8)+.50*sin(.36*d)-.064*d];
+  }
+  const gold=paint(0xdab77e,3), hem=paint(0xf0d6a7,3), patina=paint(0x86745d,3);
+  const darkMetal=paint(0x4d504a,3);
+  function goldStudy() {
+    const mesh=new Mesh();
+    const nc=27, nr=26;
+    for(let i=0;i<nc;i++) {
+      const s=i/nc, S=(i+1)/nc;
+      for(let j=0;j<10;j++) {
+        const v=j/10,V=(j+1)/10;
+        const a=hood(s,v),b=hood(S,v),c=hood(S,V),d=hood(s,V);
+        for(const tri of [[a,b,d],[b,c,d]]) {
+          const center=mul(tri.reduce(add,[0,0,0]),1/3);
+          const rim=tri.map(p=>lerp3(p,center,.21));
+          for(let k=0;k<3;k++) {
+            const n=(k+1)%3;
+            mesh.quad(tri[k],tri[n],rim[n],rim[k],gold);
+            mesh.quad(rim[k],rim[n],add(rim[n],[0,-.055,0]),add(rim[k],[0,-.055,0]),patina);
+          }
+        }
+      }
+      const lipTop=p=>add(p,[0,.09,-.04]), lipBack=p=>add(p,[0,-.055,-.18]);
+      const a=edge(s),b=edge(S);
+      mesh.quad(a,b,lipTop(b),lipTop(a),hem);
+      mesh.quad(a,b,lipBack(b),lipBack(a),patina);
+      for(let j=0;j<nr;j++) {
+        const v=j/nr,V=(j+1)/nr;
+        const p=veil(s,v),q=veil(S,v),r=veil(S,V),d=veil(s,V);
+        beam(mesh,p,d,.027,.037,[0,0,1],darkMetal);
+        beam(mesh,p,q,.021,.031,[0,0,1],patina);
+        // Each slat has a creased leading edge. Sky is visible below the blade.
+        const f=add(lerp3(p,d,.66),[0,0,.095]);
+        const g=add(lerp3(q,r,.20),[0,0,.054]);
+        mesh.tri(p,q,f,paint(0xe1c18e,3,.92+.09*hash(i,3)));
+        mesh.tri(q,g,f,gold);
+        mesh.quad(f,g,add(g,[0,-.014,-.035]),add(f,[0,-.014,-.035]),patina);
+      }
+    }
+    const dx=.61,dy=.51;
+    const pin=paint(0xb39d77,3);
+    function facet(pa,pb,pc,i,j,side) {
+      const center=mul(add(add(pa,pb),pc),1/3);
+      const [a,b,c]=[pa,pb,pc].map(p=>lerp3(p,center,.025));
+      let n=unit(cross(sub(b,a),sub(c,a)));
+      if(n[2]<0) n=mul(n,-1);
+      const push=(p,d)=>add(p,mul(n,d));
+      const k=hash(i*2+side,j);
+      // Unequal leaves share a raised ridge. The open third side reveals the return beneath it.
+      const ridge=add(add(mul(a,.18),mul(b,.404)),mul(c,.416));
+      const height=.175+.07*sin(i*.29+j*.36)+.02*k;
+      const tip=push(ridge,height), underside=push(tip,-.016);
+      const phase=i*.47+j*.56+.4*side;
+      const wave=[...mul(n,.046),phase];
+      function folded(p,q,r,wP,wQ,wR,ink) {
+        const norm=unit(cross(sub(q,p),sub(r,p)));
+        mesh.vertex(p,norm,ink,UV[0],wP); mesh.vertex(q,norm,ink,UV[1],wQ); mesh.vertex(r,norm,ink,UV[2],wR);
+      }
+      const cream=paint(side?0xe3c595:0xdabc89,9,.94+.065*k);
+      folded(a,b,tip,ZERO,ZERO,wave,cream);
+      folded(c,a,tip,ZERO,ZERO,wave,paint(0xd7b47e,9,.95+.07*k));
+      for(const p of [b,c]) {
+        const lip=push(p,-.019);
+        folded(p,lip,underside,ZERO,ZERO,wave,hem);
+        folded(p,underside,tip,ZERO,wave,wave,hem);
+      }
+      const b0=push(b,-.07), c0=push(c,-.07), inner=push(ridge,-.15);
+      mesh.tri(b0,c0,inner,paint(0x69706b,3));
+      mesh.tri(b,inner,b0,patina); mesh.tri(c,c0,inner,patina);
+      if(j>0) mesh.tri(push(pa,-.22),push(pb,-.22),push(pc,-.22),paint(0x39413e,6));
+      // A tiny flush rhombic fastener catches a highlight at the foot of the crease.
+      const u=mul(unit(sub(b,a)),.011),v=mul(unit(cross(n,u)),.011);
+      const hub=push(lerp3(a,ridge,.105),height*.117+.003);
+      mesh.quad(add(hub,u),add(hub,v),sub(hub,u),sub(hub,v),pin);
+    }
+    for(let j=0;j<23;j++) for(let i=-11;i<12;i++) {
+      const x=(i+(j%2)*.5)*dx,d=j*dy;
+      const a=foil(x,d), b=foil(x+dx,d), c=foil(x+dx/2,d+dy), e=foil(x-dx/2,d+dy);
+      facet(a,b,c,i,j,0); facet(c,e,a,i,j,1);
+      if(j===0) beam(mesh,a,b,.045,.045,[0,0,1],hem);
+    }
+    return [{mesh}];
+  }
+
+  // Third study: a succession of bevelled clay lamellae. The spine sets the moving local frames.
+  const RIBS=35;
+  const controls=[[-2.14,.62,-1.06],[-1.65,.55,-.85],[-1.32,2.24,-.45],[-.30,2.28,-.31],
+                  [.80,2.323,.0],[2.36,.15,.17],[1.56,-2.29,1.07]];
+  function arch(t) {
+    const k=t<.5?0:3, u=t<.5?t*2:(t-.5)*2;
+    const a=lerp3(controls[k],controls[k+1],u), b=lerp3(controls[k+1],controls[k+2],u);
+    const c=lerp3(controls[k+2],controls[k+3],u);
+    return lerp3(lerp3(a,b,u),lerp3(b,c,u),u);
+  }
+  const distances=[0];
+  for(let i=1;i<=160;i++) distances.push(distances[i-1]+Math.hypot(...sub(arch(i/160),arch((i-1)/160))));
+  function spine(t) {
+    const distance=clamp(t)*distances[160];
+    let lo=0, hi=160;
+    while(hi-lo>1) {
+      const mid=(lo+hi)>>1;
+      if(distances[mid]<=distance) lo=mid; else hi=mid;
+    }
+    return arch((lo+(distance-distances[lo])/(distances[hi]-distances[lo]))/160);
+  }
+  function ribFrame(t,seconds) {
+    const origin=spine(t), tang=unit(sub(spine(t+.0001),spine(t-.0001)));
+    const radial=unit(cross([0,0,1],tang)), depth=unit(cross(tang,radial));
+    const angle=-.38+.82*t+.15*sin(TAU*t)+.255*sin(1.30*seconds-4.1*t);
+    const u=add(mul(radial,cos(angle)),mul(depth,sin(angle)));
+    const v=add(mul(depth,cos(angle)),mul(radial,-sin(angle)));
+    return basis(tang,u,v,origin);
+  }
+  function ribPoint(u,theta,t) {
+    const taper=pow(max(0,sin(PI*u)),.55);
+    const end01=smooth(0,.45,t), crest=sin(PI*t);
+    const length=1.40+.69*end01+.26*crest+.24*t+.54*Math.exp(-pow((t-.44)/.105,2));
+    const r=(u-.45)*length;
+    const curl=.26*sin(TAU*(u-.15))*(1-.27*t)+.38*(u-.5);
+    const breadth=(.17+.50*end01+.19*t+.13*crest) * taper*(.75+.42*sin(PI*u));
+    const superellipse=x=>Math.sign(x)*pow(abs(x),.54);
+    const tangent=(.034+.011*t)*taper*superellipse(cos(theta));
+    return [tangent+.17*sin(TAU*u-.8)*(1-.45*t)+.10*(u-.5)*taper*superellipse(sin(theta)),
+            r, curl+breadth*superellipse(sin(theta))+.19*t*sin(PI*u)];
+  }
+  function clayStudy() {
+    const groups=[];
+    const nu=38, na=20;
+    for(let i=0;i<RIBS;i++) {
+      const t=i/(RIBS-1), mesh=new Mesh();
+      const color=paint(0xb38a79,5,.96+.052*hash(i));
+      const positions=[], normals=[];
+      for(let j=0;j<=nu;j++) for(let k=0;k<na;k++) {
+        const u=j/nu, a=TAU*k/na;
+        positions.push(ribPoint(u,a,t));
+        // Central differences leave the long faces smooth and retain the rounded clay edge.
+        const du=sub(ribPoint(min(1,u+.0003),a,t),ribPoint(max(0,u-.0003),a,t));
+        const v=max(.0003,min(.9997,u));
+        const da=sub(ribPoint(v,a+.0003,t),ribPoint(v,a-.0003,t));
+        normals.push(unit(cross(du,da)));
+      }
+      for(let j=0;j<nu;j++) for(let k=0;k<na;k++) {
+        const h=j*na+k, h1=j*na+(k+1)%na;
+        for(const idx of [h,h+na,h1+na,h,h1+na,h1])
+          mesh.vertex(positions[idx],normals[idx],color,[Math.floor(idx/na)/nu,(idx%na)/na]);
+      }
+      groups.push({mesh,model:seconds=>ribFrame(t,seconds)});
+    }
+    // The slim ceramic spline passes through the waist of every section.
+    const spineMesh=new Mesh(), color=paint(0x9c7565,5);
+    function ring(t,a) {
+      const d=unit(sub(spine(t+.001),spine(t-.001)));
+      const y=unit(cross([0,0,1],d)), z=unit(cross(d,y));
+      return add(spine(t),add(mul(y,.058*cos(a)),mul(z,.095*sin(a))));
+    }
+    for(let i=0;i<88;i++) for(let k=0;k<12;k++) {
+      const t=i/88,T=(i+1)/88,a=k*TAU/12,b=(k+1)*TAU/12;
+      spineMesh.quad(ring(t,a),ring(T,a),ring(T,b),ring(t,b),color);
+    }
+    groups.push({mesh:spineMesh});
+    return groups;
+  }
+
+  const meshVertex=`
+    precision highp float;
+    attribute vec3 aPosition, aNormal;
+    attribute vec4 aPaint, aWave;
+    attribute vec2 aUV;
+    uniform mat4 uModel, uVP, uLightVP;
+    uniform float uSeconds;
+    varying vec3 vWorld, vNormal, vLocal;
+    varying vec4 vPaint, vLight;
+    varying vec2 vUV;
+    void main() {
+      vec3 p=aPosition+aWave.xyz*sin(1.72*uSeconds+aWave.w);
+      vec4 world=uModel*vec4(p,1.0);
+      vLocal=p; vWorld=world.xyz; vNormal=mat3(uModel)*aNormal;
+      vPaint=aPaint; vUV=aUV; vLight=uLightVP*world;
+      gl_Position=uVP*world;
+    }`;
+  const shadowVertex=`
+    precision highp float;
+    attribute vec3 aPosition;
+    attribute vec4 aWave;
+    uniform mat4 uModel, uLightVP;
+    uniform float uSeconds;
+    void main() {
+      gl_Position=uLightVP*uModel*vec4(aPosition+aWave.xyz*sin(1.72*uSeconds+aWave.w),1.0);
+    }`;
+  const shadowFragment=`
+    precision highp float;
+    void main() {
+      vec3 d=fract(gl_FragCoord.z*vec3(1.0,255.0,65025.0));
+      d.xy-=d.yz/255.0;
+      gl_FragColor=vec4(d,1.0);
+    }`;
+  const noiseGLSL=`
+    float random2(vec2 p) {
+      vec3 q=fract(vec3(p.xyx)*vec3(.1031,.1030,.0973));
+      q+=dot(q,q.yzx+33.33);
+      return fract((q.x+q.y)*q.z);
+    }
+    float noise2(vec2 p) {
+      vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f);
+      return mix(mix(random2(i),random2(i+vec2(1,0)),f.x),
+                 mix(random2(i+vec2(0,1)),random2(i+vec2(1,1)),f.x),f.y);
+    }
+    float band(float start,float end,float feather,float x) {
+      return smoothstep(start-feather,start+feather,x)*(1.0-smoothstep(end-feather,end+feather,x));
+    }`;
+  function surfaceFragment(derivatives) {
+    return (derivatives?'#extension GL_OES_standard_derivatives : enable\n':'')+`
+    precision highp float;
+    varying vec3 vWorld, vNormal, vLocal;
+    varying vec4 vPaint, vLight;
+    varying vec2 vUV;
+    uniform vec3 uEye, uSun;
+    uniform sampler2D uDepth;
+    uniform float uScene, uTexel;
+    `+noiseGLSL+`
+    float shadowAt(float nl) {
+      vec3 p=vLight.xyz/vLight.w*.5+.5;
+      if(p.x<0.0 || p.x>1.0 || p.y<0.0 || p.y>1.0) return 1.0;
+      float bias=.00011+.00028*(1.0-nl);
+      float radius=uScene>1.5 ? 2.9 : 1.05;
+      float total=0.0;
+      for(int j=-1;j<=1;j++) for(int i=-1;i<=1;i++) {
+        vec3 sampleDepth=texture2D(uDepth,p.xy+vec2(float(i),float(j))*uTexel*radius).rgb;
+        total+=step(p.z-bias,dot(sampleDepth,vec3(1.,1./255.,1./65025.)));
+      }
+      return total/9.0;
+    }
+    void main() {
+      float mat=vPaint.w;
+      vec3 V=normalize(uEye-vWorld), N=normalize(vNormal);
+      `+(derivatives?'if(mat>8.5 && mat<9.5) N=normalize(cross(dFdx(vWorld),dFdy(vWorld)));':'')+`
+      if(dot(N,V)<0.0) N=-N;
+      vec3 R=reflect(-V,N), H=normalize(uSun+V);
+      float nl=max(dot(N,uSun),0.0), nh=max(dot(N,H),0.0);
+      float hemi=.5+.5*N.y, fres=pow(1.0-max(0.0,dot(N,V)),3.0);
+      float vis=shadowAt(nl), sun=nl*vis;
+      float glint=pow(nh,48.0)*vis;
+      vec3 body=vPaint.rgb, c;
+      if(mat<1.5) {
+        // Brushed anodized metal reflecting a tall, soft studio source.
+        float strip=exp(-9.5*abs(R.x+.31-.16*R.y));
+        float grain=noise2(vec2(vWorld.y*9.0,vWorld.x*210.0+vWorld.z*173.0))-.5;
+        c=body*(.53+.19*hemi+.33*sun+.09*strip+.032*grain);
+        c+=vec3(.77,.88,.95)*(.05*fres+.11*strip+.12*glint);
+        c+=vec3(.085,.042,.01)*smoothstep(.13,.85,R.x)*(.6+.4*hemi);
+      } else if(mat<2.5 || mat>9.5) {
+        float strip=exp(-5.8*abs(R.x+.44));
+        float indoor=band(.16,.82,.04,vUV.x)*band(.65,.72,.023,vUV.y);
+        float lintel=smoothstep(.02,.29,vUV.y)*(1.0-.22*smoothstep(.76,.98,vUV.x));
+        if(mat>9.5) {
+          float partitions=band(.24,.29,.012,vUV.x)+band(.73,.765,.012,vUV.x);
+          c=body*(.50+.37*lintel+.14*indoor-.14*partitions);
+          c+=vec3(.25,.156,.045)*indoor;
+        } else {
+          c=body*(.53+.28*lintel+.19*vis)+vec3(.08,.12,.13)*strip;
+          float distant=band(.4,.79,.12,R.x)*(.46+.54*noise2(vWorld.xy*vec2(1.9,.56)));
+          c+=vec3(.14,.095,.048)*distant+vec3(.073,.056,.034)*indoor;
+        }
+        c+=vec3(.075,.098,.11)*fres;
+      } else if(mat<3.5 || (mat>8.5 && mat<9.5)) {
+        // Two-scale environment reflection separates adjacent folded planes.
+        float sky=smoothstep(-.48,.65,R.y);
+        float darkCard=band(-.30,.20,.15,R.x+.46*R.y);
+        float brightCard=exp(-3.8*abs(dot(R,normalize(vec3(.77,.14,-.59)))+.20));
+        float brushing=(noise2(vec2(178.0*vLocal.x+31.0*vLocal.z,vLocal.y*6.0))-.5)*.022;
+        c=body*(.35+.20*sky+.51*sun+.11*hemi-.12*darkCard+.20*brightCard+brushing);
+        c+=vec3(.035,.068,.092)*sky+vec3(.32,.29,.22)*glint;
+        c+=vec3(.10,.094,.077)*fres*vis;
+      } else if(mat<4.5) {
+        float lit=exp(-vWorld.y*.38);
+        float frame=band(.14,.22,.025,vUV.x)+band(.82,.88,.02,vUV.x);
+        float ceiling=band(.73,.84,.043,vUV.y);
+        c=body*(.53+.24*vis+.26*lit+.14*ceiling-.13*frame);
+        c+=vec3(.38,.25,.093)*(lit+.37*ceiling);
+        c+=vec3(.08,.10,.10)*exp(-7.0*abs(R.x-.36));
+      } else if(mat<5.5) {
+        vec2 clay=vec2(vLocal.y+.43*vLocal.x,vLocal.z+.57*vLocal.x);
+        float mottle=.028*(noise2(clay*5.5)-.5)+.018*(noise2(clay*30.0)-.5);
+        float tooth=random2(floor(clay*213.0));
+        float slip=.035*pow(max(0.,dot(N,normalize(vec3(-.35,.4,1)))),7.);
+        float bounce=.038*(1.-hemi);
+        c=body*(.49+.20*hemi+.32*sun+.08*vis+.06*pow(nh,7.)*vis+mottle);
+        c+=vec3(.80,.67,.65)*(slip+bounce)+vec3(.032,.03,.035)*fres;
+        c-=.022*smoothstep(.965,.997,tooth);
+      } else if(mat<6.5) {
+        c=body*(.64+.16*hemi+.27*sun)+vec3(.045)*pow(nh,14.)*vis;
+      } else {
+        float edge=band(.015,.09,.03,vUV.y)+band(.82,.855,.02,vUV.y);
+        c=body*(.71+.16*hemi+.08*sun+.10*sin(1.6*vWorld.x+.8*vWorld.z));
+        c+=vec3(.09,.10,.11)*fres+vec3(.13,.12,.11)*edge;
+      }
+      float grain=(random2(gl_FragCoord.xy)-.5)*.008;
+      gl_FragColor=vec4(clamp(c+grain,0.0,1.0),1.0);
+    }`;
+  }
+
+  const backVertex=`
+    attribute vec2 aScreen;
+    varying vec2 uv;
+    void main() { uv=aScreen*.5+.5; gl_Position=vec4(aScreen,.999,1.); }`;
+  const backFragment=`
+    precision highp float;
+    varying vec2 uv;
+    uniform float uScene,uProgress;
+    `+noiseGLSL+`
+    void main() {
+      vec2 p=uv; vec3 c;
+      if(uScene<.5) {
+        p.x+=.048*(uProgress-.5);
+        float wall=smoothstep(.305,.434,p.x+.031*p.y);
+        c=mix(vec3(.057,.075,.077),vec3(.47,.385,.341),wall);
+        c+=vec3(.077,.069,.065)*noise2(p*vec2(6.,3.8));
+        float warm=wall*smoothstep(.34,.87,p.y);
+        c=mix(c,vec3(.81,.486,.266),warm*.94);
+        float jamb=band(.780,.824,.019,p.x-.035*p.y);
+        float rail=band(.898,.932,.022,p.y+.229*(p.x-.47));
+        c*=1.-.41*wall*max(jamb,rail);
+        c+=vec3(.25,.12,.037)*smoothstep(.85,1.02,p.x)*smoothstep(.5,.96,p.y);
+        float diffuse=wall*(1.-smoothstep(.24,.70,p.y));
+        c=mix(c,vec3(.785,.820,.810),diffuse*.93);
+        c+=vec3(.17,.14,.12)*exp(-22.*abs(p.x-.372))*wall;
+        float pier=band(.035,.10,.038,p.x+.007*p.y)*band(.26,.64,.09,p.y);
+        c+=vec3(.065,.057,.050)*pier;
+      } else if(uScene<1.5) {
+        c=mix(vec3(.039,.510,.643),vec3(.009,.388,.528),.22*p.x+.78*p.y);
+        c+=vec3(.014,.012,.007)*noise2(p*2.8);
+      } else {
+        vec2 q=(p-vec2(.39,.64))*vec2(.83,1.);
+        c=mix(vec3(.846,.831,.835),vec3(.789,.778,.798),min(1.,dot(q,q)*1.65));
+        vec2 shadowUV=(p-vec2(.56,.207))/vec2(.258,.025);
+        float penumbra=exp(-dot(shadowUV,shadowUV));
+        c-=vec3(.025,.024,.021)*penumbra;
+      }
+      c+=(random2(gl_FragCoord.xy)-.5)*.008;
+      gl_FragColor=vec4(c,1.);
+    }`;
+
+  const canvas=document.querySelector('#stage');
+  const gl=canvas.getContext('webgl',{alpha:false,antialias:true,depth:true,preserveDrawingBuffer:false});
+  if(!gl) {
+    canvas.replaceWith(document.createTextNode('此画面需要 WebGL 支持。'));
+    return;
+  }
+  function program(vs,fs) {
+    const handle=gl.createProgram();
+    for(const [stage,source] of [[gl.VERTEX_SHADER,vs],[gl.FRAGMENT_SHADER,fs]]) {
+      const shader=gl.createShader(stage);
+      gl.shaderSource(shader,source); gl.compileShader(shader);
+      if(!gl.getShaderParameter(shader,gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(shader));
+      gl.attachShader(handle,shader); gl.deleteShader(shader);
+    }
+    gl.linkProgram(handle);
+    if(!gl.getProgramParameter(handle,gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(handle));
+    const uniforms={};
+    for(let i=0;i<gl.getProgramParameter(handle,gl.ACTIVE_UNIFORMS);i++) {
+      const {name}=gl.getActiveUniform(handle,i);
+      uniforms[name]=gl.getUniformLocation(handle,name);
+    }
+    return {handle,uniforms,attributes:['aPosition','aNormal','aPaint','aUV','aWave'].map(name=>gl.getAttribLocation(handle,name))};
+  }
+  const back=program(backVertex,backFragment);
+  const surface=program(meshVertex,surfaceFragment(Boolean(gl.getExtension('OES_standard_derivatives'))));
+  const depth=program(shadowVertex,shadowFragment);
+  const screenBuffer=gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER,screenBuffer);
+  gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),gl.STATIC_DRAW);
+  const screenAttr=gl.getAttribLocation(back.handle,'aScreen');
+  const shadowSize=min(2048,gl.getParameter(gl.MAX_TEXTURE_SIZE),gl.getParameter(gl.MAX_RENDERBUFFER_SIZE));
+  const depthTexture=gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D,depthTexture);
+  gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,shadowSize,shadowSize,0,gl.RGBA,gl.UNSIGNED_BYTE,null);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+  const depthBuffer=gl.createRenderbuffer();
+  gl.bindRenderbuffer(gl.RENDERBUFFER,depthBuffer);
+  gl.renderbufferStorage(gl.RENDERBUFFER,gl.DEPTH_COMPONENT16,shadowSize,shadowSize);
+  const shadowTarget=gl.createFramebuffer();
+  gl.bindFramebuffer(gl.FRAMEBUFFER,shadowTarget);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,depthTexture,0);
+  gl.framebufferRenderbuffer(gl.FRAMEBUFFER,gl.DEPTH_ATTACHMENT,gl.RENDERBUFFER,depthBuffer);
+  if(gl.checkFramebufferStatus(gl.FRAMEBUFFER)!==gl.FRAMEBUFFER_COMPLETE) throw new Error('无法建立阴影缓冲区');
+  gl.bindFramebuffer(gl.FRAMEBUFFER,null);
+  gl.disable(gl.DITHER);
+
+  const scenes=[tower(),goldStudy(),clayStudy()];
+  for(const groups of scenes) for(const group of groups) group.mesh.upload(gl);
+  const lights=[[-.57,.73,.69],[-.56,.76,.47],[-.65,.77,.82]].map(unit);
+  const lightVP=[[0,6.8,0],[0,0,-.5],[0,.4,0]].map((p,i)=>lightMatrix(p,lights[i],[18,21,8.8][i]));
+  const DURATION=13.5;
+  function shotAt(time) {
+    const t=time%DURATION;
+    if(t<4.6) return {id:0,local:t,progress:t/4.6};
+    if(t<9.1) return {id:1,local:t-4.6,progress:(t-4.6)/4.5};
+    return {id:2,local:t-9.1,progress:(t-9.1)/4.4};
+  }
+  function camera(id,p) {
+    const e=mix(p,ease(p),.58);
+    if(id===0) {
+      const angle=mix(.022,.358,e), dist=mix(27.5,25.95,e);
+      return {eye:[dist*sin(angle),mix(5.72,6.47,e),dist*cos(angle)],aim:[-.18,7.14,.04],fov:35.7};
+    }
+    if(id===1) {
+      return {eye:[mix(-1.00,1.12,e),mix(-.77,-.12,e),mix(9.98,9.35,e)],
+              aim:[mix(-.31,.54,e),mix(.02,.72,e),.12],fov:55};
+    }
+    const angle=mix(-.49,.275,e), d=mix(11.83,11.48,e);
+    return {eye:[d*sin(angle),mix(2.40,1.32,e),d*cos(angle)],aim:[mix(.05,.72,e),.36,.04],fov:51.0};
+  }
+  const attribSize=[3,3,4,2,4], attribOffset=[0,3,6,10,12];
+  function drawGroups(groups,models,prog) {
+    for(let i=0;i<groups.length;i++) {
+      const mesh=groups[i].mesh;
+      gl.bindBuffer(gl.ARRAY_BUFFER,mesh.buffer);
+      prog.attributes.forEach((a,k)=>{
+        if(a<0) return;
+        gl.enableVertexAttribArray(a);
+        gl.vertexAttribPointer(a,attribSize[k],gl.FLOAT,false,STRIDE*4,attribOffset[k]*4);
+      });
+      gl.uniformMatrix4fv(prog.uniforms.uModel,false,models[i]);
+      gl.drawArrays(gl.TRIANGLES,0,mesh.count);
+    }
+    for(const a of prog.attributes) if(a>=0) gl.disableVertexAttribArray(a);
+  }
+  let shadowScene=-1;
+  function draw(time) {
+    const {id,local,progress}=shotAt(time);
+    const cam=camera(id,progress), groups=scenes[id];
+    const models=groups.map(g=>g.model?g.model(local):identity);
+    if(id!==0 || shadowScene!==id) {
+      gl.bindTexture(gl.TEXTURE_2D,null);
+      gl.bindFramebuffer(gl.FRAMEBUFFER,shadowTarget);
+      gl.viewport(0,0,shadowSize,shadowSize); gl.enable(gl.DEPTH_TEST);
+      gl.clearColor(1,1,1,1); gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
+      gl.useProgram(depth.handle);
+      gl.uniform1f(depth.uniforms.uSeconds,local);
+      gl.uniformMatrix4fv(depth.uniforms.uLightVP,false,lightVP[id]);
+      drawGroups(groups,models,depth); shadowScene=id;
+    }
+    gl.bindFramebuffer(gl.FRAMEBUFFER,null); gl.viewport(0,0,canvas.width,canvas.height);
+    gl.clear(gl.DEPTH_BUFFER_BIT); gl.disable(gl.DEPTH_TEST);
+    gl.useProgram(back.handle);
+    gl.bindBuffer(gl.ARRAY_BUFFER,screenBuffer); gl.enableVertexAttribArray(screenAttr);
+    gl.vertexAttribPointer(screenAttr,2,gl.FLOAT,false,0,0);
+    gl.uniform1f(back.uniforms.uScene,id); gl.uniform1f(back.uniforms.uProgress,progress);
+    gl.drawArrays(gl.TRIANGLES,0,3); gl.disableVertexAttribArray(screenAttr);
+
+    gl.enable(gl.DEPTH_TEST); gl.useProgram(surface.handle);
+    const u=surface.uniforms;
+    const vp=matrixProduct(perspective(cam.fov,9/16),lookAt(cam.eye,cam.aim));
+    gl.uniformMatrix4fv(u.uVP,false,vp); gl.uniformMatrix4fv(u.uLightVP,false,lightVP[id]);
+    gl.uniform3fv(u.uSun,lights[id]); gl.uniform3fv(u.uEye,cam.eye);
+    gl.uniform1f(u.uScene,id); gl.uniform1f(u.uSeconds,local); gl.uniform1f(u.uTexel,1/shadowSize);
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D,depthTexture); gl.uniform1i(u.uDepth,0);
+    drawGroups(groups,models,surface);
+  }
+  // Each pose is analytic. A still can be rendered directly without replaying earlier GPU frames.
+  const rawTime = (new URLSearchParams(location.search).get('t') || '').trim();
+  const requestedTime = Number.parseFloat(rawTime);
+  const validTime = rawTime !== '' && Number.isFinite(requestedTime) && requestedTime >= 0;
+  const reduced = rawTime === '' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const stillTime = validTime ? requestedTime :
+    (reduced ? Number(document.documentElement.dataset.reducedMotionT) : null);
+  let lastTime = stillTime ?? 0;
+  function resize() {
+    const bounds=canvas.getBoundingClientRect();
+    const scale=min(window.devicePixelRatio||1,2,1920/max(1,bounds.height));
+    canvas.width=max(1,Math.round(bounds.width*scale)); canvas.height=max(1,Math.round(bounds.height*scale));
+    draw(lastTime);
+  }
+  resize();
+  window.addEventListener('resize',resize);
+  if (stillTime !== null) return;
+  const start=performance.now();
+  function frame(stamp) {
+    lastTime=max(0,(stamp-start)/1000);
+    draw(lastTime);
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+})();
+
+</script>
+</body>
+</html>

@@ -1,0 +1,1110 @@
+<!doctype html>
+<html lang="zh-CN" data-reduced-motion-t="6">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="dark">
+  <title>遗迹空间习作</title>
+  <style>
+* { box-sizing: border-box; }
+html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #0a0b0b; }
+body { display: grid; place-items: center; }
+main { width: min(100vw, 56.25vh); aspect-ratio: 9 / 16; }
+@supports (height: 100dvh) {
+  main { width: min(100vw, 56.25dvh); }
+}
+canvas { width: 100%; height: 100%; display: block; }
+
+</style>
+</head>
+<body>
+  <main aria-label="十二秒的工业废墟空间习作">
+    <canvas id="stage" role="img" aria-label="高窗混凝土大厅、坍塌街巷与水汽中的锈蚀法兰，三个机位循环播放"></canvas>
+  </main>
+  <script>
+/* FallArt 约定：URL 参数 ?t=<秒> 跳到该时间点并暂停；?t= 不带值或没有该参数时正常播放。
+   做法：接管 performance.now 与 requestAnimationFrame，用虚拟时钟从 0 快进到 t（不改 demo 自身逻辑）。 */
+(function () {
+  var q = new URLSearchParams(location.search);
+  if (!q.has('t')) return;
+  var raw = (q.get('t') || '').trim();
+  if (raw === '') return;
+  var target = parseFloat(raw);
+  if (!isFinite(target) || target < 0) return;
+  var STEP = 1000 / 30, targetMs = target * 1000;
+  var vnow = 0, frozen = false, cbs = new Map(), nextId = 1;
+  var nativeRAF = window.requestAnimationFrame.bind(window);
+  performance.now = function () { return vnow; };
+  if (window.Date) { var base = Date.now(); Date.now = function () { return base + vnow; }; }
+  window.requestAnimationFrame = function (cb) { var id = nextId++; cbs.set(id, cb); return id; };
+  window.cancelAnimationFrame = function (id) { cbs.delete(id); };
+  function runFrame() { var list = Array.from(cbs.values()); cbs.clear(); list.forEach(function (cb) { try { cb(vnow); } catch (e) { console.error(e); } }); }
+  function advance() {
+    if (vnow >= targetMs) { frozen = true; runFrame(); return; }
+    vnow = Math.min(targetMs, vnow + STEP);
+    runFrame();
+    setTimeout(advance, 0);
+  }
+  function start() { setTimeout(advance, 0); }
+  if (document.readyState === 'complete') start(); else window.addEventListener('load', start);
+})();
+
+</script>
+  <script>
+/* FallArt 约定：响应 prefers-reduced-motion。
+   系统开启「减弱动效」时：demo 停在代表帧（data-reduced-motion-t，默认 6 秒）并暂停；未开启时不改变 demo 行为。
+   做法与 seek.js 相同：接管 performance.now / requestAnimationFrame，用虚拟时钟从 0 快进到代表帧后冻结。
+   若 URL 带 ?t=<秒>（seek.js 接管），本脚本不介入。 */
+(function () {
+  var q = new URLSearchParams(location.search);
+  if (q.has('t') && (q.get('t') || '').trim() !== '') return;
+  var mq = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+  if (!mq || !mq.matches) return;
+  var attr = document.documentElement.getAttribute('data-reduced-motion-t');
+  var target = parseFloat(attr);
+  if (!isFinite(target) || target < 0) target = 6;
+  var STEP = 1000 / 30, targetMs = target * 1000;
+  var vnow = 0, cbs = new Map(), nextId = 1;
+  performance.now = function () { return vnow; };
+  window.requestAnimationFrame = function (cb) { var id = nextId++; cbs.set(id, cb); return id; };
+  window.cancelAnimationFrame = function (id) { cbs.delete(id); };
+  function runFrame() { var list = Array.from(cbs.values()); cbs.clear(); list.forEach(function (cb) { try { cb(vnow); } catch (e) { console.error(e); } }); }
+  function markPausedUI() {
+    // 统一把播放控件显示成暂停态（各 demo 的控件写法不同，这里按常见约定逐一设置）
+    try {
+      document.body.classList.add('paused');
+      var btns = document.querySelectorAll('#play, #playback, .play-toggle');
+      btns.forEach(function (b) {
+        b.classList.add('paused');
+        b.setAttribute('data-paused', 'true');
+        var zh = /[\u4e00-\u9fff]/.test(b.getAttribute('aria-label') || '');
+        var lab = zh ? '继续播放' : 'Play';
+        b.setAttribute('aria-label', lab); b.title = lab;
+      });
+      document.querySelectorAll('#status, .status, #live-label, #play-label').forEach(function (el) {
+        el.setAttribute('data-paused', '');
+        var leaf = el.children.length ? el.lastElementChild : el;
+        var t = (leaf.textContent || '').trim();
+        if (/^(Playing|Live|PLAYING)$/i.test(t)) leaf.textContent = 'Paused';
+        else if (/^(Pause|PAUSE)$/.test(t)) leaf.textContent = 'Still';
+      });
+    } catch (e) { console.error(e); }
+  }
+  function advance() {
+    if (vnow >= targetMs) { runFrame(); document.documentElement.setAttribute('data-reduced-motion', 'frozen'); markPausedUI(); return; }
+    vnow = Math.min(targetMs, vnow + STEP);
+    runFrame();
+    setTimeout(advance, 0);
+  }
+  function start() { setTimeout(advance, 0); }
+  if (document.readyState === 'complete') start(); else window.addEventListener('load', start);
+})();
+
+</script>
+  <script>
+"use strict";
+
+const TAU = 2 * Math.PI;
+const add = (a, b) => [a[0]+b[0], a[1]+b[1], a[2]+b[2]];
+const sub = (a, b) => [a[0]-b[0], a[1]-b[1], a[2]-b[2]];
+const mul = (a, k) => [a[0]*k, a[1]*k, a[2]*k];
+const dot = (a, b) => a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
+const cross = (a, b) => [a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0]];
+const unit = a => mul(a, 1/(Math.hypot(...a) || 1));
+const mix = (a,b,t) => a+(b-a)*t;
+const clamp = (x, lo=0, hi=1) => Math.max(lo,Math.min(hi,x));
+function randomStream(seed) {
+  return function () {
+    seed = (Math.imul(1664525,seed) + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+}
+function basis(axis) {
+  const ref = Math.abs(axis[1]) > .91 ? [0,0,1] : [0,1,0];
+  const u = unit(cross(ref,axis));
+  return [u,unit(cross(axis,u))];
+}
+class Mesh {
+  constructor(seed) { this.tris=[]; this.random=randomStream(seed); }
+  rand(lo=0,hi=1) { return mix(lo,hi,this.random()); }
+  face(pts, material, tone=1, curved=null) {
+    const n = unit(cross(sub(pts[1],pts[0]),sub(pts[2],pts[0])));
+    for (let i=2;i<pts.length;i++) {
+      this.tris.push({a:pts[0],b:pts[i-1],c:pts[i],n,material,tone,curved});
+    }
+  }
+  block(c, u, v, w, mat, tone=1) {
+    const p=[];
+    for(let i=0;i<8;i++) p.push(add(add(add(c,mul(u,i&1?1:-1)),mul(v,i&2?1:-1)),mul(w,i&4?1:-1)));
+    for(const f of [[0,2,3,1],[4,5,7,6],[0,4,6,2],[1,3,7,5],[0,1,5,4],[2,6,7,3]]) {
+      this.face(f.map(i=>p[i]),mat,tone);
+    }
+  }
+  box(x,y,z,w,h,d,mat,tone=1) {
+    this.block([x,y,z],[w/2,0,0],[0,h/2,0],[0,0,d/2],mat,tone);
+  }
+  beam(a,b,w,h,mat,tone=1) {
+    const d=sub(b,a), [u,v]=basis(unit(d));
+    this.block(mul(add(a,b),.5),mul(u,w/2),mul(v,h/2),mul(d,.5),mat,tone);
+  }
+  tube(a,b,r,mat,sides=16,rEnd=r,caps=true,tone=1) {
+    const axis=unit(sub(b,a)), [u,v]=basis(axis), lo=[], hi=[];
+    const smooth = sides>=12 && r===rEnd ? {a,axis} : null;
+    for(let i=0;i<sides;i++){
+      const angle=TAU*i/sides, d=add(mul(u,Math.cos(angle)),mul(v,Math.sin(angle)));
+      lo.push(add(a,mul(d,r))); hi.push(add(b,mul(d,rEnd)));
+    }
+    for(let i=0;i<sides;i++){
+      const j=(i+1)%sides;
+      this.face([lo[i],lo[j],hi[j],hi[i]],mat,tone,smooth);
+    }
+    if(caps){this.face(lo,mat,tone); this.face(hi,mat,tone);}
+  }
+  // A swept path keeps the outer and inner radii continuous around a bend.
+  sweep(points,r,mat,sides=12,tone=1) {
+    let last, u;
+    for(let i=0;i<points.length;i++){
+      const tangent=unit(sub(points[Math.min(i+1,points.length-1)],points[Math.max(0,i-1)]));
+      u = u ? unit(sub(u,mul(tangent,dot(u,tangent)))) : basis(tangent)[0];
+      const v=unit(cross(tangent,u));
+      const ring=Array.from({length:sides},(_,j)=>add(points[i],add(mul(u,r*Math.cos(TAU*j/sides)),mul(v,r*Math.sin(TAU*j/sides)))));
+      if(last) for(let j=0;j<sides;j++){const k=(j+1)%sides;this.face([last[j],last[k],ring[k],ring[j]],mat,tone);}
+      last=ring;
+    }
+  }
+  wire(a,b,sag,r=.014,mat="wire",side=0) {
+    const pts=Array.from({length:19},(_,i)=>{
+      const t=i/18, bend=4*t*(1-t);
+      return [mix(a[0],b[0],t)+side*bend,mix(a[1],b[1],t)-sag*bend,mix(a[2],b[2],t)];
+    });
+    this.sweep(pts,r,mat,5);
+  }
+  debris(x,y,z,size,mat,tone=1) {
+    const n=Math.floor(this.rand(4,8)), lo=[],hi=[], phase=this.rand(0,TAU);
+    const sx=size*this.rand(.7,1.6), sz=size*this.rand(.45,1.15), h=size*this.rand(.35,.91);
+    for(let i=0;i<n;i++) {
+      const a=phase+TAU*(i+this.rand(-.18,.18))/n, k=this.rand(.72,1.16);
+      const dx=Math.cos(a)*sx*k, dz=Math.sin(a)*sz*k;
+      lo.push([x+dx,y,z+dz]);
+      hi.push([x+dx*.8+size*.12,y+h*this.rand(.28,1.15),z+dz*.82]);
+    }
+    const peak=[x+.12*sx,y+h*1.2,z-.09*sz];
+    for(let i=0;i<n;i++){const j=(i+1)%n;this.face([lo[i],lo[j],hi[j],hi[i]],mat,tone);this.face([hi[i],hi[j],peak],mat,tone);}
+  }
+}
+
+
+</script>
+  <script>
+"use strict";
+
+// One periodic, band-limited noise tile. All surface coordinates are in metres.
+const FIELD_SIZE=1024, FIELD_MASK=FIELD_SIZE-1;
+const rockNoise=new Float32Array(FIELD_SIZE*FIELD_SIZE);
+const randomGrid=new Float32Array(256*256);
+{
+  const r=randomStream(16073);
+  for(let i=0;i<randomGrid.length;i++) randomGrid[i]=r()*2-1;
+  let weight=.52;
+  for(let cells=16;cells<=1024;cells*=2) {
+    const step=FIELD_SIZE/cells, mask=cells-1;
+    const values=new Float32Array(cells*cells);
+    for(let i=0;i<values.length;i++)values[i]=r()*2-1;
+    for(let y=0;y<FIELD_SIZE;y++){
+      const gy=Math.floor(y/step), fy=(y%step)/step, sy=fy*fy*(3-2*fy);
+      const row=gy*cells,next=((gy+1)&mask)*cells;
+      for(let x=0;x<FIELD_SIZE;x++){
+        const gx=Math.floor(x/step), j=(gx+1)&mask, fx=(x%step)/step, sx=fx*fx*(3-2*fx);
+        rockNoise[y*FIELD_SIZE+x]+=weight*mix(mix(values[row+gx],values[row+j],sx),mix(values[next+gx],values[next+j],sx),sy);
+      }
+    }
+    weight*=.54;
+  }
+}
+function field(u,v) {
+  const x=u*64, y=v*64, i=Math.floor(x),j=Math.floor(y);
+  const a=i&FIELD_MASK, b=(i+1)&FIELD_MASK, row=(j&FIELD_MASK)*FIELD_SIZE, next=((j+1)&FIELD_MASK)*FIELD_SIZE;
+  return mix(mix(rockNoise[row+a],rockNoise[row+b],x-i),mix(rockNoise[next+a],rockNoise[next+b],x-i),y-j);
+}
+function grain(u,v) {return randomGrid[(Math.floor(u)&255)+((Math.floor(v)&255)<<8)];}
+const fract=x=>x-Math.floor(x);
+function seam(v) {const f=fract(v);return Math.min(f,1-f);}
+const pigments={
+  skin:[105,105,97], concrete:[132,130,119], fracture:[133,127,114], lime:[180,179,165],
+  brick:[111,102,90], whitebrick:[164,164,150], darkbrick:[98,92,80],
+  street:[107,105,93], floor:[128,126,114], soot:[54,56,52],
+  rust:[107,81,70], pipe:[93,91,80], flange:[116,99,88], cut:[145,126,101],
+  bore:[52,48,39], iron:[70,72,66], wire:[52,52,47], zinc:[133,136,126],
+  pane:[106,117,111], milkglass:[212,214,202], dark:[38,42,39],
+  wood:[106,100,83], cloth:[49,51,47], boot:[34,35,33], chalk:[182,178,158]
+};
+const swatch=[0,0,0];
+function surface(tri,x,y,z,nx,ny,nz,foot,scene) {
+  const mat=tri.material, base=pigments[mat];
+  const flat=Math.abs(ny)>.76;
+  const u=flat?x:(Math.abs(nx)>Math.abs(nz)?z:x);
+  const v=flat?z:y;
+  const broad=field(u*.26+12.1,v*.26-3.2);
+  const body=field(u*1.22+.75,v*1.22);
+  const grit=field(u*10.1,v*10.1+5.9);
+  const micro=grain(u*157,v*157)*clamp(1-foot*14);
+  const run=field(u*3.7+1.7,v*.126+.8);
+  let value=body*13+grit*10+micro*3, warm=0;
+  if(mat==="skin" || mat==="concrete" || mat==="lime" || mat==="fracture") {
+    const worn=body*.59+broad*.85+grit*.27+micro*.055;
+    const peeling=clamp((worn-(mat==="skin"?.10:-.17))*16);
+    value+=broad*38+grit*13+micro*5;
+    if(mat==="skin"){
+      // The old finishing coat survives in islands above a mineral tide line.
+      const tide=5.9+broad*2.9+body*.85;
+      const salt=clamp((tide-y)*1.15+.38);
+      value+=peeling*(33+45*salt)-15+salt*12;
+      const lip=1-clamp(Math.abs(worn-.10)*28);
+      value-=lip*17;
+      if(scene===0 && !flat){
+        const joint=seam((x+6.58+.026*body)/3.09)*3.09;
+        const fall=12.39-y,thread=field(x*24+body*.32,y*.23);
+        const reach=2.81+field(x*.78,1.4)*2.05;
+        const leak=clamp(1-joint/(.255+.05*run))*clamp(fall*4)*clamp((reach-fall)*1.08);
+        value-=leak*(19+16*thread);
+        const sillScar=clamp(1-Math.abs(y-3.08-.014*body)/.026)*clamp((body+grit*.4+.26)*3.5);
+        value+=25*sillScar;
+        const wetEdge=clamp((.24+body*.14-y)*12);
+        value+=wetEdge*21;
+      }
+    }else if(mat==="lime")value+=peeling*12-(1-peeling)*36;
+    else if(mat==="fracture")value+=grain(u*43,v*43)*20+grit*21;
+    else value+=peeling*17-11;
+    if(!flat){
+      const wash=clamp((run+.20*broad-.14)*2.7);
+      value-=wash*(16+9*clamp(y/10));
+      warm+=wash*3;
+      const board=seam((v+.008*body)/1.12)*1.12;
+      const vert=seam((u+.011*body)/3.12)*3.12;
+      value-=clamp(1-Math.min(board,vert)/(.009+foot*.28))*18;
+      const hx=seam((u+.21)/1.56)*1.56, hy=seam((v+.28)/1.12)*1.12;
+      const tie=Math.hypot(hx,hy);
+      value-=clamp((.027-tie)/(.01+foot))*28;
+      // Fine oxide trails originate at water pockets under the form ties.
+      const below=fract((-v-.28)/1.12);
+      warm+=clamp(1-hx/.025)*clamp(1-below/.46)*7;
+      value-=clamp(1-hx/.022)*clamp(1-below/.5)*8;
+      value-=clamp((1.5-y)*.64+body*.5)*21;
+    }
+  }else if(mat==="whitebrick" || mat==="brick" || mat==="darkbrick") {
+    const h=mat==="darkbrick"?.102:.095, w=mat==="darkbrick"?.32:.298;
+    const vv=v+.013*body+.003*grit;
+    const row=Math.floor(vv/h);
+    const uu=u+.5*w*(row&1)+.012*grain(3,row);
+    const joint=Math.min(seam(uu/w)*w,seam(vv/h)*h);
+    const mortar=clamp((.010+.003*grit-joint)/(.004+foot*.48)+.35);
+    const fired=grain(Math.floor(uu/w),row);
+    const skin=clamp((broad*.79+body*.4+grit*.22-.05)*9);
+    value+=broad*25+fired*17+micro*4;
+    if(mat==="whitebrick")value+=16-skin*(42+fired*9)-mortar*14;
+    else {value+=mortar*(26-fired*12);warm+=fired*4;}
+    value-=clamp(1-Math.abs(joint-.014)/(.005+foot*.16))*9;
+    value+=run*12-clamp((1.4-y)*.7+body*.6)*32;
+  }else if(mat==="street" || mat==="floor"){
+    value+=broad*30+body*12+grit*16+micro*4;
+    if(mat==="street"){
+      const row=Math.floor((v+body*.012)/.27);
+      const uu=u+(row&1)*.219+.01*body;
+      const joint=Math.min(seam(uu/.438)*.438,seam((v+body*.015)/.27)*.27);
+      const cobble=clamp((broad+.48*body+.3*grit+.12)*6);
+      value+=cobble*(14+grain(uu/.438,row)*13-clamp((.024-joint)*70)*39);
+      const puddle=clamp((-broad-body*.32-.36)*18);
+      value+=puddle*(14+field(u*.35,v*9)*5)-clamp((Math.abs(x)-2.8)*.65)*19;
+    }else{
+      value-=clamp(1-Math.min(seam(x/4)*4,seam(z/4.8)*4.8)/(.014+foot*.5))*24;
+      value-=clamp((broad+body*.3-.11)*7)*19;
+      if(scene===0){
+        const dx=x-2.05,dz=z-21.34;
+        value-=25*Math.exp(-dx*dx*6-dz*dz*5);
+        value-=13*Math.exp(-Math.max(0,23-z)*2);
+      }
+    }
+  }else if(["pipe","flange","cut","rust","iron","zinc","bore"].includes(mat)){
+    // Axial streaks are continuous around cylinders; rust lifts in tightly edged scales.
+    const uu=(x*.84+z*.53), vv=y+z*.14;
+    const oxideNoise=field(uu*.98+3,vv*1.15)*.54+broad*.55+grit*.30+run*.20;
+    const threshold=mat==="zinc"?.28:mat==="pipe"?.07:mat==="cut"?.22:-.10;
+    const oxide=clamp((oxideNoise-threshold)*10);
+    const edge=clamp(1-Math.abs(oxideNoise-threshold)*20);
+    value+=broad*22+run*13+micro*5;
+    value+=oxide*(-20+grit*33)+edge*9;
+    warm+=oxide*(mat==="bore"?5:14)+Math.max(0,run)*6;
+    if(mat==="rust"){value+=body*16;warm+=4;}
+    if(mat==="cut" || mat==="flange") value+=Math.sin((u*.93+v*.37)*182)*1.6*clamp(1-foot*25);
+    if(mat==="bore")value*=.54;
+  }else if(mat==="milkglass"){
+    value=clamp((v-12)/5)*-44+body*3+run*9+micro*1.5;
+    const mesh=Math.min(seam((u+.27*v)*12),seam((u-.27*v)*12));
+    value-=clamp(1-mesh/.08)*3;
+  }else if(mat==="pane")value=broad*14+run*11+v*.6;
+  else if(mat==="wood")value+=field(u*2.5,v*27)*23+broad*12;
+  else if(mat==="cloth" || mat==="boot")value*=.38;
+  swatch[0]=Math.max(6,(base[0]+value+warm)*tri.tone);
+  swatch[1]=Math.max(6,(base[1]+value-.19*warm)*tri.tone);
+  swatch[2]=Math.max(6,(base[2]+value-.84*warm)*tri.tone);
+  return swatch;
+}
+
+
+</script>
+  <script>
+"use strict";
+
+function figure(m,x,z,walking=false) {
+  // A folded coat, hood and boots. There is no facial surface or portrait detail.
+  const shift=walking?.15:0;
+  const p=(a,b,c)=>[x+a,b,z+c];
+  for(const s of [-1,1]){
+    const knee=p(s*.104,.48,s*shift-.025), ankle=p(s*.122,.12,s*shift*1.5);
+    m.tube(p(s*.088,.91,0),knee,.106,"cloth",8,.08,true,.88);
+    m.tube(knee,ankle,.081,"cloth",8,.061,true,.82);
+    m.beam(ankle,p(s*.128,.069,s*shift*1.5-.14),.135,.105,"boot");
+  }
+  const rings=[[.80,.212,.137],[.91,.195,.131],[1.24,.191,.12],[1.38,.222,.105],[1.45,.13,.09]];
+  let last;
+  for(const [h,w,d] of rings){
+    const row=Array.from({length:12},(_,i)=>p(w*Math.cos(i*TAU/12),h+.014*Math.sin(i*2),d*Math.sin(i*TAU/12)));
+    if(last)for(let i=0;i<12;i++){const j=(i+1)%12;m.face([last[i],last[j],row[j],row[i]],"cloth",.85+.085*Math.cos(i*2.1));}
+    last=row;
+  }
+  for(const s of [-1,1]){
+    const elbow=p(s*.243,1.13,-s*shift*.4),hand=p(s*.25,.87,-.035-s*shift*.7);
+    m.tube(p(s*.186,1.348,0),elbow,.08,"cloth",9,.069);
+    m.tube(elbow,hand,.068,"cloth",9,.049);
+    m.tube(hand,add(hand,[0,-.09,0]),.043,"boot",8,.028);
+  }
+  m.tube(p(0,1.39,0),p(0,1.53,0),.097,"boot",12,.086);
+  m.tube(p(0,1.475,-.012),p(-.013,1.62,0),.078,"cloth",12,.110);
+  m.tube(p(-.013,1.62,0),p(-.018,1.723,.012),.112,"cloth",12,.065);
+  m.tube(p(-.018,1.723,.012),p(-.018,1.738,.012),.065,"cloth",12,.037);
+}
+function wallCracks(m,x,y,z,length,count=1) {
+  for(let n=0;n<count;n++){
+    let a=[x+m.rand(-.4,.4),y+m.rand(-.2,.2),z];
+    const steps=13;
+    for(let k=0;k<steps;k++){
+      const b=[a[0]+m.rand(-.14,.14),a[1]-length*m.rand(.6,1.4)/steps,z];
+      const w=m.rand(.004,.012);
+      m.face([a,[a[0]+w,a[1],z],[b[0]+w*.6,b[1],z],b],"soot",m.rand(1.1,1.4));
+      if(k===5 || k===9)m.face([b,[b[0]+w,b[1],z],[b[0]+m.rand(-.4,.4),b[1]-.2,z]],"soot",1.35);
+      a=b;
+    }
+  }
+}
+function hall(){
+  const m=new Mesh(1601);
+  m.box(0,-.20,11,34,.4,48,"floor");
+  m.box(-4.64,6.20,11,.90,12.4,25,"lime",.94);
+  m.box(-4.64,18.49,11,.90,3.93,25,"concrete",.79);
+  for(let j=0;j<6;j++){
+    const z=1.10+j*3.87;
+    m.box(-4.53,14.50,z,.08,4.14,3.85,"pane",1.09);
+    m.box(-4.40,14.50,z+1.92,.23,4.19,.095,"iron");
+  }
+  m.box(-4.32,12.40,11,.54,.19,25,"concrete",.86);
+  m.box(11.45,9.1,12,.9,18.2,26,"skin");
+  // The window band is a real opening in the concrete shell.
+  m.box(2,6.2,23.44,18.9,12.4,.88,"skin");
+  m.box(2,18.52,23.44,18.9,3.94,.88,"concrete",.78);
+  m.box(2,12.37,22.92,18.8,.21,.67,"concrete",.91);
+  m.box(2,16.69,22.98,18.8,.28,.69,"concrete",.84);
+  for(let j=0;j<6;j++){
+    const x=-6.58+j*3.09;
+    m.box(x+1.545,14.53,23.42,3.085,4.10,.042,"milkglass",m.rand(.95,1.07));
+    m.box(x,14.53,23.11,.107,4.16,.27,"iron",.94);
+    m.box(x+1.55,15.89,23.19,3.07,.047,.105,"zinc",.87);
+    m.box(x+.067,14.53,23.12,.021,4.15,.15,"zinc",1.03);
+  }
+  for(const y of [12.52,16.55]) m.box(2,y,23.14,18.8,.109,.30,"iron");
+  for(const z of [2.1,9.9,17.7]){
+    m.box(-4.18,7.7,z,.35,15.4,.56,"concrete",.90);
+    m.box(-4.02,13.17,z,.53,.42,.76,"skin");
+    m.box(-4.06,15.84,z,.88,2.9,.76,"concrete",.82);
+  }
+  m.box(2,20.15,10.8,23,.68,28,"soot");
+  for(const z of [5,11,17.6,23])m.box(2,19.44,z,20,1.28,.68,"concrete",.70);
+  // A sealed maintenance opening and a buckled louvre sit low on the huge wall.
+  const hx=-1.52;
+  m.box(hx,5.12,22.93,2.89,4.25,.20,"concrete",1.06);
+  m.box(hx,5.16,22.805,2.61,3.97,.08,"dark",.83);
+  for(let j=0;j<16;j++){
+    const y=3.34+j*.242, damaged=j>=6 && j<=9;
+    const end=damaged?.19+j*.014:1.28;
+    m.beam([hx-1.28,y,22.748],[hx+end,y+(damaged?-.09:0),22.749],.063,.185,"zinc",m.rand(.63,.83));
+    if(damaged)m.beam([hx+end,y-.09,22.74],[hx+.97,y-.22,22.56],.04,.156,"iron",.97);
+  }
+  for(const dx of [-1.36,1.36])m.box(hx+dx,5.14,22.69,.07,4.18,.13,"rust",.92);
+  m.wire([hx-1.23,7.32,22.72],[hx+.08,7.20,22.67],.24,.012);
+  m.sweep([[-3.81,12.35,22.87],[-3.86,9.1,22.89],[-3.77,6.37,22.86],[-3.86,2.11,22.88],[-3.67,.37,22.75],[-3.42,.031,22.44]],.022,"wire",7);
+  for(let i=0;i<20;i++)wallCracks(m,m.rand(-6.3,10.8),m.rand(1.4,12.3),22.993,m.rand(.38,2.27));
+  for(let j=0;j<130;j++){
+    const x=m.rand(-6.3,10),z=j<98?22.98-2.7*m.random()**3:m.rand(1,22);
+    m.debris(x,.002,z,m.rand(.014,.094),j%5?"concrete":"rust",m.rand(.61,1.03));
+  }
+  const looseCable=Array.from({length:43},(_,i)=>[-2.8+.093*i+.54*Math.sin(i*.24),.022,16.1+.38*Math.sin(i*.35)+.026*i]);
+  m.sweep(looseCable,.016,"wire",6);
+  figure(m,2.05,21.34);
+  return {m,eye:[-.94,1.38,-.72],aim:[.68,8.12,22.8],fov:52,light:[-.59,.75,.37],type:0,
+    // The dust shaft crosses the opening obliquely.
+    air:[.13,.57],fog:[159,161,153],fogRate:.0016};
+}
+
+function windowFrame(m,side,along,base,w,h,wallX,boarded=false){
+  const x=wallX+side*.038;
+  m.box(x,base+h/2,along,.10,h,w,"dark",.82);
+  for(const dz of [-w/2,w/2])m.box(x+side*.07,base+h/2,along+dz,.17,h+.16,.10,"iron");
+  m.box(x+side*.10,base-.04,along,.30,.144,w+.32,"concrete");
+  m.box(x+side*.045,base+h+.04,along,.16,.118,w+.21,"concrete",.92);
+  if(boarded){
+    for(let j=0;j<5;j++)m.box(x+side*.09,base+h/2,along+(j-2)*w/5,.055,h-.12,w*.186,"wood",m.rand(.72,1.13));
+    m.beam([x+side*.16,base+.20,along-w*.46],[x+side*.16,base+h*.79,along+w*.45],.06,.15,"wood",.92);
+  }else{
+    for(let j=0;j<3;j++)for(let k=0;k<2;k++){
+      if(m.random()<.26)continue;
+      m.box(x+side*.057,base+h*(k+.5)/2,along+w*((j+.5)/3-.5),.05,h*.47,w*.30,"pane",m.rand(.49,.89));
+    }
+    m.box(x+side*.12,base+h*.5,along,.085,.046,w,"iron");
+  }
+}
+function truss(m,a,b,height,bays,mat="iron"){
+  const lift=[0,height,0];
+  for(const d of [0,height])m.beam(add(a,[0,d,0]),add(b,[0,d,0]),.11,.123,mat);
+  for(let j=0;j<bays;j++){
+    const p=add(a,mul(sub(b,a),j/bays)),q=add(a,mul(sub(b,a),(j+1)/bays));
+    m.beam(p,add(p,lift),.065,.078,mat);
+    m.beam(j%2?add(p,lift):p,j%2?q:add(q,lift),.068,.081,mat);
+  }
+}
+function alley(){
+  const m=new Mesh(1602);
+  m.box(0,-.25,34,63,.5,107,"street");
+  // Left shell. Missing courses, exposed slab noses and deep empty bays share real depth.
+  const edge=-4.45, start=3.4, span=4.22, story=3.22, bays=7;
+  const levels=[6,5,5,6,4,3,3];
+  for(let b=0;b<bays;b++){
+    const z=start+b*span, levelsHere=levels[b];
+    m.box(edge-.20,levelsHere*story/2,z,.56,levelsHere*story+.38,.46,"concrete",.94);
+    for(let f=0;f<=levelsHere;f++){
+      const floorY=f*story;
+      m.box(edge-3.13,floorY+.11,z+span/2,6.64,.25,span+.02,"concrete",m.rand(.78,.99));
+      if(f===levelsHere){
+        for(let n=0;n<4;n++){
+          const p=[edge-.14+m.rand(-.12,.12),floorY+.22,z+m.rand(-.13,.13)];
+          m.sweep([p,add(p,[0,m.rand(.21,.50),0]),add(p,[m.rand(-.24,.21),m.rand(.54,.96),m.rand(-.16,.16)])],.013,"rust",5);
+        }
+        continue;
+      }
+      const h=story-.29, front=edge-.47, lower=floorY+.24;
+      m.box(edge-5.96,lower+h/2,z+span*.5,.32,h,span,"darkbrick",.69);
+      m.box(edge-3.1,lower+h/2,z+.07,5.55,h,.20,"darkbrick",.80);
+      const broken=(b+2*f)%4!==1 || f===levelsHere-1;
+      const mat=(b+f)%6?"brick":"lime";
+      if(broken){
+        const columns=9;
+        const cut=m.rand(2,5), slope=m.rand(.17,.52);
+        for(let j=0;j<columns;j++){
+          const height=clamp(.25+Math.max(0,Math.abs(j-cut)-.85)*slope+m.rand(-.24,.17)+((b+f)%3===0?1.04:0),.10,h);
+          const ch=Math.min(h,Math.ceil(height/.14)*.14);
+          m.box(front,lower+ch/2,z+.22+(j+.5)*(span-.41)/columns,.28,ch,(span-.41)/columns+.002,mat,m.rand(.92,1.03));
+          if(ch<h-.1 && j%3===0)m.debris(front,lower+ch,z+.22+(j+.5)*(span-.41)/columns,.144,"fracture");
+        }
+        if((b+f)%3===0)m.beam([front,lower+.6,z+.29],[front-.22,lower+h-.09,z+span-.35],.081,.12,"wood",.84);
+      }else{
+        m.box(front,lower+h/2,z+span/2,.28,h,span-.39,mat);
+        if(f>0)windowFrame(m,1,z+span*.57,lower+.81,1.43,1.53,front+.16,(b+f)%3===0);
+      }
+    }
+  }
+  // Two continuous right-hand street elevations and a parapet with a drip edge.
+  for(const [z0,z1,h] of [[-2,22.4,15.9],[22.45,39.8,9.7]]){
+    const x=4.13, len=z1-z0, zc=(z0+z1)/2;
+    m.box(x+.28,3.38,zc,.56,6.76,len,"whitebrick",1.04);
+    m.box(x+.32,(h+6.76)/2,zc,.56,h-6.76,len,"darkbrick",.92);
+    m.box(x+.04,6.79,zc,.28,.15,len+.04,"lime",.91);
+    m.box(x+.21,h+.06,zc,.74,.21,len+.13,"concrete",.79);
+    m.box(x+.28,h/2,z1+.09,.6,h,.18,"brick");
+    for(let z=z0+3.20;z<z1-.6;z+=4.17){
+      windowFrame(m,-1,z,7.84,1.66,2.07,4.15,m.random()<.22);
+      if(h>13)windowFrame(m,-1,z,12.2,1.62,1.82,4.15,m.random()<.3);
+    }
+  }
+  for(const z of [6.7,17.9,28.6]){
+    const x=3.91;
+    m.sweep([[x+.07,12.94,z],[x,12.64,z],[x,7.14,z],[x-.10,6.81,z],[x-.10,.42,z],[x-.17,.22,z-.13]],.072,"zinc",13);
+    for(const y of [.87,3.68,6.32,9.13,12.1]){
+      m.tube([x-(y<7?.10:0),y-.033,z],[x-(y<7?.10:0),y+.033,z],.086,"iron",15);
+    }
+  }
+  windowFrame(m,-1,12.26,2.61,1.63,2.14,4.11,true);
+  windowFrame(m,-1,20.15,2.88,.92,1.29,4.11);
+  m.box(4.06,1.65,26.24,.19,3.27,2.13,"iron",.84);
+  for(let i=0;i<10;i++)m.box(3.946,1.62,25.31+.201*i,.037,3.15,.065,"zinc",.73);
+  for(const z of [5.2,11.50,21.16,32.6])m.box(4.10,.16,z,.25,.32,.90,"concrete",.80);
+  // A distant enclosed conveyor crosses the lane. Glazing is broken in a few bays.
+  const bridge=33.7;
+  m.box(-.10,5.52,bridge,9.77,.25,2.24,"concrete",.86);
+  m.box(-.10,7.69,bridge,9.84,.20,2.36,"zinc",.86);
+  for(const z of [bridge-1.01,bridge+1.01]){
+    truss(m,[-4.94,5.66,z],[4.74,5.66,z],1.90,9);
+    for(let i=0;i<9;i++){
+      const x=-4.94+(i+.5)*9.68/9;
+      if(i%4!==1)m.box(x,6.91,z+.05,1.00,1.23,.022,"pane",m.rand(.55,.92));
+      m.box(x,5.91,z+.05,1.05,.49,.027,"zinc",m.rand(.78,1.09));
+    }
+  }
+  for(const side of [-1,1]){
+    for(let j=0;j<5;j++){
+      const z=40+j*5.0, x=side*(4.2+m.rand(-.32,1.7)),h=m.rand(5.2,11.3);
+      m.box(x+side*2.54,h/2,z,5.1,h,4.97,j%2?"concrete":"whitebrick",.89);
+      m.box(x+side*2.45,h+.06,z,5.36,.18,5.22,"iron");
+      for(let f=1;f<h-1.6;f+=2.8)windowFrame(m,-side,z,f,1.76,1.54,x);
+    }
+  }
+  m.box(.9,4.7,70,19.3,9.4,5.0,"lime",.88);
+  for(let j=0;j<8;j++)m.box(-7+j*2.04,5.3,67.46,1.19,2.36,.12,"pane",.73);
+  m.tube([-2.2,8.9,68],[-2.2,21.8,68],.77,"brick",30,.44);
+  m.tube([-2.2,21.6,68],[-2.2,21.98,68],.55,"concrete",28);
+  m.tube([2.3,10,58],[2.3,11.9,58],1.20,"zinc",28);
+  for(const xx of [1.57,3.02])for(const zz of [57.4,58.6])m.beam([xx,7.8,zz],[xx,10,zz],.074,.074,"iron");
+  for(let j=0;j<5;j++){
+    const z=15+j*8.05;
+    m.wire([-4.42,8.9+Math.sin(j),z],[4.02,8.1+j*.29,z+2.15],.62+j*.10,.013);
+  }
+  m.wire([-4.4,8.9,15],[-4.55,9.8,31.2],.87,.021);
+  // Bricks settle along both kerbs. Larger fragments anchor the fine shingle.
+  for(let i=0;i<1100;i++){
+    const side=m.random()<.55?-1:1, z=m.rand(1.9,46);
+    const bound=side<0?4.28:3.99;
+    const scatter=m.random()**2.55;
+    const x=side*(bound-scatter*(1.25+.59*Math.sin(z*.72+side)));
+    const size=m.rand(.029,.245)*(1-.38*scatter);
+    const mat=["fracture","brick","concrete","chalk","darkbrick"][Math.floor(m.rand(0,5))];
+    m.debris(x,.012+(1-scatter)**5*.14*(.6+.4*Math.cos(z*.7)),z,size,mat,m.rand(.7,1.17));
+  }
+  for(let j=0;j<160;j++)m.debris(m.rand(-3.6,3.5),.002,m.rand(2.9,32),m.rand(.012,.070),"fracture",m.rand(.6,1.06));
+  for(let j=0;j<28;j++){
+    const z=m.rand(5,30),s=j%2?1:-1,x=s*m.rand(2.7,4.0);
+    m.beam([x,.06,z],[x-s*m.rand(.13,.95),m.rand(.04,.45),z+m.rand(.65,2.1)],m.rand(.06,.16),m.rand(.03,.07),j%4?"wood":"rust");
+  }
+  for(let j=0;j<75;j++){
+    const s=j%2?1:-1,offset=m.random();
+    m.debris(s*(1.12+offset*1.96),.004,5.3+offset*2.4+m.rand(-.89,.89),m.rand(.031,.164),"fracture",m.rand(.65,1.13));
+  }
+  const pole=[-3.62,0,23.7];
+  m.tube(pole,[-3.48,8.81,23.7],.084,"zinc",14,.053);
+  m.beam([-3.48,8.78,23.7],[-1.19,8.92,23.53],.067,.095,"iron");
+  m.box(-1.28,8.85,23.53,.51,.12,.20,"zinc",.79);
+  m.box(.76,.009,7.35,.51,.02,.88,"dark");
+  for(let j=0;j<10;j++)m.box(.76,.027,6.96+j*.086,.50,.025,.031,"iron");
+  figure(m,-1.04,16.2,true);
+  return {m,eye:[.24,1.64,-1.62],aim:[1.22,4.20,26.6],fov:57,light:[-.49,.75,.46],type:1,
+    air:[.51,.44],fog:[196,197,185],fogRate:.0086};
+}
+
+
+function openPipe(m,front,direction,r,length,count,finish="pipe") {
+  const axis=unit(direction), [u,v]=basis(axis);
+  const at=(x,y,d)=>add(front,add(mul(axis,d),add(mul(u,x),mul(v,y))));
+  const pt=(rad,a,d)=>at(rad*Math.cos(a),rad*Math.sin(a),d);
+  const ring=(inner,outer,d0,d1,material,tone=1)=>{
+    const n=count*8;
+    for(let j=0;j<n;j++){
+      const a=TAU*j/n,b=TAU*(j+1)/n;
+      m.face([pt(inner,a,d0),pt(inner,b,d0),pt(outer,b,d1),pt(outer,a,d1)],material,tone);
+    }
+  };
+  const outer=r*1.39, inner=r*.983, pitch=(outer+inner)*.5, thick=r*.146;
+  // Each bolt station is an annular sector with a circular hole cut through it.
+  // Map an O-shaped strip to the four edges of the sector, leaving the bore empty.
+  for(let k=0;k<count;k++){
+    const center=k*TAU/count,n=24;
+    const boundary=[],hole=[],back=[];
+    for(let j=0;j<n;j++){
+      const a=TAU*j/n, cs=Math.cos(a),sn=Math.sin(a),span=Math.max(Math.abs(cs),Math.abs(sn));
+      const radial=pitch+.5*(outer-inner)*cs/span, theta=center+Math.PI/count*sn/span;
+      const dx=r*.094*cs,dy=r*.094*sn;
+      const xx=(pitch+dx)*Math.cos(center)-dy*Math.sin(center);
+      const yy=(pitch+dx)*Math.sin(center)+dy*Math.cos(center);
+      boundary.push(pt(radial,theta,0));
+      hole.push(at(xx,yy,0)); back.push(at(xx,yy,thick));
+    }
+    for(let j=0;j<n;j++){
+      const l=(j+1)%n;
+      m.face([hole[j],hole[l],boundary[l],boundary[j]],"flange");
+      m.face([hole[j],back[j],back[l],hole[l]],"bore",.85);
+      m.face([back[j],back[l],add(boundary[l],mul(axis,thick)),add(boundary[j],mul(axis,thick))],"rust",.78);
+    }
+    if(k%7===2 || k%11===4){
+      const x=pitch*Math.cos(center), y=pitch*Math.sin(center);
+      m.tube(at(x,y,-.022*r),at(x,y,.18*r),.118*r,"cut",18);
+      m.tube(at(x,y,-.095*r),at(x,y,-.02*r),.126*r,"rust",6);
+      m.tube(at(x,y,-.13*r),at(x,y,-.092*r),.061*r,"cut",14);
+    }
+  }
+  ring(outer,outer,0,thick,"rust");
+  ring(outer-.012*r,outer,0,.018*r,"cut",1.08);
+  ring(inner,inner,-.019*r,0,"cut");
+  ring(.932*r,inner,-.019*r,-.019*r,"cut");
+  ring(.928*r,.932*r,.017*r,-.019*r,"bore");
+  ring(.916*r,.928*r,.017*r,.017*r,"flange");
+  ring(.916*r,.916*r,.017*r,length,"bore",.72);
+  m.tube(at(0,0,thick),at(0,0,length),r*1.035,finish,64,r*1.035,false);
+  m.tube(at(0,0,length),at(0,0,length+.025),r*1.035,"dark",58);
+  for(const offset of [.55,length*.56,length*.88]){
+    ring(r*1.041,r*1.064,offset,offset+.018,"cut",.77);
+    ring(r*1.064,r*1.041,offset+.018,offset+.046,"rust");
+  }
+}
+function elbowPipe(m,points,r,mat,sides=22) {
+  // Quadratic fillets at orthogonal fittings have the same diameter as the pipe.
+  const path=[points[0]], trims=[];
+  for(let i=1;i<points.length-1;i++){
+    const b=points[i],a=points[i-1],c=points[i+1];
+    const d=Math.min(r*1.77,Math.hypot(...sub(b,a))*.35,Math.hypot(...sub(c,b))*.35);
+    const enter=add(b,mul(unit(sub(a,b)),d)), leave=add(b,mul(unit(sub(c,b)),d));
+    path.push(enter);
+    for(let j=1;j<=9;j++){
+      const t=j/9,s=1-t;
+      path.push(add(add(mul(enter,s*s),mul(b,2*s*t)),mul(leave,t*t)));
+    }
+    trims.push([enter,unit(sub(b,a))],[leave,unit(sub(c,b))]);
+  }
+  path.push(points[points.length-1]);
+  m.sweep(path,r,mat,sides);
+  for(const [p,d] of trims)m.tube(add(p,mul(d,-.018)),add(p,mul(d,.018)),r*1.055,"rust",sides);
+}
+function valve(m,p,r) {
+  m.tube(add(p,[0,0,.04]),add(p,[0,0,-.24]),r*.19,"cut",12);
+  const pts=[];
+  for(let j=0;j<=36;j++)pts.push(add(p,[r*Math.cos(TAU*j/36),r*Math.sin(TAU*j/36),-.24]));
+  m.sweep(pts,r*.076,"rust",8);
+  for(let j=0;j<5;j++)m.beam(add(p,[0,0,-.24]),pts[Math.floor(j*36/5)],r*.064,r*.081,"rust");
+}
+function machinery(){
+  const m=new Mesh(1603);
+  m.box(0,-.21,8,20,.42,27,"floor",.60);
+  m.box(-5.9,4.2,8,.55,8.4,25,"skin",.76);
+  m.box(5.95,4.2,8,.55,8.4,25,"darkbrick",.80);
+  m.box(0,2,17.7,12,4,.55,"whitebrick",.70);
+  m.box(0,7.26,17.7,12,3.65,.55,"skin",.68);
+  m.box(0,4.72,17.8,12,1.44,.14,"pane",1.42);
+  for(let x=-5.8;x<6;x+=1.26)m.box(x,4.73,17.56,.07,1.52,.17,"iron");
+  m.box(0,8.25,8.3,16,.48,25,"concrete",.69);
+  for(const z of [1.5,5.5,9.5,13.5,17.5]){
+    m.box(0,7.75,z,12,.54,.145,"iron",.72);
+    for(const h of [7.46,8.04])m.box(0,h,z,12,.074,.369,"rust",.86);
+  }
+  // Back pressure vessels and their weight-bearing piers.
+  openPipe(m,[-2.42,1.52,7.35],[.18,.018,1],.92,5.5,16,"pipe");
+  openPipe(m,[-.59,1.23,10.2],[.08,.008,1],.64,4.1,14,"rust");
+  for(const [x,z,w,h] of [[-2.42,7.9,1.35,.82],[-2.02,11.9,1.30,.80],[-.61,10.6,.93,.8],[1.32,4.72,2,.95],[3.15,8.8,2.12,1.1]]){
+    m.box(x,h*.43,z,w+.29,h*.86,.76,"concrete",.62);
+    m.box(x,h*.91,z,w,.18,.67,"rust",.90);
+    m.box(x,h+.09,z,w*.75,.29,.50,"iron");
+  }
+  const foregroundStart=m.tris.length;
+  openPipe(m,[1.13,2.48,4.08],[.49,.068,1],1.50,7.6,24,"pipe");
+  for(let i=foregroundStart;i<m.tris.length;i++)m.tris[i].foreground=true;
+  // Overhead manifolds with bolted couplings, return bends and hanging brackets.
+  elbowPipe(m,[[-4.75,.2,10.6],[-4.75,4.84,10.6],[-2.40,4.84,10.6],[-2.40,4.84,6.5],[2.27,4.84,6.5],[2.27,2.8,6.5]],.285,"pipe",28);
+  elbowPipe(m,[[-5.2,5.69,2],[-2.18,5.69,2],[-2.18,5.69,11.1],[.69,5.69,11.1],[.69,.40,11.1]],.179,"rust");
+  elbowPipe(m,[[-3.53,.12,12.6],[-3.53,3.78,12.6],[-1.53,3.78,12.6],[-1.53,3.78,8.28],[-2.17,3.78,8.28],[-2.17,2.18,8.28]],.152,"rust");
+  for(let j=0;j<5;j++){
+    const x=-4.31+.64*j,h=6.27+.20*(j%3),r=j===1?.24:.081+.022*(j%3);
+    elbowPipe(m,[[x,h,-3],[x,h,14.22+j*.52],[x+1.20,h,14.22+j*.52],[x+1.20,2.72,14.22+j*.52]],r,j%2?"zinc":"iron",18);
+    for(const z of [2.67,6.67,10.67]){
+      m.tube([x,h,z-.058],[x,h,z+.058],r*1.18,"rust",18);
+      m.beam([x,h+r,z],[x,7.95,z],.026,.038,"iron");
+    }
+  }
+  for(const x of [-1.94,-.20,1.39]){
+    m.tube([x-.055,4.84,6.50],[x+.055,4.84,6.50],.395,"flange",32);
+    for(let j=0;j<8;j++){
+      const yy=4.84+.34*Math.sin(TAU*j/8),zz=6.50+.34*Math.cos(TAU*j/8);
+      m.tube([x-.08,yy,zz],[x+.09,yy,zz],.035,"rust",6);
+    }
+  }
+  m.tube([-1.57,4.84,6.49],[-1.57,5.21,6.49],.114,"rust",16);
+  valve(m,[-1.57,5.17,6.40],.261);
+  valve(m,[-3.52,2.42,12.47],.305);
+  for(let j=0;j<5;j++){
+    const x=-4.87+j*.64;
+    m.tube([x,.2,16.73],[x,3.53+.17*(j%2),16.73],.09,"iron",15);
+    m.box(x,2.49,16.62,.36,.46,.21,"zinc",.76);
+  }
+  for(let j=0;j<6;j++)
+    m.wire([-5.43,6.35+j*.08,6.7],[2.34,7.48,7.43+j*.22],.70+.14*j,.014);
+  for(let j=0;j<370;j++){
+    const x=m.rand(-5.3,5.3),z=m.rand(1.05,16.7);
+    m.debris(x,.008,z,m.rand(.025,.143),j%4?"fracture":"rust",m.rand(.57,1.03));
+  }
+  for(let j=0;j<8;j++){
+    const x=m.rand(-4.2,3.8),z=m.rand(2.4,9.6);
+    m.beam([x,.05,z],[x+m.rand(-1.4,1.4),.08,z+m.rand(.62,2.5)],.067,.039,"rust");
+  }
+  return {m,eye:[-.38,1.26,-1.4],aim:[-.21,2.81,8.15],fov:57,light:[-.84,.43,-.32],type:2,
+    air:[.20,.58],fog:[69,77,73],fogRate:.0068};
+}
+
+</script>
+  <script>
+"use strict";
+
+// The visibility pass stores inverse depth and a triangle index. Material samples
+// use reconstructed world positions, so brick courses and stains follow perspective.
+function camera(eye,aim,fov,w,h) {
+  const forward=unit(sub(aim,eye)),right=unit(cross([0,1,0],forward)),up=cross(forward,right);
+  return {eye,forward,right,up,w,h,f:h/(2*Math.tan(fov*Math.PI/360)),ortho:false};
+}
+function toView(p,c) {
+  const d=sub(p,c.eye);
+  return [dot(d,c.right),dot(d,c.up),dot(d,c.forward)];
+}
+function project(p,c) {
+  const v=toView(p,c),scale=c.ortho?c.f:c.f/v[2];
+  return [c.w*.5+v[0]*scale,c.h*.5-v[1]*scale,v[2]];
+}
+function sunCamera(s,n){
+  const dir=unit(s.light),forward=mul(dir,-1),right=unit(cross([0,1,0],forward)),up=cross(forward,right);
+  const pts=s.m.tris;
+  let left=Infinity,rightmost=-Infinity,bottom=Infinity,top=-Infinity,nearest=Infinity;
+  for(const t of pts) for(const v of [t.a,t.b,t.c]){
+    const x=dot(v,right),y=dot(v,up);
+    left=Math.min(left,x);rightmost=Math.max(rightmost,x);bottom=Math.min(bottom,y);top=Math.max(top,y);
+    nearest=Math.min(nearest,dot(v,forward));
+  }
+  const eye=add(add(mul(right,(left+rightmost)*.5),mul(up,(bottom+top)*.5)),mul(forward,nearest-2));
+  return {eye,forward,right,up,w:n,h:n,f:n/(Math.max(rightmost-left,top-bottom)+1),ortho:true};
+}
+function rasterize(tris,c,accept,storeIds) {
+  const {w,h}=c, depth=new Float32Array(w*h), ids=storeIds?new Int32Array(w*h):null;
+  if(ids)ids.fill(-1);
+  const cache=new WeakMap(), near=.075;
+  function vertex(p){
+    let v=cache.get(p);
+    if(!v){v=toView(p,c);cache.set(p,v);}
+    return v;
+  }
+  function screen(p){
+    const inv=1/p[2],scale=c.f*(c.ortho?1:inv);
+    return [w*.5+p[0]*scale,h*.5-p[1]*scale,c.ortho?1024-p[2]:inv];
+  }
+  function fill(a,b,d,id){
+    if(a[1]>b[1]){const t=a;a=b;b=t;}
+    if(b[1]>d[1]){const t=b;b=d;d=t;}
+    if(a[1]>b[1]){const t=a;a=b;b=t;}
+    if(d[1]<=0 || a[1]>=h || d[1]-a[1]<1e-7)return;
+    const ix=(d[0]-a[0])/(d[1]-a[1]),iz=(d[2]-a[2])/(d[1]-a[1]);
+    for(let part=0;part<2;part++){
+      const p=part?b:a,q=part?d:b;
+      const y0=Math.max(0,Math.ceil(p[1]-.5)), y1=Math.min(h,Math.ceil(q[1]-.5));
+      if(y1<=y0)continue;
+      const jx=(q[0]-p[0])/(q[1]-p[1]),jz=(q[2]-p[2])/(q[1]-p[1]);
+      for(let y=y0;y<y1;y++){
+        const t=y+.5;
+        let xl=a[0]+(t-a[1])*ix,xr=p[0]+(t-p[1])*jx,zl=a[2]+(t-a[1])*iz,zr=p[2]+(t-p[1])*jz;
+        if(xl>xr){let k=xl;xl=xr;xr=k;k=zl;zl=zr;zr=k;}
+        const begin=Math.max(0,Math.ceil(xl-.5)),end=Math.min(w,Math.ceil(xr-.5));
+        if(begin>=end)continue;
+        const step=(zr-zl)/(xr-xl);
+        let z=zl+(begin+.5-xl)*step,at=y*w+begin;
+        for(let x=begin;x<end;x++,at++,z+=step){
+          if(z>depth[at]){depth[at]=z;if(ids)ids[at]=id;}
+        }
+      }
+    }
+  }
+  for(let id=0;id<tris.length;id++){
+    const t=tris[id];
+    if(accept && !accept(t))continue;
+    const a=vertex(t.a),b=vertex(t.b),d=vertex(t.c);
+    if(a[2]>=near && b[2]>=near && d[2]>=near)fill(screen(a),screen(b),screen(d),id);
+    else if(a[2]>=near || b[2]>=near || d[2]>=near){
+      const poly=[],v=[a,b,d];
+      for(let j=0;j<3;j++){
+        const p=v[j],q=v[(j+1)%3];
+        if(p[2]>=near)poly.push(p);
+        if((p[2]>=near)!==(q[2]>=near)){
+          const k=(near-p[2])/(q[2]-p[2]);poly.push([mix(p[0],q[0],k),mix(p[1],q[1],k),near]);
+        }
+      }
+      for(let j=2;j<poly.length;j++)fill(screen(poly[0]),screen(poly[j-1]),screen(poly[j]),id);
+    }
+  }
+  return {depth,ids};
+}
+function shadowAt(map,c,x,y,z,bias) {
+  const dx=x-c.eye[0],dy=y-c.eye[1],dz=z-c.eye[2];
+  const depth=dx*c.forward[0]+dy*c.forward[1]+dz*c.forward[2];
+  if(depth<.1)return 1;
+  const scale=c.ortho?c.f:c.f/depth;
+  const u=c.w*.5+(dx*c.right[0]+dy*c.right[1]+dz*c.right[2])*scale;
+  const v=c.h*.5-(dx*c.up[0]+dy*c.up[1]+dz*c.up[2])*scale;
+  const ix=Math.floor(u-.5),iy=Math.floor(v-.5);
+  if(ix<0||iy<0||ix>=c.w-1||iy>=c.h-1)return .94;
+  const at=iy*c.w+ix, threshold=c.ortho?1024-depth+bias:1/Math.max(.01,depth-bias);
+  const a=+(map[at]<threshold),b=+(map[at+1]<threshold),d=+(map[at+c.w]<threshold),e=+(map[at+c.w+1]<threshold);
+  return mix(mix(a,b,u-.5-ix),mix(d,e,u-.5-ix),v-.5-iy);
+}
+const occlusionTaps=[[.12,.19],[-.15,.29],[-.28,-.17],[.33,-.09],[-.63,.07],[.65,.44],[-.34,-.72],[.23,-.92]];
+function contact(buffer,c,ix,iy,d,normalView,dirX,dirY) {
+  let occ=0;
+  const radius=Math.min(c.f*.84/d,c.w*.11),w=c.w,h=c.h;
+  for(let i=0;i<occlusionTaps.length;i++){
+    const tap=occlusionTaps[i],px=Math.round(ix+tap[0]*radius),py=Math.round(iy+tap[1]*radius);
+    if(px<0||py<0||px>=w||py>=h)continue;
+    const other=buffer[py*w+px];
+    if(!other)continue;
+    const od=1/other,dz=od-d;
+    if(Math.abs(dz)>1.1)continue;
+    const dx=(px-ix)*od/c.f+dirX*dz, dy=(iy-py)*od/c.f+dirY*dz;
+    const dist=Math.sqrt(dx*dx+dy*dy+dz*dz);
+    if(dist<.012)continue;
+    const angle=(dx*normalView[0]+dy*normalView[1]+dz*normalView[2])/dist;
+    occ+=clamp((angle-.09)*1.66)*clamp(1-dist/1.19);
+  }
+  return 1-.082*occ;
+}
+function photo(scene,width,height){
+  const {m,type}=scene,tris=m.tris,c=camera(scene.eye,scene.aim,scene.fov,width,height);
+  const light=unit(scene.light),lamp=[-3.54,3.82,1.18];
+  const sc=type===2?camera(lamp,[.27,2.58,6.83],133,1184,1184):sunCamera(scene,1408);
+  const shadows=rasterize(tris,sc,t=>t.material!=="milkglass" && t.material!=="pane",false).depth;
+  for(const t of tris){
+    const n=dot(t.n,sub(c.eye,t.a))>=0?t.n:mul(t.n,-1);
+    t.visibleNormal=n;
+    t.normalView=[dot(n,c.right),dot(n,c.up),dot(n,c.forward)];
+  }
+  const visible=rasterize(tris,c,null,true);
+  let under;
+  if(type===2)under=rasterize(tris,c,t=>!t.foreground,true);
+  const back=document.createElement("canvas");
+  back.width=width;back.height=height;
+  const bctx=back.getContext("2d",{alpha:false}),pixels=bctx.createImageData(width,height);
+  let front,frontPixels,frontCtx;
+  if(under){
+    front=document.createElement("canvas");front.width=width;front.height=height;
+    frontCtx=front.getContext("2d");frontPixels=frontCtx.createImageData(width,height);
+  }
+  const rng=randomStream(781+type),fog=scene.fog;
+  const rays=Array.from({length:width},(_,x)=>(x+.5-width*.5)/c.f);
+  const nv=[0,0,0];
+  for(let y=0;y<height;y++){
+    const sy=(height*.5-y-.5)/c.f;
+    for(let x=0;x<width;x++){
+      const i=y*width+x,sx=rays[x],j=i*4;
+      const rx=c.forward[0]+c.right[0]*sx+c.up[0]*sy;
+      const ry=c.forward[1]+c.right[1]*sx+c.up[1]*sy;
+      const rz=c.forward[2]+c.right[2]*sx+c.up[2]*sy;
+      const grainValue=(rng()-.5)*4.0+(rng()-.5)*2.5;
+      const hasFore=under && visible.ids[i]>=0 && tris[visible.ids[i]].foreground;
+      for(let layer=0;layer<=(hasFore?1:0);layer++){
+        const buf=hasFore && !layer?under:visible, out=layer?frontPixels.data:pixels.data;
+        const id=buf.ids[i];
+        if(id<0){
+          // Luminous overcast sky, gently textured, with a brighter horizon.
+          const cloud=field(rx*3.4,ry*4.8)+field(rx*12+4,ry*9)*.21;
+          const sky=232-18*clamp(ry)+cloud*10+grainValue;
+          out[j]=sky;out[j+1]=sky+.8;out[j+2]=sky-1.7;out[j+3]=255;continue;
+        }
+        const t=tris[id],d=1/buf.depth[i],xx=c.eye[0]+rx*d,yy=c.eye[1]+ry*d,zz=c.eye[2]+rz*d;
+        let [nx,ny,nz]=t.visibleNormal;
+        let normalView=t.normalView;
+        if(t.curved){
+          const a=t.curved.a,axis=t.curved.axis,dx=xx-a[0],dy=yy-a[1],dz=zz-a[2],k=dx*axis[0]+dy*axis[1]+dz*axis[2];
+          nx=dx-axis[0]*k;ny=dy-axis[1]*k;nz=dz-axis[2]*k;
+          const s=(nx*rx+ny*ry+nz*rz>0?-1:1)/(Math.sqrt(nx*nx+ny*ny+nz*nz)||1);
+          nx*=s;ny*=s;nz*=s;
+          nv[0]=nx*c.right[0]+ny*c.right[1]+nz*c.right[2];
+          nv[1]=nx*c.up[0]+ny*c.up[1]+nz*c.up[2];nv[2]=nx*c.forward[0]+ny*c.forward[1]+nz*c.forward[2];
+          normalView=nv;
+        }
+        const color=surface(t,xx,yy,zz,nx,ny,nz,d/c.f,type);
+        const ao=contact(buf.depth,c,x,y,d,normalView,sx,sy);
+        const shade=shadowAt(shadows,sc,xx+nx*.024,yy+ny*.024,zz+nz*.024,.034+d*.00049);
+        let r,g,b;
+        if(type<2){
+          const dl=Math.max(0,nx*light[0]+ny*light[1]+nz*light[2]);
+          let illum;
+          if(type===0){
+            const wallWash=.10*clamp(yy/13)+.055*clamp((23-zz)/12);
+            illum=(.73+ny*.13+Math.max(0,nx)*.13+wallWash)*ao+.35*dl*shade;
+          }else{
+            const alleyBounce=.05*clamp(yy/8)+.047*Math.max(0,-nx);
+            illum=(.76+.13*ny+alleyBounce)*ao+.46*dl*shade;
+          }
+          if(t.material==="milkglass")illum=1.085;
+          r=color[0]*illum;g=color[1]*illum;b=color[2]*illum;
+          const gray=r*.26+g*.57+b*.17,sat=type===0?.19:.29;
+          r=mix(gray,r,sat)+.6;g=mix(gray,g,sat)+.6;b=mix(gray,b,sat);
+        }else{
+          const lx=lamp[0]-xx,ly=lamp[1]-yy,lz=lamp[2]-zz,l2=lx*lx+ly*ly+lz*lz;
+          const li=1/Math.sqrt(l2),nl=Math.max(0,(nx*lx+ny*ly+nz*lz)*li);
+          const direct=2.08*nl*shade/(1+l2*.028);
+          const kx=-1.6-xx,ky=4.03-yy,kz=12.65-zz,k2=kx*kx+ky*ky+kz*kz;
+          const cool=1.45*Math.max(0,(nx*kx+ny*ky+nz*kz)/Math.sqrt(k2+.001))/(1+k2*.057);
+          const ambient=(.41+.11*ny)*ao;
+          const skin=t.material;
+          let shine=0;
+          if(skin==="pipe" || skin==="iron" || skin==="flange" || skin==="cut" || skin==="zinc" || skin==="rust"){
+            const vi=1/Math.sqrt(1+sx*sx+sy*sy),hx=lx*li-rx*vi,hy=ly*li-ry*vi,hz=lz*li-rz*vi;
+            const nh=Math.max(0,(nx*hx+ny*hy+nz*hz)/Math.sqrt(hx*hx+hy*hy+hz*hz+.0001));
+            const polished=skin==="cut"||skin==="zinc";
+            shine=(polished?49:28)*Math.pow(nh,polished?33:16)*shade/(1+.022*l2);
+          }
+          r=color[0]*(ambient*.92+direct*1.17+cool*.55)+shine*1.14;
+          g=color[1]*(ambient*1.02+direct*.88+cool*.93)+shine*.88;
+          b=color[2]*(ambient*1.09+direct*.80+cool*1.06)+shine*.80;
+          const silver=r*.26+g*.57+b*.17;
+          r=mix(silver,r,.80);g=mix(silver,g,.80);b=mix(silver,b,.80);
+        }
+        const haze=1-Math.exp(-d*scene.fogRate), darkRoom=type===2;
+        const rad=((x/width-.50)**2*.84+(y/height-.49)**2*.95);
+        const vignette=1-(darkRoom?.30:.13)*rad;
+        out[j]=mix(r,fog[0],haze)*vignette+grainValue;
+        out[j+1]=mix(g,fog[1],haze)*vignette+grainValue;
+        out[j+2]=mix(b,fog[2],haze)*vignette+grainValue;
+        out[j+3]=255;
+      }
+    }
+  }
+  bctx.putImageData(pixels,0,0);
+  if(front)frontCtx.putImageData(frontPixels,0,0);
+  return {back,front,c};
+}
+
+
+</script>
+  <script>
+"use strict";
+
+(() => {
+  const canvas=document.getElementById("stage"),ctx=canvas.getContext("2d",{alpha:false});
+  const LOOP=12, SHOT=4;
+  const w=9*clamp(Math.ceil(canvas.clientWidth*Math.min(devicePixelRatio||1,2)/9),80,96),h=w*16/9;
+  canvas.width=w;canvas.height=h;
+  const archives=[], makers=[hall,alley,machinery];
+  function plate(index){
+    if(!archives[index])archives[index]=photo(makers[index](),w,h);
+    return archives[index];
+  }
+  const rng=randomStream(1609);
+  const motes=Array.from({length:117},()=>({x:rng(),y:rng(),r:.25+rng()**3*1.23,v:.55+rng(),p:rng()*TAU}));
+  const steam=[];
+  for(let k=0;k<5;k++){
+    const s=document.createElement("canvas"),size=160;
+    s.width=s.height=size;
+    const sc=s.getContext("2d"),img=sc.createImageData(size,size),buf=img.data;
+    for(let y=0;y<size;y++)for(let x=0;x<size;x++){
+      const i=(x+y*size)*4,u=(x+.5)/size*2-1,v=(y+.5)/size*2-1;
+      const curl=field(u*2.4+k*4.2,v*2.3-.6);
+      const mist=field(1.85*u+curl*.67+k*3.7,2.1*v+curl*.82)+.30*field(u*5.2+k,v*5.4);
+      const envelope=clamp(1-u*u-v*v);
+      const density=envelope**1.42*clamp(.38+mist*1.16+curl*.38);
+      buf[i]=219+mist*18;buf[i+1]=189+mist*20;buf[i+2]=165+mist*23;buf[i+3]=density*205;
+    }
+    sc.putImageData(img,0,0);steam.push(s);
+  }
+  function vapor(c,t){
+    ctx.save();
+    for(let j=0;j<27;j++){
+      const age=fract(t*.196+j/27),noise=Math.sin(age*8.6+Math.sin(t*.85))*.14;
+      const x=-.27-1.48*age-.40*age*age+noise*age;
+      const y=3.70+2.20*age+.16*Math.sin(age*TAU)*age;
+      const z=4.72+.64*age+.13*Math.sin(age*7.4);
+      const [px,py,depth]=project([x,y,z],c);
+      const rad=(.074+.44*age+.27*age*age)*c.f/depth;
+      ctx.save();ctx.translate(px,py);ctx.rotate(.71+age*1.15+Math.sin(j*2.7+t*.34)*.43);
+      ctx.globalAlpha=.325*Math.sin(Math.PI*age)**.72;
+      ctx.drawImage(steam[j%5],-rad*1.3,-rad,rad*2.6,rad*2);
+      ctx.restore();
+    }
+    // Slow condensation hanging behind the pipes, in the spill from the back window.
+    for(let j=0;j<8;j++){
+      const age=fract(t*.041+j/8),p=project([-3.15+age*3.4,2.97+.24*Math.sin(age*8),11.83],c);
+      const rad=c.f*(.55+age*.27)/p[2];
+      ctx.globalAlpha=.088*Math.sin(Math.PI*age);
+      ctx.drawImage(steam[j%5],p[0]-rad*1.9,p[1]-rad,3.8*rad,rad*2);
+    }
+    ctx.restore();
+  }
+  function air(index,t){
+    ctx.save();
+    ctx.fillStyle=index===2?"#eed0b9":index===0?"#e8e7d9":"#c4c2b3";
+    const count=index===1?34:index===2?77:motes.length;
+    for(let j=0;j<count;j++){
+      const a=motes[j];
+      const x=fract(a.x+t*.004*a.v+Math.sin(t*.37+a.p)*.0039);
+      const y=fract(a.y+t*(index===2?-.005:.0024)*a.v);
+      const lit=index===0?clamp(1-Math.abs(x-(.85-.54*y))*2.8):clamp(1-Math.abs(x-.36)*1.6);
+      ctx.globalAlpha=(.025+lit*.24)*(.68+.32*Math.sin(t*.71+a.p));
+      const rad=a.r*w/720;
+      ctx.beginPath();ctx.ellipse(x*w,y*h,rad,rad*.81,-.34,0,TAU);ctx.fill();
+    }
+    ctx.restore();
+  }
+  function litter(c,t){
+    ctx.save();
+    for(let j=0;j<3;j++){
+      const age=t/4,theta=t*(2.1+j*.44)+1.61*j;
+      const x=-2.61+j*1.54+age*(.52+j*.085);
+      const z=9.38+j*2.78+.64*age;
+      const lift=.035+.25*Math.sin(theta)**2;
+      const p=project([x,lift,z],c),ground=project([x+.04,.015,z+.01],c);
+      const r=c.f*(.083-.011*j)/p[2];
+      ctx.fillStyle="rgba(45,44,37,.20)";ctx.beginPath();ctx.ellipse(ground[0],ground[1],r*1.3,r*.21,0,0,TAU);ctx.fill();
+      ctx.save();ctx.translate(p[0],p[1]);ctx.rotate(-.33+Math.sin(theta)*.51);
+      ctx.scale(r,r*(.19+.7*Math.abs(Math.cos(theta))));
+      ctx.fillStyle=j===1?"#7e7b70":"#b2afa1";
+      ctx.beginPath();ctx.moveTo(-1.1,-.24);ctx.lineTo(-.06,-.58);ctx.lineTo(.97,.05);ctx.lineTo(.52,.41);ctx.lineTo(-.48,.35);ctx.closePath();ctx.fill();
+      ctx.fillStyle="rgba(52,49,42,.34)";ctx.beginPath();ctx.moveTo(-.06,-.58);ctx.lineTo(.52,.41);ctx.lineTo(.97,.05);ctx.fill();ctx.restore();
+    }
+    ctx.restore();
+  }
+  function draw(seconds){
+    const time=((seconds%LOOP)+LOOP)%LOOP,index=Math.floor(time/SHOT),t=time-index*SHOT;
+    const s=plate(index),u=t/SHOT;
+    const eased=u*u*(3-2*u),travel=.69*u+.31*eased;
+    const zoom=[1.034+.080*travel,1.044+.112*travel,1.051+.064*travel][index];
+    const dx=[.005-.020*travel,-.014+.043*travel,-.010+.026*travel][index];
+    const dy=[.010-.032*travel,.004+.008*travel,-.009+.022*travel][index];
+    const roll=.0019*Math.sin(t*.87+index*2.42);
+    ctx.setTransform(1,0,0,1,0,0);
+    ctx.translate(w*(.5+dx),h*(.5+dy));ctx.rotate(roll);ctx.scale(zoom,zoom);ctx.translate(-w*.5,-h*.5);
+    ctx.drawImage(s.back,0,0);
+    if(index===1)litter(s.c,t);
+    if(index===2){
+      vapor(s.c,t);
+      ctx.save();
+      const parallax=1+.028*travel;
+      ctx.translate(w*(.76-.015*travel),h*.51);ctx.scale(parallax,parallax);ctx.translate(-w*.76,-h*.51);
+      ctx.drawImage(s.front,0,0);ctx.restore();
+    }
+    air(index,t);
+    ctx.setTransform(1,0,0,1,0,0);
+  }
+  // Finishing the first plate precedes the clock origin. Both supplied clock
+  // shims supply zero here and feed the same rAF callback a fixed timestamp.
+  draw(0);
+  const origin=performance.now();
+  function frame(stamp){draw(Math.max(0,(stamp-origin)/1000));requestAnimationFrame(frame);}
+  requestAnimationFrame(frame);
+  // Prepare the later locations once; the per-frame path only composites canvases.
+  function warm(index){
+    if(index>=makers.length)return;
+    const work=()=>{plate(index);warm(index+1);};
+    if("requestIdleCallback" in window)window.requestIdleCallback(work,{timeout:1600});
+    else setTimeout(work,80);
+  }
+  warm(1);
+})();
+
+
+</script>
+</body>
+</html>

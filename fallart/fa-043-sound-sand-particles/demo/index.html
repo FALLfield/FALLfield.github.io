@@ -1,0 +1,862 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#181917">
+  <title>Motion studies · Field 043</title>
+  <style>
+:root {
+  color-scheme: dark;
+  --ground: #181917;
+  --paper: #e8e3d8;
+  --muted: #a09e94;
+  --rule: #3b3b35;
+  --copper: #ca8b65;
+  --mono: 'SFMono-Regular', Consolas, 'Liberation Mono', monospace;
+  --serif: Georgia, 'Times New Roman', serif;
+  --gutter: clamp(24px, 4.1vw, 88px);
+  --plate-width: min(calc((100vh - 210px) * .5625), 35vw);
+  --plate-width: min(calc((100svh - 210px) * .5625), 35vw);
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  min-height: 100vh;
+  min-height: 100svh;
+  display: grid;
+  grid-template-rows: 72px 1fr 78px;
+  color: var(--paper);
+  background-color: var(--ground);
+  font-family: Arial, Helvetica, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+button, input { font: inherit; }
+button { cursor: pointer; color: inherit; background: none; border: 0; }
+button:focus-visible, input:focus-visible { outline: 2px solid var(--copper); outline-offset: 5px; }
+button:hover { color: #f6dabc; }
+figure, h1, h2, p { margin: 0; }
+svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.45; stroke-linecap: round; stroke-linejoin: round; }
+.masthead, .transport { padding-inline: var(--gutter); display: flex; align-items: center; }
+.masthead { border-bottom: 1px solid var(--rule); justify-content: space-between; }
+.collection, .view-tools, .sound, .section-head, .live, .loop-label { display: flex; align-items: center; }
+.collection { gap: 20px; }
+.collection-name { font: 25px var(--serif); letter-spacing: -1.2px; }
+.slash { color: #605f55; font-size: 18px; font-weight: 300; }
+.collection-type, .eyebrow, .plate-head, .plate-foot, .live, .axis, .phase-num, .phase-time, .transport-clock, .loop-label { font-family: var(--mono); }
+.collection-type, .eyebrow, .live, .plate-head, .plate-foot, .loop-label { text-transform: uppercase; }
+.collection-type { color: var(--muted); font-size: 10px; letter-spacing: .14em; }
+.view-tools { gap: 16px; }
+.sound { color: #c6c4ba; font-size: 12px; gap: 9px; padding: 9px 0 9px 8px; }
+.sound svg { width: 17px; height: 17px; }
+.sound .on-mark, .sound[aria-pressed='true'] .off-mark { display: none; }
+.sound[aria-pressed='true'] .on-mark { display: block; }
+.tool-divider { width: 1px; height: 16px; background: var(--rule); }
+.expand { display: grid; place-items: center; padding: 7px 0 7px 4px; }
+.expand svg { width: 16px; height: 16px; }
+.exhibit {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--plate-width) minmax(0, 1fr);
+  align-items: center;
+  column-gap: clamp(30px, 5.15vw, 102px);
+  padding: 24px var(--gutter);
+  background: radial-gradient(ellipse at 50% 52%, #27272160, transparent 65%);
+}
+.notes { max-width: 330px; justify-self: end; width: 100%; }
+.eyebrow { color: #ada99d; font-size: 10px; line-height: 1.4; font-weight: 500; letter-spacing: .16em; }
+.study-code { display: flex; align-items: center; gap: 9px; color: var(--copper); }
+.study-code span { width: 23px; height: 1px; background: var(--copper); margin-right: 3px; }
+.study-code b { color: #7e6857; font-weight: normal; }
+h1 { font: normal clamp(56px, 5.55vw, 96px)/.95 var(--serif); letter-spacing: -.064em; margin: 26px 0 23px -3px; }
+h1 em { color: #d6ab8c; font-weight: 400; }
+.description { color: #aba99f; font-size: 14px; line-height: 1.72; max-width: 260px; text-wrap: pretty; }
+.materials { margin-top: clamp(36px, 6.7vh, 84px); border-top: 1px solid var(--rule); padding-top: 18px; width: min(100%, 252px); }
+.samples { display: flex; gap: 12px; margin-top: 16px; }
+.samples figure { width: 64px; }
+.sample { width: 100%; aspect-ratio: 1.6; height: auto; display: block; border-radius: 2px; outline: 1px solid #ffffff13; outline-offset: -1px; background: #a15d43; }
+.sample[data-material='sand'] { background: #b18c63; }
+.sample[data-material='ash'] { background: #45423b; }
+figcaption { color: #adaba2; font-size: 11px; margin-top: 8px; }
+.specimen { position: relative; width: var(--plate-width); aspect-ratio: 9/16; }
+.plate { position: absolute; inset: 0; overflow: hidden; background: #574033; outline: 1px solid #c8b69c20; box-shadow: 0 8px 34px #07070544; }
+.plate canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.plate-head, .plate-foot { position: absolute; left: 6.4%; right: 6.4%; display: flex; align-items: center; justify-content: space-between; color: #f9edda; text-shadow: 0 1px 5px #261810; font-size: 9px; letter-spacing: .13em; }
+.plate-head { top: 4%; }
+.plate-foot { bottom: 4%; font-size: 8px; }
+.crosshair { width: 12px; height: 12px; position: relative; }
+.crosshair::before, .crosshair::after { content: ''; background: #f6e7cbbf; position: absolute; }
+.crosshair::before { left: 0; top: 5px; width: 12px; height: 1px; }
+.crosshair::after { top: 0; left: 5px; width: 1px; height: 12px; }
+.scale-rule { width: 46px; height: 5px; border-bottom: 1px solid #fff0d3b3; border-right: 1px solid #fff0d3b3; background: repeating-linear-gradient(90deg,#fff0d3b3 0 1px,transparent 1px 9px); }
+.crop { position: absolute; width: 9px; height: 9px; border: solid #8c8979; pointer-events: none; }
+.top-left { top: -6px; left: -6px; border-width: 1px 0 0 1px; }
+.top-right { top: -6px; right: -6px; border-width: 1px 1px 0 0; }
+.bottom-left { bottom: -6px; left: -6px; border-width: 0 0 1px 1px; }
+.bottom-right { bottom: -6px; right: -6px; border-width: 0 1px 1px 0; }
+.instruments { width: min(100%, 227px); justify-self: start; }
+.section-head { justify-content: space-between; }
+.live { gap: 6px; font-size: 9px; letter-spacing: .09em; color: #c39676; }
+.live i { width: 5px; height: 5px; border-radius: 50%; background: var(--copper); }
+body.paused .live { color: var(--muted); }
+body.paused .live i { background: var(--muted); }
+.frequency { font: 39px/1.1 var(--serif); font-variant-numeric: tabular-nums; letter-spacing: -.055em; margin: 18px 0 13px; }
+.unit { font: 12px var(--mono); color: var(--muted); margin-left: 7px; letter-spacing: 0; }
+#wave { width: 100%; height: 66px; display: block; }
+.axis { display: flex; justify-content: space-between; margin-top: 6px; color: #979589; font-size: 9px; }
+.sequence { border-top: 1px solid var(--rule); padding-top: 18px; margin-top: 30px; }
+.sequence h2 { margin-bottom: 14px; }
+.phase { width: 100%; text-align: left; padding: 12px 9px 12px 10px; display: flex; align-items: center; gap: 12px; font-size: 13px; color: #aaa99f; border-left: 2px solid transparent; }
+.phase.current { border-left-color: var(--copper); background: linear-gradient(90deg, #c1896220, #c1896205); color: #e1bf9e; }
+.phase:hover { background-color: #ffffff07; }
+.phase-num { color: #817f74; font-size: 10px; }
+.phase-time { color: #959286; font-size: 9px; margin-left: auto; white-space: nowrap; }
+.phase.current .phase-num, .phase.current .phase-time { color: #c89b7b; }
+.transport { border-top: 1px solid var(--rule); gap: 22px; }
+.play { border-radius: 50%; background: #d5b196; color: #242521; width: 37px; height: 37px; display: grid; place-items: center; padding: 0; flex: none; }
+.play:hover { background: #e6c8af; color: #161714; }
+.play svg { width: 18px; height: 18px; stroke-width: 2.8; stroke-linecap: butt; }
+.play-icon { display: none; fill: currentColor; stroke: none; }
+.paused .play-icon { display: block; }
+.paused .pause-icon { display: none; }
+.transport-clock { font-size: 11px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.duration { color: #939184; }
+.scrubber { flex: 1; height: 32px; position: relative; display: flex; align-items: center; }
+.timeline-ticks { position: absolute; left: 0; right: 0; top: 22px; height: 3px; background: repeating-linear-gradient(90deg, #646257 0 1px, transparent 1px calc(100% / 60)); }
+#seek { --progress: 0%; appearance: none; -webkit-appearance: none; touch-action: pan-y; width: 100%; height: 22px; margin: 0; background: transparent; cursor: pointer; }
+#seek::-webkit-slider-runnable-track { height: 2px; background: linear-gradient(to right, var(--copper) var(--progress), #53534a var(--progress)); }
+#seek::-moz-range-track { height: 2px; background: #53534a; }
+#seek::-moz-range-progress { height: 2px; background: var(--copper); }
+#seek::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; width: 8px; height: 8px; margin-top: -3px; border-radius: 50%; background: #dec1a5; }
+#seek::-moz-range-thumb { width: 8px; height: 8px; border-radius: 50%; border: 0; background: #dec1a5; }
+.loop-label { gap: 9px; margin-left: 4px; font-size: 9px; color: #b4b0a3; letter-spacing: .1em; white-space: nowrap; }
+.loop-label svg { width: 16px; height: 16px; }
+body.expanded { --plate-width: min(calc((100svh - 183px) * .5625), 91vw); }
+.expanded .notes, .expanded .instruments { display: none; }
+.expanded .exhibit { display: flex; justify-content: center; padding-block: 15px; }
+@media (min-width: 851px) and (max-height: 640px) {
+  body { grid-template-rows: 53px 1fr 55px; --plate-width: min(calc((100svh - 141px) * .5625), 35vw); }
+  .exhibit { padding-block: 16px; } h1 { font-size: 54px; margin-block: 15px; }
+  .materials { margin-top: 20px; } .sequence { margin-top: 15px; }
+}
+@media (max-width: 1050px) and (min-width: 851px) {
+  .exhibit { column-gap: 30px; } .description { font-size: 13px; }
+  .phase { gap: 7px; padding-inline: 6px; } .phase-time { font-size: 8px; }
+  .samples { gap: 7px; }
+}
+@media (max-width: 850px) {
+  :root { --gutter: clamp(18px, 5vw, 40px); --plate-width: min(calc((100svh - 257px) * .5625), 85vw); }
+  body { grid-template-rows: 58px 1fr 62px; }
+  .collection { gap: 12px; } .collection-name { font-size: 22px; } .collection-type { font-size: 9px; }
+  .exhibit { display: flex; flex-direction: column; justify-content: center; gap: 18px; padding-block: 16px; }
+  .notes { max-width: none; text-align: center; } .study-code { justify-content: center; font-size: 9px; }
+  .study-code span, .description, .materials, .instruments { display: none; }
+  h1 { margin: 5px 0 0; font-size: 36px; line-height: 1.1; letter-spacing: -.05em; }
+  h1 br { display: none; } h1 em { margin-left: .14em; }
+  .transport { gap: 14px; } .loop-label { font-size: 0; gap: 0; }
+  .play { width: 32px; height: 32px; }
+  body.expanded { --plate-width: min(calc((100svh - 154px) * .5625), 91vw); }
+}
+@media (max-width: 530px) {
+  .slash, .collection-type { display: none; } .view-tools { gap: 12px; }
+  .transport { gap: 12px; } .transport-clock { font-size: 10px; }
+}
+@media (max-height: 470px) {
+  body { grid-template-rows: 42px 1fr 44px; --plate-width: min(calc((100svh - 112px) * .5625), 70vw); }
+  .exhibit { padding-block: 12px; display: flex; justify-content: center; }
+  .exhibit .notes, .exhibit .instruments { display: none; }
+  body.expanded { --plate-width: min(calc((100svh - 118px) * .5625), 91vw); }
+}
+
+</style>
+  <script>
+/* FallArt 约定：URL 参数 ?t=<秒> 跳到该时间点并暂停；?t= 不带值或没有该参数时正常播放。
+   做法：接管 performance.now 与 requestAnimationFrame，用虚拟时钟从 0 快进到 t（不改 demo 自身逻辑）。 */
+(function () {
+  var q = new URLSearchParams(location.search);
+  if (!q.has('t')) return;
+  var raw = (q.get('t') || '').trim();
+  if (raw === '') return;
+  var target = parseFloat(raw);
+  if (!isFinite(target) || target < 0) return;
+  var STEP = 1000 / 30, targetMs = target * 1000;
+  var vnow = 0, frozen = false, cbs = new Map(), nextId = 1;
+  var nativeRAF = window.requestAnimationFrame.bind(window);
+  performance.now = function () { return vnow; };
+  if (window.Date) { var base = Date.now(); Date.now = function () { return base + vnow; }; }
+  window.requestAnimationFrame = function (cb) { var id = nextId++; cbs.set(id, cb); return id; };
+  window.cancelAnimationFrame = function (id) { cbs.delete(id); };
+  function runFrame() { var list = Array.from(cbs.values()); cbs.clear(); list.forEach(function (cb) { try { cb(vnow); } catch (e) { console.error(e); } }); }
+  function advance() {
+    if (vnow >= targetMs) { frozen = true; runFrame(); return; }
+    vnow = Math.min(targetMs, vnow + STEP);
+    runFrame();
+    setTimeout(advance, 0);
+  }
+  function start() { setTimeout(advance, 0); }
+  if (document.readyState === 'complete') start(); else window.addEventListener('load', start);
+})();
+
+</script>
+<script>
+/* FallArt 约定：响应 prefers-reduced-motion。
+   系统开启「减弱动效」时：demo 停在代表帧（data-reduced-motion-t，默认 6 秒）并暂停；未开启时不改变 demo 行为。
+   做法与 seek.js 相同：接管 performance.now / requestAnimationFrame，用虚拟时钟从 0 快进到代表帧后冻结。
+   若 URL 带 ?t=<秒>（seek.js 接管），本脚本不介入。 */
+(function () {
+  var q = new URLSearchParams(location.search);
+  if (q.has('t') && (q.get('t') || '').trim() !== '') return;
+  var mq = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+  if (!mq || !mq.matches) return;
+  var attr = document.documentElement.getAttribute('data-reduced-motion-t');
+  var target = parseFloat(attr);
+  if (!isFinite(target) || target < 0) target = 6;
+  var STEP = 1000 / 30, targetMs = target * 1000;
+  var vnow = 0, cbs = new Map(), nextId = 1;
+  performance.now = function () { return vnow; };
+  window.requestAnimationFrame = function (cb) { var id = nextId++; cbs.set(id, cb); return id; };
+  window.cancelAnimationFrame = function (id) { cbs.delete(id); };
+  function runFrame() { var list = Array.from(cbs.values()); cbs.clear(); list.forEach(function (cb) { try { cb(vnow); } catch (e) { console.error(e); } }); }
+  function markPausedUI() {
+    // 统一把播放控件显示成暂停态（各 demo 的控件写法不同，这里按常见约定逐一设置）
+    try {
+      document.body.classList.add('paused');
+      var btns = document.querySelectorAll('#play, #playback, .play-toggle');
+      btns.forEach(function (b) {
+        b.classList.add('paused');
+        b.setAttribute('data-paused', 'true');
+        var zh = /[\u4e00-\u9fff]/.test(b.getAttribute('aria-label') || '');
+        var lab = zh ? '继续播放' : 'Play';
+        b.setAttribute('aria-label', lab); b.title = lab;
+      });
+      document.querySelectorAll('#status, .status, #live-label, #play-label').forEach(function (el) {
+        el.setAttribute('data-paused', '');
+        var leaf = el.children.length ? el.lastElementChild : el;
+        var t = (leaf.textContent || '').trim();
+        if (/^(Playing|Live|PLAYING)$/i.test(t)) leaf.textContent = 'Paused';
+        else if (/^(Pause|PAUSE)$/.test(t)) leaf.textContent = 'Still';
+      });
+    } catch (e) { console.error(e); }
+  }
+  function advance() {
+    if (vnow >= targetMs) { runFrame(); document.documentElement.setAttribute('data-reduced-motion', 'frozen'); markPausedUI(); return; }
+    vnow = Math.min(targetMs, vnow + STEP);
+    runFrame();
+    setTimeout(advance, 0);
+  }
+  function start() { setTimeout(advance, 0); }
+  if (document.readyState === 'complete') start(); else window.addEventListener('load', start);
+})();
+
+</script>
+
+</head>
+<body>
+  <header class="masthead">
+    <div class="collection"><span class="collection-name">Motion studies</span><span class="slash" aria-hidden="true">/</span><span class="collection-type">Material archive</span></div>
+    <div class="view-tools">
+      <button class="sound" id="sound" type="button" aria-pressed="false" aria-label="Enable sound">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10h4l5-4v12l-5-4H4z"/><path class="off-mark" d="m17 10 4 4m0-4-4 4"/><path class="on-mark" d="M16 9q3 3 0 6m2-9q6 6 0 12"/></svg><span id="sound-label">Sound off</span>
+      </button>
+      <span class="tool-divider"></span>
+      <button class="expand" id="expand" type="button" aria-label="Expand stage" title="Expand stage" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5m6 0h5v5M4 15v5h5m6 0h5v-5"/></svg></button>
+    </div>
+  </header>
+  <main class="exhibit">
+    <section class="notes" aria-label="Study notes">
+      <p class="eyebrow study-code"><span></span>Field study <b>/</b> 043</p>
+      <h1>Resonant<br><em>matter.</em></h1>
+      <p class="description">A study of granular matter shaped by an invisible sound field.</p>
+      <section class="materials" aria-label="Material samples">
+        <h2 class="eyebrow">Material samples</h2>
+        <div class="samples">
+          <figure><canvas class="sample" data-material="clay" width="150" height="94" aria-label="Rusted red clay texture"></canvas><figcaption>Red clay</figcaption></figure>
+          <figure><canvas class="sample" data-material="sand" width="150" height="94" aria-label="Pale mineral sand texture"></canvas><figcaption>Silica</figcaption></figure>
+          <figure><canvas class="sample" data-material="ash" width="150" height="94" aria-label="Dark charcoal clay texture"></canvas><figcaption>Black clay</figcaption></figure>
+        </div>
+      </section>
+    </section>
+    <figure class="specimen" aria-label="Animated granular field in a twelve-second loop">
+      <div class="plate">
+        <canvas id="terrain" aria-label="Oblique light falls across spiraling ridges of sand and red clay."></canvas>
+        <canvas id="grains" aria-hidden="true"></canvas>
+        <div class="plate-head"><span>Fig. 043</span><i class="crosshair"></i></div>
+        <div class="plate-foot"><span class="scale-rule" aria-hidden="true"></span><span>Plate <span id="plate-no">01</span></span></div>
+      </div>
+      <span class="crop top-left"></span><span class="crop top-right"></span><span class="crop bottom-left"></span><span class="crop bottom-right"></span>
+    </figure>
+    <aside class="instruments" aria-label="Field instruments">
+      <section class="monitor">
+        <div class="section-head"><h2 class="eyebrow">Field signal</h2><span class="live"><i></i><span id="live-label">Live</span></span></div>
+        <div class="frequency"><span id="hz">72.0</span><span class="unit">Hz</span></div>
+        <canvas id="wave" width="440" height="126" aria-label="Waveform of the synthesized field signal"></canvas>
+        <div class="axis"><span>0 ms</span><span>100 ms</span></div>
+      </section>
+      <section class="sequence" aria-label="Select a motion phase">
+        <h2 class="eyebrow">Motion sequence</h2>
+        <button type="button" class="phase current" data-phase="0" aria-current="step"><span class="phase-num">01</span><span>Gather</span><span class="phase-time">00–04 s</span></button>
+        <button type="button" class="phase" data-phase="1"><span class="phase-num">02</span><span>Resonate</span><span class="phase-time">04–08 s</span></button>
+        <button type="button" class="phase" data-phase="2"><span class="phase-num">03</span><span>Release</span><span class="phase-time">08–12 s</span></button>
+      </section>
+    </aside>
+  </main>
+  <footer class="transport" aria-label="Playback controls">
+    <button id="play" class="play" type="button" aria-label="Pause playback" title="Pause playback (Space)"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="pause-icon" d="M8 6v12m7-12v12"/><path class="play-icon" d="m8 5 10 7-10 7z"/></svg></button>
+    <div class="transport-clock"><span id="clock">00:00</span><span class="duration"> / 00:12</span></div>
+    <div class="scrubber"><div class="timeline-ticks"></div><input id="seek" type="range" min="0" max="12" step="0.01" value="0" aria-label="Playback position in seconds"></div>
+    <span class="loop-label"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11V9a3 3 0 0 1 3-3h12m-3-3 3 3-3 3M20 13v2a3 3 0 0 1-3 3H5m3-3-3 3 3 3"/></svg> Continuous loop</span>
+  </footer>
+<script>
+'use strict';
+
+(() => {
+  const TAU = Math.PI * 2;
+  const DURATION = 12;
+  const WIDTH = 630;
+  const HEIGHT = 1120;
+  const EYE_X = 0.535;
+  const EYE_Y = 0.448;
+  const SEED = 43019;
+  const PARTICLES = 1800;
+  const $ = (id) => document.getElementById(id);
+  const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+  const mix = (a, b, t) => a + (b - a) * t;
+  const smooth = (a, b, v) => {
+    const t = clamp((v - a) / (b - a), 0, 1);
+    return t * t * (3 - 2 * t);
+  };
+
+  function generator(seed) {
+    let state = seed >>> 0;
+    return () => {
+      state = (Math.imul(1664525, state) + 1013904223) >>> 0;
+      return state / 4294967296;
+    };
+  }
+
+  // A small, periodic noise lattice is shared by the clay, mineral deposits and dust.
+  const lattice = new Float32Array(256 * 256);
+  const seedNoise = generator(SEED);
+  for (let i = 0; i < lattice.length; i++) lattice[i] = seedNoise() * 2 - 1;
+  function noise(x, y) {
+    const ix = Math.floor(x), iy = Math.floor(y);
+    let fx = x - ix, fy = y - iy;
+    fx = fx * fx * (3 - 2 * fx);
+    fy = fy * fy * (3 - 2 * fy);
+    const row = (iy & 255) << 8, next = ((iy + 1) & 255) << 8;
+    const a = ix & 255, b = (ix + 1) & 255;
+    return mix(mix(lattice[row + a], lattice[row + b], fx),
+               mix(lattice[next + a], lattice[next + b], fx), fy);
+  }
+  function strataNoise(x, y) {
+    return noise(x, y) * 0.57 + noise(x * 2.08 + 31, y * 2.08) * 0.28
+      + noise(x * 4.23, y * 4.23 + 12) * 0.15;
+  }
+
+  function drawSamples() {
+    const pigments = {clay: [150, 79, 55], sand: [187, 160, 122], ash: [64, 63, 57]};
+    document.querySelectorAll('.sample').forEach((canvas, index) => {
+      const ctx = canvas.getContext('2d');
+      const {width: w, height: h} = canvas;
+      const image = ctx.createImageData(w, h);
+      const color = pigments[canvas.dataset.material];
+      const random = generator(SEED + index);
+      for (let y = 0; y < h; y++) {
+        for (let x = 0; x < w; x++) {
+          const k = (y * w + x) * 4;
+          const n = strataNoise(x * 0.055, y * 0.075 + index * 9);
+          const gravel = random();
+          const bedding = Math.sin(y * 0.18 + x * 0.046 + 4 * n);
+          const light = 0.98 + n * 0.30 + bedding * 0.042 + (gravel - 0.5) * 0.35;
+          const fleck = gravel > 0.96 ? 29 : 0;
+          for (let c = 0; c < 3; c++) image.data[k + c] = color[c] * light + fleck;
+          image.data[k + 3] = 255;
+        }
+      }
+      ctx.putImageData(image, 0, 0);
+    });
+  }
+
+  // First bake a height field in specimen-width units. Its broad folds, slip faces,
+  // millimetric laminae and granular roughness are shaded together under raking light.
+  function makeBed() {
+    const w = WIDTH, h = HEIGHT, count = w * h;
+    const bed = document.createElement('canvas');
+    bed.width = w; bed.height = h;
+    const ctx = bed.getContext('2d', {alpha: false});
+    const pixels = ctx.createImageData(w, h);
+    const height = new Float32Array(count);
+    const sand = new Uint8Array(count);
+    const coal = new Uint8Array(count);
+    const occlusion = new Uint8Array(count);
+    const random = generator(SEED + 11);
+    for (let j = 0; j < h; j++) {
+      const y = (j - EYE_Y * h) / w;
+      for (let i = 0; i < w; i++) {
+        const k = j * w + i, x = i / w - EYE_X;
+        const broad = strataNoise(x * 3.7 + 14, y * 3.7 + 61);
+        const fold = strataNoise(x * 6.8 - 11, y * 6.8 + 23);
+        const grains = noise(x * 123 + 5, y * 123 + 30);
+        // Tilt and shear the standing-wave basin, then erode its regular contour.
+        const u = (0.89 * x - 0.46 * y) * 0.81 + 0.070 * broad;
+        const v = (0.46 * x + 0.89 * y) * 1.19 + 0.047 * fold;
+        const angle = Math.atan2(v, u);
+        const radius = Math.sqrt(u * u + v * v);
+        const grow = smooth(0.025, 0.34, radius);
+        const r = radius + grow * (0.028 * Math.sin(3 * angle + 6 * radius)
+          + 0.014 * Math.sin(5 * angle - 4 * radius) + 0.019 * fold);
+        const p = TAU * (6.35 * r + 0.8 * r * r) + angle
+          + 0.85 * Math.sin(12 * r - 2 * angle) * grow + 0.27 * fold;
+        const ridge = 0.5 + 0.5 * Math.cos(p + 0.59 * Math.sin(p));
+        const lip = ridge * ridge;
+        const pocket = Math.exp(-radius * radius / 0.011);
+        const finePhase = 4 * p + 1.55 * fold + 0.42 * Math.sin(35 * r);
+        const lamina = 0.5 + 0.5 * Math.cos(finePhase);
+        const striation = Math.cos(10 * p + 3.4 * fold + 0.5 * grains);
+        const erosion = strataNoise(x * 42 + 63, y * 42 + 11);
+        const waveWeight = smooth(0.012, 0.095, radius) * (0.88 + 0.19 * broad);
+        // Two intersecting hairline fissures run through the cohesive part of the bed.
+        const splitX = 0.30 + 0.37 * y + 0.036 * noise(71, y * 15)
+          + 0.008 * noise(14, y * 52) + 0.002 * noise(0, y * 200);
+        const branchX = splitX + (y + 0.17) * 0.64 + 0.017 * noise(31, y * 35);
+        const branch = Math.abs(x - branchX) + Math.max(0, -0.17 - y);
+        const seamDistance = Math.min(Math.abs(x - splitX), branch);
+        const fissure = (1 - smooth(0.0004, 0.0043, seamDistance))
+          * smooth(0.8, 0.15, ridge) * smooth(-0.1, 0.18, x + 0.2 * y);
+        const relief = lip * (0.037 + 0.013 * Math.sin(angle + 0.4) + 0.014 * broad)
+          + (0.0029 * lamina * lamina + 0.0007 * striation) * (0.65 + ridge);
+        height[k] = waveWeight * relief - 0.066 * pocket + 0.025 * broad
+          + 0.006 * fold + 0.0025 * erosion + grains * 0.00045 - fissure * 0.009;
+        const mineral = 0.03 + 0.60 * ridge + 0.21 * Math.cos(19 * r - angle + fold)
+          + 0.22 * broad + 0.15 * erosion + 0.09 * lamina;
+        sand[k] = 255 * smooth(0.07, 0.86, mineral);
+        const oxideBand = 0.37 - 0.37 * ridge + 0.28 * Math.cos(13.3 * r + angle + 1.7)
+          + 0.40 * broad + 0.32 * pocket + 0.14 * fold;
+        coal[k] = 255 * smooth(0.17, 0.72, oxideBand);
+        occlusion[k] = 255 * clamp(0.39 * pocket + 0.62 * fissure, 0, 0.94);
+      }
+    }
+
+    for (let j = 0; j < h; j++) {
+      for (let i = 0; i < w; i++) {
+        const k = j * w + i, z = height[k];
+        const dx = (height[j * w + Math.min(w - 1, i + 1)] - height[j * w + Math.max(0, i - 1)]) * w * 0.5;
+        const dy = (height[Math.min(h - 1, j + 1) * w + i] - height[Math.max(0, j - 1) * w + i]) * w * 0.5;
+        const normalLength = Math.sqrt(dx * dx + dy * dy + 1);
+        const sun = Math.max(0, (0.80 * dx + 0.42 * dy + 0.43) / normalLength);
+        // A shallow ray along the bed casts the lip's shadow into the next trough.
+        let blocker = 0;
+        for (let step = 3; step <= 96; step *= 2) {
+          const sx = Math.max(0, i - step), sy = Math.max(0, j - Math.round(step * 0.525));
+          blocker = Math.max(blocker, height[sy * w + sx] - z - step * 0.53 / w);
+        }
+        const shade = 1 - 0.76 * smooth(0.0003, 0.012, blocker);
+        const grit = random();
+        const pepper = 0.83 + 0.31 * grit + (grit > 0.955 ? 0.24 : 0) - (grit < 0.065 ? 0.20 : 0);
+        const edge = Math.pow((i / w - 0.48) * 1.4, 2) + Math.pow((j / h - 0.45) * 1.3, 2);
+        const light = (0.38 + 1.12 * sun * shade) * (1 - occlusion[k] / 255) * (1 - 0.17 * edge) * pepper;
+        const s = sand[k] / 255, c = coal[k] / 255;
+        const red = mix(mix(160, 217, s), 61, c), green = mix(mix(81, 174, s), 49, c);
+        const blue = mix(mix(48, 123, s), 42, c);
+        const at = 4 * k;
+        pixels.data[at] = red * light + 6;
+        pixels.data[at + 1] = green * light + 5;
+        pixels.data[at + 2] = blue * light + 4;
+        pixels.data[at + 3] = 255;
+      }
+    }
+
+    // Individual chips borrow their local mineral colour; each has a contact shadow
+    // and a sunward facet. Larger chips collect on the shallower sandy slopes.
+    for (let n = 0; n < 42000; n++) {
+      const x = 2 + Math.floor(random() * (w - 5)), y = 2 + Math.floor(random() * (h - 5));
+      const k = y * w + x;
+      const size = random() < 0.047 && sand[k] > 84 ? 2 : 1;
+      const warm = 0.14 + 0.81 * random();
+      const core = 0.73 + random() * 0.56;
+      for (let c = 0; c < 3; c++) {
+        const at = k * 4 + c, local = pixels.data[at];
+        const shadow = at + 4 * (w + size);
+        pixels.data[shadow] *= 0.62;
+        pixels.data[at] = local * core + (c === 2 ? 22 : 34) * warm;
+        if (size === 2) {
+          pixels.data[at + 4] = local * 0.84;
+          pixels.data[at - 4 * w] = local * 1.17 + 22 * warm;
+          pixels.data[at + 4 * w] = local * 0.70;
+        }
+      }
+    }
+    ctx.putImageData(pixels, 0, 0);
+    return {texture: bed, deposits: sand, colors: pixels.data};
+  }
+
+  const vertexSource = `
+    attribute vec2 corner;
+    varying vec2 uv;
+    void main() {
+      uv = vec2(corner.x * 0.5 + 0.5, 0.5 - corner.y * 0.5);
+      gl_Position = vec4(corner, 0., 1.);
+    }`;
+  const fragmentSource = `
+    #ifdef GL_FRAGMENT_PRECISION_HIGH
+    precision highp float;
+    #else
+    precision mediump float;
+    #endif
+    varying vec2 uv;
+    uniform sampler2D bed;
+    uniform float phase;
+    uniform float pressure;
+    uniform vec2 eye;
+    float hash(vec2 p) {
+      p = fract(p * vec2(0.1031, 0.1030));
+      p += dot(p, p.yx + 19.19);
+      return fract((p.x + p.y) * p.x);
+    }
+    float noise2(vec2 p) {
+      vec2 i = floor(p), f = fract(p);
+      f = f*f*(3.0-2.0*f);
+      return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),
+                 mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x),f.y);
+    }
+    void main() {
+      vec2 p = (uv-eye) * vec2(1.0, 1.777778);
+      float r = length(p);
+      vec2 radial = p / max(0.001,r);
+      float pull = exp(-2.8*r);
+      float twist = pull * (0.155*sin(phase-4.0*r) + 0.065*sin(phase*2.0+8.0*r));
+      p = mat2(cos(twist),sin(twist),-sin(twist),cos(twist)) * p;
+      float lobe = radial.x*radial.x-radial.y*radial.y;
+      float compression = 0.019*sin(phase-16.0*r+2.0*lobe) * (0.4+0.6*pressure);
+      p += radial * pull * (compression + 0.026*pressure);
+      p.x += 0.012*sin(phase+5.0*p.y)*sin(3.0*p.y);
+      vec2 st = eye + 0.938 * p / vec2(1.0,1.777778);
+      vec3 earth = texture2D(bed,st).rgb;
+      // A diffuse, low-contrast dust veil follows the crest as the bed releases.
+      vec2 drift = vec2(sin(phase),cos(phase));
+      vec2 air = p*7.0 + drift*0.48;
+      float eddy = noise2(air + 2.3*noise2(air*0.64+drift));
+      float dust = eddy*0.65+0.35*noise2(air*2.6+eddy);
+      float veil = 0.17 * smoothstep(0.45,0.87,dust) * (0.5-0.5*sin(phase));
+      earth = mix(earth,vec3(0.69,0.47,0.31),veil);
+      gl_FragColor = vec4(earth,1.0);
+    }`;
+
+  function makeRenderer(bed) {
+    let canvas = $('terrain');
+    const gl = canvas.getContext('webgl', {alpha: false, antialias: false, depth: false, stencil: false});
+    if (gl) {
+      try {
+        function compile(type, source) {
+          const shader = gl.createShader(type);
+          gl.shaderSource(shader, source);
+          gl.compileShader(shader);
+          if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(shader));
+          return shader;
+        }
+        const program = gl.createProgram();
+        gl.attachShader(program, compile(gl.VERTEX_SHADER, vertexSource));
+        gl.attachShader(program, compile(gl.FRAGMENT_SHADER, fragmentSource));
+        gl.linkProgram(program);
+        if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(program));
+        gl.useProgram(program);
+        const buffer = gl.createBuffer();
+        gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+        gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1,1,-1,-1,1,1,1]), gl.STATIC_DRAW);
+        const corner = gl.getAttribLocation(program, 'corner');
+        gl.enableVertexAttribArray(corner);
+        gl.vertexAttribPointer(corner, 2, gl.FLOAT, false, 0, 0);
+        const tex = gl.createTexture();
+        gl.bindTexture(gl.TEXTURE_2D, tex);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, bed);
+        gl.uniform1i(gl.getUniformLocation(program, 'bed'), 0);
+        gl.uniform2f(gl.getUniformLocation(program, 'eye'), EYE_X, EYE_Y);
+        const phaseLocation = gl.getUniformLocation(program, 'phase');
+        const pressureLocation = gl.getUniformLocation(program, 'pressure');
+        canvas.addEventListener('webglcontextlost', (event) => {
+          event.preventDefault();
+          const replacement = canvas.cloneNode(false);
+          canvas.replaceWith(replacement);
+          drawTerrain = makeFlatRenderer(replacement, bed);
+          resize();
+        }, {once: true});
+        return (phase, pressure) => {
+          gl.viewport(0, 0, canvas.width, canvas.height);
+          gl.uniform1f(phaseLocation, phase);
+          gl.uniform1f(pressureLocation, pressure);
+          gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+        };
+      } catch (error) {
+        console.warn('Using the canvas terrain renderer.', error);
+        const replacement = canvas.cloneNode(false);
+        canvas.replaceWith(replacement);
+        canvas = replacement;
+      }
+    }
+    return makeFlatRenderer(canvas, bed);
+  }
+
+  function makeFlatRenderer(canvas, bed) {
+    const ctx = canvas.getContext('2d', {alpha: false});
+    return (phase, pressure) => {
+      const w = canvas.width, h = canvas.height;
+      const scale = (1.045 + 0.026 * pressure) * w / bed.width;
+      const strip = 4;
+      for (let y = 0; y < h; y += strip) {
+        const at = y / h;
+        const dx = w * 0.010 * Math.sin(phase + 7 * at) * Math.cos(3 * at);
+        const dy = 0.004 * bed.height * Math.cos(phase - at * 8);
+        const sy = (bed.height - h / scale) * EYE_Y + y / scale + dy;
+        ctx.drawImage(bed, (bed.width - w / scale) * 0.5 + dx / scale, sy,
+          w / scale, strip / scale, 0, y, w, strip);
+      }
+    };
+  }
+
+  // Each loose grain samples a nearby deposit on the baked bed. Convergence is
+  // spatially local, so the ridges retain granular variation at peak resonance.
+  function seedGrains(bed) {
+    const random = generator(SEED + 29), grains = [];
+    for (let i = 0; i < PARTICLES; i++) {
+      const x = random(), y = random();
+      const vx = x - EYE_X, vy = (y - EYE_Y) * HEIGHT / WIDTH;
+      const r = Math.max(0.001, Math.hypot(vx, vy));
+      let target = 0, best = -Infinity;
+      for (let s = -9; s <= 9; s++) {
+        const distance = s * 0.006;
+        const ix = clamp(Math.round((x + distance * vx / r) * WIDTH), 0, WIDTH - 1);
+        const iy = clamp(Math.round(y * HEIGHT + distance * vy / r * WIDTH), 0, HEIGHT - 1);
+        const score = bed.deposits[iy * WIDTH + ix] - 1.7 * Math.abs(s);
+        if (score > best) { best = score; target = distance; }
+      }
+      const at = (Math.floor(y * HEIGHT) * WIDTH + Math.floor(x * WIDTH)) * 4;
+      const light = 1.02 + 0.44 * random(), lift = 6 + 18 * random();
+      const color = [0, 1, 2].map(c => Math.min(255, Math.round(bed.colors[at + c] * light + lift)));
+      grains.push({vx, vy, r, target, phase: random() * TAU, size: 0.0008 + 0.0028 * random() ** 3,
+        mobility: 0.4 + 0.6 * random(), color: `rgb(${color.join(',')})`});
+    }
+    return grains;
+  }
+  const grainCanvas = $('grains'), grainCtx = grainCanvas.getContext('2d');
+  let motes = [];
+  function drawGrains(phase, pressure) {
+    const w = grainCanvas.width, h = grainCanvas.height;
+    grainCtx.clearRect(0, 0, w, h);
+    for (const g of motes) {
+      const drift = Math.sin(phase + g.phase);
+      const distance = g.r + pressure * g.target + 0.0035 * drift * g.mobility;
+      const twist = -Math.exp(-2.8 * g.r) * (0.155 * Math.sin(phase - 4 * g.r)
+        + 0.065 * Math.sin(2 * phase + 8 * g.r)) + 0.023 * g.mobility * drift;
+      const scale = distance / (g.r * 0.938), c = Math.cos(twist), s = Math.sin(twist);
+      const x = (EYE_X + (g.vx * c - g.vy * s) * scale) * w;
+      const y = EYE_Y * h + (g.vy * c + g.vx * s) * scale * w;
+      const size = Math.max(0.65, g.size * w);
+      if (g.size > 0.0023) {
+        grainCtx.fillStyle = 'rgba(29,17,11,0.37)';
+        grainCtx.fillRect(x + size * 0.8, y + size * 0.6, size * 1.2, size * 0.72);
+      }
+      grainCtx.fillStyle = g.color;
+      grainCtx.fillRect(x, y, size, size * 0.78);
+    }
+  }
+
+  function pressureAt(t) { return 0.5 - 0.5 * Math.cos(TAU * t / DURATION); }
+  function frequencyAt(t) { return 72 + 12 * pressureAt(t); }
+  // Integrating 78 - 6*cos(2πt/12) makes the carrier phase close at 936 cycles.
+  // Both sidebands also end on whole cycles, including when sampling before t=0.
+  function signalAt(t) {
+    const phase = TAU * 78 * t - 6 * DURATION * Math.sin(TAU * t / DURATION);
+    const side = TAU * 12 * t;
+    return (Math.sin(phase) + 0.48 * Math.sin(phase + side) + 0.21 * Math.sin(phase - side))
+      * (0.73 + 0.27 * pressureAt(t)) / 1.69;
+  }
+  const wave = $('wave'), scope = wave.getContext('2d');
+  function drawSignal(t) {
+    const w = wave.width, h = wave.height;
+    scope.clearRect(0, 0, w, h);
+    scope.strokeStyle = '#373933'; scope.lineWidth = 1;
+    scope.beginPath();
+    for (let i = 0; i <= 8; i++) {
+      const x = 0.5 + Math.round(i * (w - 1) / 8);
+      scope.moveTo(x, 0); scope.lineTo(x, h);
+    }
+    for (let i = 0; i <= 4; i++) {
+      const y = 0.5 + Math.round(i * (h - 1) / 4);
+      scope.moveTo(0, y); scope.lineTo(w, y);
+    }
+    scope.stroke();
+    scope.strokeStyle = '#c99671'; scope.lineWidth = 2;
+    scope.beginPath();
+    for (let x = 0; x <= w; x++) {
+      const sample = signalAt(t - 0.1 + x / w * 0.1);
+      const y = h * (0.5 - 0.47 * sample);
+      if (x === 0) scope.moveTo(x, y); else scope.lineTo(x, y);
+    }
+    scope.stroke();
+  }
+
+  const phases = Array.from(document.querySelectorAll('.phase'));
+  const seek = $('seek');
+  let playing = true, scrubbing = false, visible = !document.hidden;
+  let position = 0, anchor = 0, lastPaint = -Infinity, frameHandle = 0;
+  let currentPhase = -1, drawTerrain = null, expanded = false;
+  let audioCtx = null, soundBuffer = null, voice = null, soundEnabled = false;
+  const running = () => playing && visible && !scrubbing;
+  const playhead = (now = performance.now()) => running() ? (position + (now - anchor) / 1000) % DURATION : position;
+
+  function stopVoice() {
+    if (!voice) return;
+    const now = audioCtx.currentTime;
+    voice.gain.gain.cancelScheduledValues(now);
+    voice.gain.gain.setTargetAtTime(0, now, 0.006);
+    voice.source.stop(now + 0.04);
+    voice = null;
+  }
+  function syncVoice() {
+    stopVoice();
+    if (!soundEnabled || !audioCtx || audioCtx.state !== 'running' || !running()) return;
+    const source = audioCtx.createBufferSource(), gain = audioCtx.createGain();
+    source.buffer = soundBuffer; source.loop = true;
+    gain.gain.value = 0;
+    source.connect(gain); gain.connect(audioCtx.destination);
+    const now = audioCtx.currentTime;
+    source.start(now, playhead() % DURATION);
+    gain.gain.setTargetAtTime(0.13, now, 0.009);
+    source.onended = () => { source.disconnect(); gain.disconnect(); };
+    voice = {source, gain};
+  }
+  async function toggleSound() {
+    const button = $('sound');
+    button.disabled = true;
+    try {
+      if (!soundEnabled) {
+        if (!audioCtx) {
+          const Audio = window.AudioContext || window.webkitAudioContext;
+          audioCtx = new Audio();
+          const rate = 24000;
+          soundBuffer = audioCtx.createBuffer(1, DURATION * rate, rate);
+          const channel = soundBuffer.getChannelData(0);
+          for (let i = 0; i < channel.length; i++) channel[i] = signalAt(i / rate);
+        }
+        await audioCtx.resume();
+      }
+      soundEnabled = !soundEnabled;
+      syncVoice();
+      button.setAttribute('aria-pressed', String(soundEnabled));
+      button.setAttribute('aria-label', soundEnabled ? 'Mute sound' : 'Enable sound');
+      $('sound-label').textContent = soundEnabled ? 'Sound on' : 'Sound off';
+    } catch {
+      soundEnabled = false;
+      $('sound-label').textContent = 'Audio unavailable';
+      button.setAttribute('aria-label', 'Audio unavailable');
+      button.disabled = true;
+      return;
+    }
+    button.disabled = false;
+  }
+
+  function render(now = performance.now()) {
+    if (!drawTerrain) return;
+    const t = playhead(now), phase = TAU * t / DURATION;
+    drawTerrain(phase, pressureAt(t));
+    drawGrains(phase, pressureAt(t));
+    if (wave.offsetWidth) drawSignal(t);
+    $('hz').textContent = frequencyAt(t).toFixed(1);
+    $('clock').textContent = '00:' + String(Math.floor(t)).padStart(2, '0');
+    seek.value = String(t);
+    seek.style.setProperty('--progress', (100 * t / DURATION) + '%');
+    seek.setAttribute('aria-valuetext', t.toFixed(1) + ' seconds of 12');
+    const part = Math.min(2, Math.floor(t / 4));
+    if (part !== currentPhase) {
+      currentPhase = part;
+      $('plate-no').textContent = String(part + 1).padStart(2, '0');
+      phases.forEach((button, i) => {
+        button.classList.toggle('current', i === part);
+        if (i === part) button.setAttribute('aria-current', 'step');
+        else button.removeAttribute('aria-current');
+      });
+    }
+  }
+  function frame(now) {
+    frameHandle = 0;
+    if (now - lastPaint >= 1000 / 30 - 1) { render(now); lastPaint = now; }
+    if (running()) frameHandle = requestAnimationFrame(frame);
+  }
+  function refresh() {
+    render();
+    if (running() && !frameHandle) frameHandle = requestAnimationFrame(frame);
+    if (!running() && frameHandle) { cancelAnimationFrame(frameHandle); frameHandle = 0; }
+    document.body.classList.toggle('paused', !playing || scrubbing);
+    $('live-label').textContent = running() ? 'Live' : 'Hold';
+    $('play').setAttribute('aria-label', playing ? 'Pause playback' : 'Resume playback');
+    $('play').title = (playing ? 'Pause' : 'Resume') + ' playback (Space)';
+    syncVoice();
+  }
+  function setTime(t) {
+    position = clamp(t, 0, DURATION); anchor = performance.now();
+    refresh();
+  }
+  function togglePlayback() {
+    position = playhead(); anchor = performance.now(); playing = !playing;
+    refresh();
+  }
+  function resize() {
+    const width = Math.max(1, Math.min(900, Math.round(grainCanvas.clientWidth * Math.min(devicePixelRatio || 1, 2))));
+    const height = Math.round(width * 16 / 9);
+    for (const canvas of [$('terrain'), grainCanvas]) {
+      if (canvas.width !== width) canvas.width = width;
+      if (canvas.height !== height) canvas.height = height;
+    }
+    render();
+  }
+  function setExpanded(on) {
+    expanded = on;
+    document.body.classList.toggle('expanded', on);
+    $('expand').setAttribute('aria-pressed', String(on));
+    $('expand').setAttribute('aria-label', on ? 'Restore study view' : 'Expand stage');
+    $('expand').title = on ? 'Restore study view (Esc)' : 'Expand stage';
+    resize();
+  }
+
+  $('sound').addEventListener('click', toggleSound);
+  $('play').addEventListener('click', togglePlayback);
+  $('expand').addEventListener('click', () => setExpanded(!expanded));
+  phases.forEach((button, i) => button.addEventListener('click', () => setTime(i * 4)));
+  seek.addEventListener('input', () => setTime(Number(seek.value)));
+  seek.addEventListener('pointerdown', (event) => {
+    position = playhead(); anchor = performance.now(); scrubbing = true;
+    seek.setPointerCapture(event.pointerId);
+    refresh();
+  });
+  seek.addEventListener('lostpointercapture', () => {
+    scrubbing = false; anchor = performance.now(); refresh();
+  });
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && expanded) setExpanded(false);
+    if (event.code === 'Space' && !event.repeat && !event.target.closest('button, input')) {
+      event.preventDefault(); togglePlayback();
+    }
+  });
+  document.addEventListener('visibilitychange', () => {
+    position = playhead(); anchor = performance.now(); visible = !document.hidden;
+    refresh();
+  });
+  window.addEventListener('resize', resize);
+
+  function init() {
+    drawSamples();
+    const bed = makeBed();
+    motes = seedGrains(bed);
+    drawTerrain = makeRenderer(bed.texture);
+    anchor = performance.now();
+    resize(); refresh();
+  }
+  init();
+})();
+
+</script>
+</body>
+</html>

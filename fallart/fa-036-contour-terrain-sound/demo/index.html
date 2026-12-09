@@ -1,0 +1,793 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#deddd4">
+  <title>Listening terrain · field study</title>
+  <style>
+:root {
+  color-scheme: light;
+  --sea: #143e40;
+  --paper: #efe6cd;
+  --ink: #173d3b;
+  --light: #f2e9ce;
+  --ochre: #e8b773;
+  --mono: "Courier New", Courier, monospace;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; width: 100%; height: 100%; }
+body {
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  background-color: #deddd4;
+  background-image: var(--stock-grain), radial-gradient(ellipse at 48% 36%, #e9e7dd 0%, #d4d4ca 100%);
+  color: var(--light);
+  font-family: Georgia, "Times New Roman", serif;
+}
+.mount {
+  position: relative;
+  width: min(calc(100vw - 48px), calc((100vh - 54px) * .5625));
+  width: min(calc(100vw - 48px), calc((100dvh - 54px) * .5625));
+  aspect-ratio: 9 / 16;
+}
+.sheet {
+  container-type: inline-size;
+  width: 100%;
+  height: 100%;
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+  background: var(--sea);
+  box-shadow: 0 1px 2px #30342642, 0 8px 16px -8px #3034264a, 0 22px 36px -18px #37372a33;
+}
+.register { position: absolute; width: 16px; height: 16px; color: #85877b; }
+.register::before, .register::after { content: ""; position: absolute; background: currentColor; }
+.register::before { width: 10px; height: 1px; bottom: 0; left: 0; }
+.register::after { height: 10px; width: 1px; right: 0; top: 0; }
+.top-left { left: -16px; top: -16px; }
+.top-right { right: -16px; top: -16px; transform: scaleX(-1); }
+.bottom-left { left: -16px; bottom: -16px; transform: scaleY(-1); }
+.bottom-right { right: -16px; bottom: -16px; transform: scale(-1); }
+#atlas { position: absolute; inset: 0 auto auto 0; width: 100%; height: 141.66667cqw; }
+.mast, .heading, .legend, .paper { position: absolute; }
+.mast, .legend {
+  left: 6.25%;
+  right: 6.25%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font: 600 2.09cqw/1 var(--mono);
+  letter-spacing: .125em;
+}
+.mast { top: 5.9cqw; padding-bottom: 3.1cqw; border-bottom: 1px solid #bcd0b167; }
+.mast-label, .elevation, .span-year, .heading p, .transport, .transport button, .counter { display: flex; align-items: center; }
+.ink-dot { margin-right: 1.7cqw; width: 1.55cqw; height: 1.55cqw; border-radius: 50%; background: #e1a36a; }
+.heading { left: 5.8%; top: 14.4cqw; }
+h1, h2, p { margin: 0; }
+h1 {
+  font-weight: 400;
+  font-size: 18.2cqw;
+  line-height: .835;
+  letter-spacing: -.067em;
+}
+h1 em {
+  font-family: "Times New Roman", Times, serif;
+  font-weight: 400;
+  font-size: 1.07em;
+  letter-spacing: -.077em;
+  margin-left: -.02em;
+}
+.heading p {
+  margin: 3.9cqw 0 0 .6cqw;
+  font: 400 2.13cqw/1 var(--mono);
+  letter-spacing: .13em;
+  text-transform: uppercase;
+}
+.short-rule { width: 4.45cqw; height: 1px; margin-right: 1.75cqw; background: var(--ochre); }
+.legend {
+  top: 133.4cqw;
+  padding-top: 2.3cqw;
+  border-top: 1px solid #bcd0b14d;
+  font-size: 1.95cqw;
+  text-transform: uppercase;
+}
+.palette {
+  margin-right: 2cqw;
+  width: 13.2cqw;
+  height: 1.65cqw;
+  background: linear-gradient(to right, #62988a 0 16.66%, #9bb89a 16.66% 33.33%, #cbc78a 33.33% 50%, #dfb569 50% 66.66%, #c77b54 66.66% 83.33%, #edbd89 83.33%);
+}
+.span-year { gap: 1.4cqw; }
+.span-year i { width: 4.7cqw; height: 1px; background: #c3c8ae; }
+.paper {
+  inset: 140.65cqw 0 0;
+  color: var(--ink);
+  background: var(--paper);
+  padding: 4.15cqw 6.25cqw 0;
+}
+.trace-title, .transport { display: flex; align-items: center; justify-content: space-between; }
+.trace-title h2 { font-size: 5.85cqw; font-weight: 400; letter-spacing: -.048em; line-height: 1.1; }
+.counter { gap: 1.15cqw; font: 600 2.35cqw/1 var(--mono); letter-spacing: .02em; }
+.counter b { font-weight: 400; color: #9c927b; }
+.timeline { position: relative; height: 10.4cqw; margin: .8cqw 0 .65cqw; }
+#trace, #scrubber { position: absolute; inset: 0; width: 100%; height: 100%; }
+#scrubber { opacity: 0; margin: 0; cursor: ew-resize; touch-action: none; }
+.timeline:focus-within { outline: 2px solid #9c633a; outline-offset: 1px; }
+.transport { border-top: 1px solid #878f785c; padding-top: 2.25cqw; }
+.transport button {
+  border: 0; padding: 0; color: inherit; background: transparent; cursor: pointer;
+  gap: 1.9cqw; font: 600 2.15cqw/1 var(--mono); letter-spacing: .11em; text-transform: uppercase;
+}
+.transport button:focus-visible { outline: 2px solid #9c633a; outline-offset: 3px; }
+.transport button:disabled { cursor: default; }
+.transport-disc { width: 6.55cqw; height: 6.55cqw; background: var(--ink); border-radius: 50%; display: grid; place-items: center; }
+.play-icon { width: 1.8cqw; height: 2.15cqw; border: solid var(--paper); border-width: 0 .62cqw; }
+.paused .play-icon { width: 0; height: 0; margin-left: .4cqw; border-width: 1.1cqw 0 1.1cqw 1.7cqw; border-color: transparent transparent transparent var(--paper); }
+#sound { border: 1px solid #60756485; padding: 1.15cqw 2.15cqw; gap: 1.35cqw; border-radius: 8cqw; min-height: 5.7cqw; }
+#sound svg { width: 3.4cqw; height: 2.85cqw; }
+#sound .audible, #sound[aria-pressed="true"] .muted { display: none; }
+#sound[aria-pressed="true"] .audible { display: block; }
+.transport button:not(:disabled):hover { color: #975032; }
+.patina {
+  position: absolute; inset: 0; pointer-events: none;
+  background-image: var(--ink-grain); background-size: 59cqw 59cqw;
+  mix-blend-mode: soft-light; opacity: .48;
+}
+@media (max-width: 540px) {
+  .mount { width: min(calc(100vw - 22px), calc((100dvh - 26px) * .5625)); }
+  .register { display: none; }
+}
+
+</style>
+</head>
+<body>
+  <main class="mount" aria-label="Audio-reactive annual listening profile">
+    <div class="register top-left" aria-hidden="true"></div>
+    <div class="register top-right" aria-hidden="true"></div>
+    <div class="register bottom-left" aria-hidden="true"></div>
+    <div class="register bottom-right" aria-hidden="true"></div>
+    <article class="sheet" aria-labelledby="study-title">
+      <canvas id="atlas" width="480" height="680" aria-label="Contour relief of twelve months of sample listening data"></canvas>
+      <div class="mast">
+        <span class="mast-label"><i class="ink-dot"></i> ACOUSTIC SURVEY</span>
+        <span>PLATE&nbsp; 036</span>
+      </div>
+      <header class="heading">
+        <h1 id="study-title">Listening<br><em>Terrain</em></h1>
+        <p><span class="short-rule"></span> Annual sound profile</p>
+      </header>
+      <div class="legend">
+        <div class="elevation"><span class="palette" aria-hidden="true"></span><span>Elevation</span></div>
+        <span class="span-year">Jan <i></i> Dec</span>
+      </div>
+      <footer class="paper">
+        <div class="trace-title">
+          <h2>Signal trace</h2>
+          <span class="counter"><span id="readout">00:00</span><b>/</b>00:12</span>
+        </div>
+        <div class="timeline">
+          <canvas id="trace" width="420" height="46" aria-hidden="true"></canvas>
+          <input id="scrubber" type="range" min="0" max="11.999" step="0.001" value="0" aria-label="Time within the twelve-second loop">
+        </div>
+        <div class="transport">
+          <button id="playback" type="button" aria-label="Pause animation">
+            <span class="transport-disc"><span class="play-icon"></span></span><span id="play-label">Pause</span>
+          </button>
+          <button id="sound" type="button" aria-label="Enable synthesized audio" aria-pressed="false">
+            <svg viewBox="0 0 24 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M3 7h4l5-4v14l-5-4H3z"></path>
+              <path class="muted" d="m16 7 6 6m0-6-6 6"></path>
+              <path class="audible" d="M16 6q4 4 0 8m3-11q7 7 0 14"></path>
+            </svg>
+            <span id="sound-label">Sound off</span>
+          </button>
+        </div>
+      </footer>
+      <div class="patina" aria-hidden="true"></div>
+    </article>
+  </main>
+  <script>
+/* FallArt 约定：URL 参数 ?t=<秒> 跳到该时间点并暂停；?t= 不带值或没有该参数时正常播放。
+   做法：接管 performance.now 与 requestAnimationFrame，用虚拟时钟从 0 快进到 t（不改 demo 自身逻辑）。 */
+(function () {
+  var q = new URLSearchParams(location.search);
+  if (!q.has('t')) return;
+  var raw = (q.get('t') || '').trim();
+  if (raw === '') return;
+  var target = parseFloat(raw);
+  if (!isFinite(target) || target < 0) return;
+  var STEP = 1000 / 30, targetMs = target * 1000;
+  var vnow = 0, frozen = false, cbs = new Map(), nextId = 1;
+  var nativeRAF = window.requestAnimationFrame.bind(window);
+  performance.now = function () { return vnow; };
+  if (window.Date) { var base = Date.now(); Date.now = function () { return base + vnow; }; }
+  window.requestAnimationFrame = function (cb) { var id = nextId++; cbs.set(id, cb); return id; };
+  window.cancelAnimationFrame = function (id) { cbs.delete(id); };
+  function runFrame() { var list = Array.from(cbs.values()); cbs.clear(); list.forEach(function (cb) { try { cb(vnow); } catch (e) { console.error(e); } }); }
+  function advance() {
+    if (vnow >= targetMs) { frozen = true; runFrame(); return; }
+    vnow = Math.min(targetMs, vnow + STEP);
+    runFrame();
+    setTimeout(advance, 0);
+  }
+  function start() { setTimeout(advance, 0); }
+  if (document.readyState === 'complete') start(); else window.addEventListener('load', start);
+})();
+
+</script>
+<script>
+/* FallArt 约定：响应 prefers-reduced-motion。
+   系统开启「减弱动效」时：demo 停在代表帧（data-reduced-motion-t，默认 6 秒）并暂停；未开启时不改变 demo 行为。
+   做法与 seek.js 相同：接管 performance.now / requestAnimationFrame，用虚拟时钟从 0 快进到代表帧后冻结。
+   若 URL 带 ?t=<秒>（seek.js 接管），本脚本不介入。 */
+(function () {
+  var q = new URLSearchParams(location.search);
+  if (q.has('t') && (q.get('t') || '').trim() !== '') return;
+  var mq = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+  if (!mq || !mq.matches) return;
+  var attr = document.documentElement.getAttribute('data-reduced-motion-t');
+  var target = parseFloat(attr);
+  if (!isFinite(target) || target < 0) target = 6;
+  var STEP = 1000 / 30, targetMs = target * 1000;
+  var vnow = 0, cbs = new Map(), nextId = 1;
+  performance.now = function () { return vnow; };
+  window.requestAnimationFrame = function (cb) { var id = nextId++; cbs.set(id, cb); return id; };
+  window.cancelAnimationFrame = function (id) { cbs.delete(id); };
+  function runFrame() { var list = Array.from(cbs.values()); cbs.clear(); list.forEach(function (cb) { try { cb(vnow); } catch (e) { console.error(e); } }); }
+  function markPausedUI() {
+    // 统一把播放控件显示成暂停态（各 demo 的控件写法不同，这里按常见约定逐一设置）
+    try {
+      document.body.classList.add('paused');
+      var btns = document.querySelectorAll('#play, #playback, .play-toggle');
+      btns.forEach(function (b) {
+        b.classList.add('paused');
+        b.setAttribute('data-paused', 'true');
+        var zh = /[\u4e00-\u9fff]/.test(b.getAttribute('aria-label') || '');
+        var lab = zh ? '继续播放' : 'Play';
+        b.setAttribute('aria-label', lab); b.title = lab;
+      });
+      document.querySelectorAll('#status, .status, #live-label, #play-label').forEach(function (el) {
+        el.setAttribute('data-paused', '');
+        var leaf = el.children.length ? el.lastElementChild : el;
+        var t = (leaf.textContent || '').trim();
+        if (/^(Playing|Live|PLAYING)$/i.test(t)) leaf.textContent = 'Paused';
+        else if (/^(Pause|PAUSE)$/.test(t)) leaf.textContent = 'Still';
+      });
+    } catch (e) { console.error(e); }
+  }
+  function advance() {
+    if (vnow >= targetMs) { runFrame(); document.documentElement.setAttribute('data-reduced-motion', 'frozen'); markPausedUI(); return; }
+    vnow = Math.min(targetMs, vnow + STEP);
+    runFrame();
+    setTimeout(advance, 0);
+  }
+  function start() { setTimeout(advance, 0); }
+  if (document.readyState === 'complete') start(); else window.addEventListener('load', start);
+})();
+
+</script>
+  <script>
+"use strict";
+
+(() => {
+  const TAU = Math.PI * 2;
+  const DURATION = 12;
+  const W = 480;
+  const H = 680;
+  const SEA = "#143e40";
+  const PAPER = "#f2e9ce";
+  const clamp = (n, low, high) => Math.max(low, Math.min(high, n));
+  const wrap = (n, length) => ((n % length) + length) % length;
+  const get = id => document.getElementById(id);
+
+  // Twelve sample monthly totals, in hours. Neighbouring kernels merge into ridges.
+  // The last three columns describe each kernel's two radii and its bearing.
+  const months = [
+    ["JAN", 32, -0.88,  0.53, .26, .19,  .60],
+    ["FEB", 44, -0.70,  0.37, .31, .24, -.64],
+    ["MAR", 68, -0.78,  0.07, .35, .24,  .14],
+    ["APR", 89, -0.48, -0.17, .40, .28, -.76],
+    ["MAY", 54, -0.34,  0.21, .29, .21,  .75],
+    ["JUN", 37, -0.13,  0.32, .31, .24,  .83],
+    ["JUL", 46,  0.02, -0.17, .35, .24, -.82],
+    ["AUG", 72,  0.20, -0.41, .38, .30,  .54],
+    ["SEP", 96,  0.48, -0.26, .39, .28, -.61],
+    ["OCT", 64,  0.66,  0.01, .37, .22,  .76],
+    ["NOV", 42,  0.30,  0.46, .26, .17, -.23],
+    ["DEC", 57,  0.55,  0.59, .31, .23, -.49]
+  ].map(([name, hours, x, z, rx, rz, angle]) => ({
+    name, hours, x, z, rx, rz, cos: Math.cos(angle), sin: Math.sin(angle)
+  }));
+
+  function randomSource(seed) {
+    return () => {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      return seed / 4294967296;
+    };
+  }
+
+  function grain() {
+    const tile = document.createElement("canvas");
+    tile.width = tile.height = 256;
+    const g = tile.getContext("2d");
+    const pixels = g.createImageData(256, 256);
+    const random = randomSource(36);
+    for (let i = 0; i < pixels.data.length; i += 4) {
+      const grey = 32 + 203 * random();
+      pixels.data[i] = pixels.data[i + 1] = pixels.data[i + 2] = grey;
+      pixels.data[i + 3] = 210;
+    }
+    g.putImageData(pixels, 0, 0);
+    for (let i = 0; i < 350; i++) {
+      const x = random() * 256;
+      const y = random() * 256;
+      g.strokeStyle = i % 3 ? "rgba(253,240,212,.57)" : "rgba(30,39,33,.38)";
+      g.lineWidth = .4 + random();
+      g.beginPath();
+      g.moveTo(x, y);
+      g.lineTo(x + random() * 2.3, y + random() * 1.2);
+      g.stroke();
+    }
+    document.body.style.setProperty("--ink-grain", "url(" + tile.toDataURL() + ")");
+    g.globalCompositeOperation = "destination-in";
+    g.fillStyle = "rgba(0,0,0,.065)";
+    g.fillRect(0, 0, 256, 256);
+    document.body.style.setProperty("--stock-grain", "url(" + tile.toDataURL() + ")");
+  }
+
+  // Both the audio output and the level follower use these exact PCM samples.
+  function makeScore() {
+    const rate = 22050;
+    const pcm = new Float32Array(rate * DURATION);
+    const notes = [50, 57, 62, 64, 55, 59, 62, 67, 53, 60, 64, 69,
+                   48, 55, 60, 64, 55, 62, 65, 69, 52, 59, 62, 67];
+    const loudness = [.88, .42, .65, .32, .75, .38, 1, .48, .54, .85, .32, .62];
+    const roots = [38, 43, 41, 36, 43, 40];
+    const pitch = note => 440 * 2 ** ((note - 69) / 12);
+    const random = randomSource(2026);
+    let lastNoise = 0;
+    for (let i = 0; i < pcm.length; i++) {
+      const t = i / rate;
+      const beat = Math.min(23, Math.floor(t * 2));
+      const age = t - beat * .5;
+      const f = pitch(notes[beat]);
+      const attack = Math.min(1, age / .009);
+      const tail = Math.min(1, (.5 - age) / .030);
+      const env = attack * tail * Math.exp(-age * 7.4) * loudness[beat % 12];
+      const pluck = (Math.sin(TAU * f * age) + .26 * Math.sin(TAU * 2 * f * age + .35)) * env;
+      const bassAge = t % 1;
+      const bass = Math.sin(TAU * pitch(roots[Math.floor(beat / 4)]) * bassAge)
+        * Math.min(1, bassAge / .018, (1 - bassAge) / .04) * Math.exp(-bassAge * 4.7);
+      const kick = Math.sin(TAU * (46 * bassAge + 2.4 * (1 - Math.exp(-bassAge * 29))))
+        * Math.min(1, bassAge / .003, (1 - bassAge) / .012) * Math.exp(-bassAge * 16);
+      const noise = random() - .5;
+      const hatAge = (age + .25) % .5;
+      const hat = (noise - lastNoise) * Math.exp(-hatAge * 72) * Math.min(1, hatAge / .002);
+      lastNoise = noise;
+      pcm[i] = .36 * pluck + .16 * bass + .24 * kick + .045 * hat;
+    }
+
+    const levels = new Float32Array(DURATION * 60);
+    for (let j = 0; j < levels.length; j++) {
+      let energy = 0;
+      const first = Math.floor(j * rate / 60);
+      const count = Math.round(rate * .042);
+      for (let k = 0; k < count; k++) {
+        const v = pcm[(first + k) % pcm.length];
+        energy += v * v;
+      }
+      levels[j] = Math.sqrt(energy / count);
+    }
+    const peak = Math.max(...levels);
+    for (let j = 0; j < levels.length; j++) levels[j] /= peak;
+    const amplitude = time => {
+      const index = wrap(time, DURATION) * 60;
+      const a = Math.floor(index);
+      return levels[a % levels.length] + (levels[(a + 1) % levels.length] - levels[a % levels.length]) * (index - a);
+    };
+    return { rate, pcm, amplitude };
+  }
+
+  function elevation(x, z) {
+    const u = x + .082 * Math.sin(4.7 * z + 1.4 * x) + .053 * Math.sin(7.7 * z - 2.6 * x)
+      + .013 * Math.sin(19 * x + 12 * z);
+    const v = z + .095 * Math.sin(4.1 * x - z) + .044 * Math.sin(8 * x + 3.7 * z)
+      + .012 * Math.cos(16 * x - 15 * z);
+    let sum = 0;
+    let highest = 0;
+    for (const m of months) {
+      const dx = u - m.x;
+      const dz = v - m.z;
+      const a = (dx * m.cos + dz * m.sin) / m.rx;
+      const b = (-dx * m.sin + dz * m.cos) / m.rz;
+      const h = m.hours / 100 * Math.exp(-.82 * (a * a + b * b));
+      sum += h;
+      highest = Math.max(highest, h);
+    }
+    return .62 * highest + .38 * sum + .11 * Math.exp(-.9 * u * u - 2 * v * v);
+  }
+
+  // Marching squares joins edges by grid ID, keeping islands and holes closed.
+  function survey() {
+    const nx = 163, nz = 141, x0 = -1.95, z0 = -1.65;
+    const dx = -2 * x0 / (nx - 1), dz = -2 * z0 / (nz - 1);
+    const grid = new Float32Array(nx * nz);
+    let max = 0;
+    for (let j = 0; j < nz; j++) {
+      for (let i = 0; i < nx; i++) {
+        const h = elevation(x0 + i * dx, z0 + j * dz);
+        grid[j * nx + i] = h;
+        max = Math.max(max, h);
+      }
+    }
+    const coastline = .18;
+    const tops = months.map(m => {
+      let best = -1, x = m.x, z = m.z;
+      for (let j = 0; j < nz; j++) {
+        for (let i = 0; i < nx; i++) {
+          const u = x0 + i * dx, v = z0 + j * dz;
+          const h = grid[j * nx + i];
+          if (Math.hypot(m.x - u, m.z - v) < .22 && h > best) {
+            best = h; x = u; z = v;
+          }
+        }
+      }
+      return { x, z, h: (best - coastline) / (max - coastline) };
+    });
+
+    function rings(level) {
+      const links = new Map();
+      const pair = (a, b) => {
+        if (!links.has(a)) links.set(a, []);
+        if (!links.has(b)) links.set(b, []);
+        links.get(a).push(b);
+        links.get(b).push(a);
+      };
+      for (let j = 0; j < nz - 1; j++) {
+        for (let i = 0; i < nx - 1; i++) {
+          const k = j * nx + i;
+          const a = grid[k] > level, b = grid[k + 1] > level;
+          const c = grid[k + nx + 1] > level, d = grid[k + nx] > level;
+          if (a === b && a === c && a === d) continue;
+          const edges = [];
+          if (a !== b) edges.push(k * 2);
+          if (b !== c) edges.push((k + 1) * 2 + 1);
+          if (c !== d) edges.push((k + nx) * 2);
+          if (d !== a) edges.push(k * 2 + 1);
+          if (edges.length === 4 && ((grid[k] + grid[k + 1] + grid[k + nx] + grid[k + nx + 1]) / 4 > level) === a) {
+            pair(edges[0], edges[1]); pair(edges[2], edges[3]);
+          } else if (edges.length === 4) {
+            pair(edges[0], edges[3]); pair(edges[1], edges[2]);
+          } else {
+            pair(edges[0], edges[1]);
+          }
+        }
+      }
+      const paths = [];
+      while (links.size) {
+        const first = links.keys().next().value;
+        let id = first, previous = -1;
+        const points = [];
+        do {
+          const adjacent = links.get(id);
+          if (!adjacent) break;
+          const k = Math.floor(id / 2);
+          const vertical = id % 2;
+          const fraction = (level - grid[k]) / (grid[k + (vertical ? nx : 1)] - grid[k]);
+          const x = x0 + (k % nx + (vertical ? 0 : fraction)) * dx;
+          const z = z0 + (Math.floor(k / nx) + (vertical ? fraction : 0)) * dz;
+          points.push(x, z);
+          links.delete(id);
+          const next = adjacent[0] === previous ? adjacent[1] : adjacent[0];
+          previous = id;
+          id = next;
+        } while (id !== first);
+        if (points.length >= 6) paths.push(new Float32Array(points));
+      }
+      return paths;
+    }
+    const depths = [.019, .030, .044, .061, .081, .104, .130, .155];
+    const bed = depths.map(rings);
+    const land = Array.from({length: 52}, (_, n) => rings(coastline + (max - coastline) * n / 52));
+    return { land, bed, tops };
+  }
+
+  const palette = [
+    [0, "#558879"], [.13, "#78a28a"], [.27, "#a3b993"], [.39, "#c4c28c"],
+    [.50, "#d9bf7d"], [.60, "#e5b66e"], [.70, "#db9960"], [.80, "#cd8057"],
+    [.88, "#d99164"], [.94, "#e8ab78"], [1, "#f2d19b"]
+  ].map(([h, hex]) => [h, [1, 3, 5].map(n => parseInt(hex.slice(n, n + 2), 16))]);
+
+  function layerColor(h, factor, level) {
+    const hi = palette.findIndex(p => p[0] >= h);
+    const [lowH, low] = palette[Math.max(0, hi - 1)];
+    const [highH, high] = palette[hi];
+    const t = (h - lowH) / (highH - lowH || 1);
+    const warmth = level * Math.max(0, h - .48) * 24;
+    const tint = [warmth, warmth * .26, -warmth * .55];
+    return "rgb(" + low.map((c, i) => Math.round((c + (high[i] - c) * t) * factor + tint[i])).join(",") + ")";
+  }
+
+  const score = makeScore();
+  const terrain = survey();
+  const inks = Array.from({length: 17}, (_, n) =>
+    terrain.land.map((_, i) => layerColor(i / 52, i % 7 === 0 ? .97 : 1, n / 16)));
+  const atlas = get("atlas"), trace = get("trace");
+  const ctx = atlas.getContext("2d"), signal = trace.getContext("2d");
+
+  function viewAt(t) {
+    const phase = TAU * t / DURATION;
+    const level = .52 * score.amplitude(t) + .30 * score.amplitude(t - .060) + .18 * score.amplitude(t - .125);
+    const angle = -.14 + .115 * Math.sin(phase - .40);
+    return {
+      phase, level, ca: Math.cos(angle), sa: Math.sin(angle),
+      lift: 89 + 15 * Math.cos(phase) + level * 22,
+      cx: 245 + 6 * Math.sin(phase), cy: 473 + 5 * Math.sin(phase + .52)
+    };
+  }
+
+  // All relief and camera coordinates are functions of absolute loop time.
+  function projection(v, x, z, h) {
+    const local = Math.sin(4.5 * x + 2 * z + v.phase);
+    const u = x + h * (.044 * local + .019 * v.level);
+    const w = z + h * .041 * Math.sin(3.8 * z - x - v.phase);
+    const a = u * v.ca - w * v.sa;
+    const b = u * v.sa + w * v.ca;
+    return [v.cx + 199 * a + 21 * b, v.cy + 131 * b - 33 * a - h * (v.lift + 11 * local)];
+  }
+
+  function makePath(rings, h, v) {
+    const path = new Path2D();
+    for (const ring of rings) {
+      for (let i = 0; i < ring.length; i += 2) {
+        const [x, y] = projection(v, ring[i], ring[i + 1], h);
+        if (!i) path.moveTo(x, y);
+        else path.lineTo(x, y);
+      }
+      path.closePath();
+    }
+    return path;
+  }
+
+  function line(g, x, y, x2, y2) {
+    g.beginPath(); g.moveTo(x, y); g.lineTo(x2, y2); g.stroke();
+  }
+
+  function compass(g) {
+    g.save();
+    g.translate(417, 180);
+    g.strokeStyle = "#b8c2a7";
+    g.fillStyle = PAPER;
+    g.font = "10px 'Courier New', monospace";
+    g.textAlign = "center";
+    g.fillText("N", 0, -37);
+    g.lineWidth = .7;
+    g.beginPath(); g.arc(0, 0, 21, 0, TAU); g.stroke();
+    for (let i = 0; i < 8; i++) {
+      g.save(); g.rotate(i * TAU / 8);
+      line(g, 0, -22, 0, i % 2 ? -18 : -25);
+      g.restore();
+    }
+    g.rotate(.21);
+    for (let i = 0; i < 4; i++) {
+      const length = i % 2 ? 16 : 32;
+      g.fillStyle = i === 0 ? "#e8b67a" : "#c8cbb2";
+      g.beginPath(); g.moveTo(0, -length); g.lineTo(0, 0); g.lineTo(-3.8, 0); g.closePath(); g.fill();
+      g.beginPath(); g.moveTo(0, -length); g.lineTo(3.8, 0); g.lineTo(0, 0); g.stroke();
+      g.rotate(Math.PI / 2);
+    }
+    g.restore();
+  }
+
+  function graticule(g) {
+    g.save();
+    g.beginPath(); g.rect(0, 263, W, 362); g.clip();
+    g.strokeStyle = "rgba(162,203,175,.13)";
+    g.lineWidth = .6;
+    g.setLineDash([2, 4]);
+    for (let j = -6; j < 12; j++) {
+      line(g, -40, 280 + j * 47, 520, 180 + j * 47);
+      line(g, -210 + 61 * j, 263, -90 + 61 * j, 625);
+    }
+    g.setLineDash([]);
+    g.strokeStyle = "rgba(196,209,181,.46)";
+    for (let j = 0; j <= 12; j++) {
+      const y = 283 + j * 27;
+      line(g, 12, y, j % 3 ? 15 : 19, y);
+      line(g, 468, y, j % 3 ? 465 : 461, y);
+    }
+    for (const [x, y] of [[56,300],[367,277],[432,580],[81,598]]) {
+      line(g, x - 3, y, x + 3, y); line(g, x, y - 3, x, y + 3);
+    }
+    g.restore();
+  }
+
+  function peakLabel(g, v, index, side, labelY) {
+    const m = months[index], top = terrain.tops[index];
+    const [x, y] = projection(v, top.x, top.z, top.h);
+    const bend = x + side * 17;
+    const end = clamp(bend + side * 38, 45, 433);
+    g.strokeStyle = "#e1dfba"; g.lineWidth = .8;
+    g.beginPath(); g.moveTo(x, y - 5); g.lineTo(bend, labelY); g.lineTo(end, labelY); g.stroke();
+    g.fillStyle = PAPER; g.beginPath(); g.arc(x, y, 2.1, 0, TAU); g.fill();
+    g.beginPath(); g.arc(x, y, 4.5, 0, TAU); g.stroke();
+    g.fillStyle = "#f3e6c3"; g.font = "10px 'Courier New', monospace";
+    g.textAlign = side > 0 ? "right" : "left";
+    g.fillText(m.name + " / " + m.hours + "h", end, labelY - 5.5);
+  }
+
+  // Set the printed figures along the front edge of three surveyed contours.
+  const figures = [[13, -.72], [26, .38], [39, -.41]].map(([i, preferredX]) => {
+    let best = -Infinity, anchor, tangent;
+    for (const ring of terrain.land[i]) {
+      for (let n = 0; n < ring.length; n += 2) {
+        const x = ring[n], z = ring[n + 1];
+        const rank = z - 2.4 * Math.abs(preferredX - x);
+        if (rank <= best) continue;
+        best = rank; anchor = [x, z];
+        const next = (n + 6) % ring.length;
+        tangent = [ring[next], ring[next + 1]];
+      }
+    }
+    return {i, anchor, tangent};
+  });
+
+  function printFigures(v, fills) {
+    for (const {i, anchor, tangent} of figures) {
+      const h = i / terrain.land.length;
+      const [x, y] = projection(v, ...anchor, h);
+      const [x2, y2] = projection(v, ...tangent, h);
+      ctx.save(); ctx.translate(x, y);
+      ctx.rotate(clamp(Math.atan((y2 - y) / (x2 - x || .01)), -.48, .48));
+      ctx.fillStyle = fills[i]; ctx.fillRect(-10.5, -3.9, 21, 7.8);
+      ctx.fillStyle = "#405345"; ctx.font = "7.3px 'Courier New', monospace";
+      ctx.textAlign = "center"; ctx.fillText(h.toFixed(2), 0, 2.7);
+      ctx.restore();
+    }
+  }
+
+  function drawTerrain(seconds) {
+    const v = viewAt(seconds);
+    const fills = inks[Math.round(v.level * 16)];
+    ctx.fillStyle = SEA; ctx.fillRect(0, 0, W, H);
+    graticule(ctx);
+    ctx.save();
+    ctx.beginPath(); ctx.rect(0, 256, W, 376); ctx.clip();
+    ctx.lineJoin = "round";
+    terrain.bed.forEach((rings, i) => {
+      const path = makePath(rings, 0, v);
+      ctx.strokeStyle = "rgba(144,185,157," + (.19 + i * .039) + ")";
+      ctx.lineWidth = i % 3 === 0 ? 1.1 : .70;
+      ctx.stroke(path);
+    });
+    for (let i = 0; i < terrain.land.length; i++) {
+      const h = i / terrain.land.length;
+      const path = makePath(terrain.land[i], h, v);
+      ctx.save();
+      ctx.translate(.55, i ? 2.0 : 4.5);
+      ctx.fillStyle = i ? (h > .49 ? "#775f45" : "#486756") : "#274d45";
+      ctx.fill(path, "evenodd"); ctx.restore();
+      ctx.fillStyle = fills[i]; ctx.fill(path, "evenodd");
+      ctx.lineWidth = i % 6 === 0 ? 1.07 : .61;
+      ctx.strokeStyle = h > .49 ? "#8c694c" : "#536e59";
+      ctx.stroke(path);
+    }
+    printFigures(v, fills);
+    peakLabel(ctx, v, 3, -1, 334);
+    peakLabel(ctx, v, 8, 1, 277);
+    ctx.restore();
+    compass(ctx);
+  }
+
+  const TRACE_W = 420, TRACE_H = 50;
+  const BARS = 188;
+  const signalHeights = Array.from({length: BARS}, (_, i) => {
+    const start = Math.floor(i * score.pcm.length / BARS);
+    const end = Math.floor((i + 1) * score.pcm.length / BARS);
+    let energy = 0;
+    for (let n = start; n < end; n++) energy += score.pcm[n] ** 2;
+    return 1.25 + 18 * Math.min(1, Math.sqrt(energy / (end - start)) * 4.9);
+  });
+
+  function drawTrace(t) {
+    const cursor = t / DURATION * TRACE_W;
+    signal.clearRect(0, 0, TRACE_W, TRACE_H);
+    signal.lineWidth = .7;
+    signal.strokeStyle = "#828e78";
+    line(signal, 0, 25, TRACE_W, 25);
+    for (let i = 0; i < BARS; i++) {
+      const x = (i + .5) * TRACE_W / BARS;
+      const h = signalHeights[i];
+      signal.fillStyle = x <= cursor ? "#aa6545" : "#375a4d";
+      signal.fillRect(x - .65, 25 - h, 1.3, 2 * h);
+    }
+    signal.fillStyle = "#a95236";
+    signal.fillRect(Math.min(TRACE_W - 1, cursor), 3, 1, 44);
+    signal.beginPath(); signal.moveTo(cursor - 3.2, 1.5); signal.lineTo(cursor + 3.2, 1.5);
+    signal.lineTo(cursor, 6); signal.closePath(); signal.fill();
+  }
+
+  function resize(canvas, g, width, height) {
+    const density = Math.min(3, Math.max(1, (canvas.clientWidth || width) * (window.devicePixelRatio || 1) / width));
+    canvas.width = Math.round(width * density);
+    canvas.height = Math.round(height * density);
+    g.setTransform(canvas.width / width, 0, 0, canvas.height / height, 0, 0);
+  }
+
+  const playButton = get("playback"), soundButton = get("sound"), scrubber = get("scrubber");
+  const rawTarget = (new URLSearchParams(location.search).get("t") || "").trim();
+  const target = parseFloat(rawTarget);
+  const pinned = rawTarget !== "" && Number.isFinite(target) && target >= 0;
+  let playing = true, held = 0, origin = performance.now(), audio = null;
+  let soundEnabled = false, source = null, buffer = null;
+  const timeAt = now => wrap(held + (playing ? (now - origin) / 1000 : 0), DURATION);
+  const clockLabel = t => "00:" + String(Math.floor(t)).padStart(2, "0");
+
+  function paint(t) {
+    drawTerrain(t); drawTrace(t);
+    get("readout").textContent = clockLabel(t);
+    scrubber.value = t;
+    scrubber.setAttribute("aria-valuetext", t.toFixed(1) + " seconds");
+  }
+
+  function fit() {
+    resize(atlas, ctx, W, H); resize(trace, signal, TRACE_W, TRACE_H);
+    paint(timeAt(performance.now()));
+  }
+
+  function syncAudio() {
+    if (source) { source.stop(); source.disconnect(); source = null; }
+    if (!playing || !soundEnabled || !audio || audio.state !== "running") return;
+    source = audio.createBufferSource(); source.buffer = buffer; source.loop = true;
+    source.connect(audio.destination); source.start(0, timeAt(performance.now()));
+  }
+
+  function refreshButtons() {
+    playButton.classList.toggle("paused", !playing || pinned);
+    get("play-label").textContent = pinned ? "Still" : playing ? "Pause" : "Play";
+    playButton.setAttribute("aria-label", pinned ? "Time fixed by URL" : playing ? "Pause animation" : "Play animation");
+    soundButton.setAttribute("aria-pressed", String(soundEnabled));
+    soundButton.setAttribute("aria-label", soundEnabled ? "Mute synthesized audio" : "Enable synthesized audio");
+    get("sound-label").textContent = soundEnabled ? "Sound on" : "Sound off";
+  }
+
+  playButton.addEventListener("click", () => {
+    const now = performance.now();
+    held = timeAt(now); origin = now; playing = !playing;
+    syncAudio(); refreshButtons(); paint(held);
+  });
+  soundButton.addEventListener("click", async () => {
+    const Audio = window.AudioContext || window.webkitAudioContext;
+    if (!audio) {
+      audio = new Audio();
+      buffer = audio.createBuffer(1, score.pcm.length, score.rate);
+      buffer.getChannelData(0).set(score.pcm);
+    }
+    soundEnabled = !soundEnabled;
+    if (soundEnabled) {
+      try { await audio.resume(); } catch { soundEnabled = false; }
+    }
+    syncAudio(); refreshButtons();
+  });
+  scrubber.addEventListener("input", () => {
+    held = Number(scrubber.value); origin = performance.now();
+    syncAudio(); paint(held);
+  });
+  playButton.disabled = scrubber.disabled = pinned;
+  soundButton.disabled = pinned || !(window.AudioContext || window.webkitAudioContext);
+  grain(); refreshButtons();
+  origin = performance.now();
+  fit();
+  window.addEventListener("resize", fit);
+  function frame(now) {
+    if (playing) paint(timeAt(now));
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+})();
+
+</script>
+</body>
+</html>

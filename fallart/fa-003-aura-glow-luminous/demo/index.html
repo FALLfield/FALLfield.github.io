@@ -1,0 +1,730 @@
+<!doctype html>
+<html lang="zh-CN" data-reduced-motion-t="0.7">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#030306">
+  <title>光晕习作</title>
+  <style>
+:root {
+  color-scheme: dark;
+  background: #030306;
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+}
+
+body {
+  display: grid;
+  place-items: center;
+}
+
+main {
+  width: min(100vw, 56.25vh);
+  width: min(100vw, 56.25dvh);
+  aspect-ratio: 9 / 16;
+  overflow: hidden;
+  background: #0b0625;
+}
+
+canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+</style>
+</head>
+<body>
+  <main>
+    <canvas aria-label="一颗粉蓝光核穿过深紫褶面和纵纹雾玻璃，在黑暗中凝成丝状星云。" role="img"></canvas>
+  </main>
+  <script>
+/* FallArt 约定：URL 参数 ?t=<秒> 跳到该时间点并暂停；?t= 不带值或没有该参数时正常播放。
+   做法：接管 performance.now 与 requestAnimationFrame，用虚拟时钟从 0 快进到 t（不改 demo 自身逻辑）。 */
+(function () {
+  var q = new URLSearchParams(location.search);
+  if (!q.has('t')) return;
+  var raw = (q.get('t') || '').trim();
+  if (raw === '') return;
+  var target = parseFloat(raw);
+  if (!isFinite(target) || target < 0) return;
+  var STEP = 1000 / 30, targetMs = target * 1000;
+  var vnow = 0, frozen = false, cbs = new Map(), nextId = 1;
+  var nativeRAF = window.requestAnimationFrame.bind(window);
+  performance.now = function () { return vnow; };
+  if (window.Date) { var base = Date.now(); Date.now = function () { return base + vnow; }; }
+  window.requestAnimationFrame = function (cb) { var id = nextId++; cbs.set(id, cb); return id; };
+  window.cancelAnimationFrame = function (id) { cbs.delete(id); };
+  function runFrame() { var list = Array.from(cbs.values()); cbs.clear(); list.forEach(function (cb) { try { cb(vnow); } catch (e) { console.error(e); } }); }
+  function advance() {
+    if (vnow >= targetMs) { frozen = true; runFrame(); return; }
+    vnow = Math.min(targetMs, vnow + STEP);
+    runFrame();
+    setTimeout(advance, 0);
+  }
+  function start() { setTimeout(advance, 0); }
+  if (document.readyState === 'complete') start(); else window.addEventListener('load', start);
+})();
+
+</script>
+  <script>
+/* FallArt 约定：响应 prefers-reduced-motion。
+   系统开启「减弱动效」时：demo 停在代表帧（data-reduced-motion-t，默认 6 秒）并暂停；未开启时不改变 demo 行为。
+   做法与 seek.js 相同：接管 performance.now / requestAnimationFrame，用虚拟时钟从 0 快进到代表帧后冻结。
+   若 URL 带 ?t=<秒>（seek.js 接管），本脚本不介入。 */
+(function () {
+  var q = new URLSearchParams(location.search);
+  if (q.has('t') && (q.get('t') || '').trim() !== '') return;
+  var mq = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+  if (!mq || !mq.matches) return;
+  var attr = document.documentElement.getAttribute('data-reduced-motion-t');
+  var target = parseFloat(attr);
+  if (!isFinite(target) || target < 0) target = 6;
+  var STEP = 1000 / 30, targetMs = target * 1000;
+  var vnow = 0, cbs = new Map(), nextId = 1;
+  performance.now = function () { return vnow; };
+  window.requestAnimationFrame = function (cb) { var id = nextId++; cbs.set(id, cb); return id; };
+  window.cancelAnimationFrame = function (id) { cbs.delete(id); };
+  function runFrame() { var list = Array.from(cbs.values()); cbs.clear(); list.forEach(function (cb) { try { cb(vnow); } catch (e) { console.error(e); } }); }
+  function markPausedUI() {
+    // 统一把播放控件显示成暂停态（各 demo 的控件写法不同，这里按常见约定逐一设置）
+    try {
+      document.body.classList.add('paused');
+      var btns = document.querySelectorAll('#play, #playback, .play-toggle');
+      btns.forEach(function (b) {
+        b.classList.add('paused');
+        b.setAttribute('data-paused', 'true');
+        var zh = /[\u4e00-\u9fff]/.test(b.getAttribute('aria-label') || '');
+        var lab = zh ? '继续播放' : 'Play';
+        b.setAttribute('aria-label', lab); b.title = lab;
+      });
+      document.querySelectorAll('#status, .status, #live-label, #play-label').forEach(function (el) {
+        el.setAttribute('data-paused', '');
+        var leaf = el.children.length ? el.lastElementChild : el;
+        var t = (leaf.textContent || '').trim();
+        if (/^(Playing|Live|PLAYING)$/i.test(t)) leaf.textContent = 'Paused';
+        else if (/^(Pause|PAUSE)$/.test(t)) leaf.textContent = 'Still';
+      });
+    } catch (e) { console.error(e); }
+  }
+  function advance() {
+    if (vnow >= targetMs) { runFrame(); document.documentElement.setAttribute('data-reduced-motion', 'frozen'); markPausedUI(); return; }
+    vnow = Math.min(targetMs, vnow + STEP);
+    runFrame();
+    setTimeout(advance, 0);
+  }
+  function start() { setTimeout(advance, 0); }
+  if (document.readyState === 'complete') start(); else window.addEventListener('load', start);
+})();
+
+</script>
+  <script>
+(() => {
+  'use strict';
+
+  const PERIOD = 14;
+  const TAU = 2 * Math.PI;
+  const origin = performance.now();
+  const canvas = document.querySelector('canvas');
+  const gl = canvas.getContext('webgl', {
+    alpha: false, depth: true, antialias: true, powerPreference: 'high-performance'
+  });
+  if (!gl) {
+    canvas.replaceWith(document.createTextNode('此画面需要 WebGL。'));
+    return;
+  }
+
+  // Stage space is measured in half-widths. Both the lens and the cloth use this space.
+  const common = `
+    precision highp float;
+    uniform sampler2D uNoise;
+    uniform vec2 uCore;
+    uniform float uPhase, uGlass, uGas, uPixel;
+
+    mat2 turn(float a) {
+      return mat2(cos(a), sin(a), -sin(a), cos(a));
+    }
+    float valueNoise(vec2 p) {
+      return texture2D(uNoise, p / 256.0).r;
+    }
+    float clouds(vec2 p) {
+      mat2 spin = mat2(1.64, 1.22, -1.22, 1.64);
+      float v = 0.54 * valueNoise(p);
+      p = spin * p + 19.8;
+      v += 0.27 * valueNoise(p);
+      p = spin * p + 45.2;
+      v += 0.13 * valueNoise(p);
+      return v + 0.06 * valueNoise(spin * p + 7.1);
+    }
+    float grain(vec2 p) {
+      return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))) - 0.5;
+    }
+  `;
+
+  const fieldVertex = `
+    attribute vec2 aPosition;
+    varying vec2 vPoint;
+    void main() {
+      vPoint = aPosition * vec2(1.0, 16.0 / 9.0);
+      gl_Position = vec4(aPosition, 0.999, 1.0);
+    }
+  `;
+
+  const fieldFragment = common + `
+    varying vec2 vPoint;
+    uniform sampler2D uPlate;
+    uniform float uRadius, uGlassScale, uGasRadius;
+
+    vec3 pearl(vec2 p) {
+      vec2 q = (p - uCore) / uRadius;
+      float r = length(q);
+      float proximity = exp(-1.25 * length(p - uCore));
+      vec3 c = mix(vec3(0.028, 0.014, 0.091), vec3(0.061, 0.025, 0.173), proximity);
+      float halo = exp(-max(r - 1.0, 0.0) * 7.0);
+      c += vec3(0.026, 0.009, 0.035) * halo;
+      float tint = length(q + vec2(0.07, -0.06));
+      vec3 milk = mix(vec3(0.727, 0.799, 0.994), vec3(0.865, 0.821, 0.979), smoothstep(0.0, 0.76, tint));
+      milk = mix(milk, vec3(1.0, 0.840, 0.892), smoothstep(0.34, 0.97, r));
+      milk += vec3(0.012, 0.025, -0.012) * max(0.0, -q.y * 0.65 - q.x * 0.35);
+      float aa = uPixel / uRadius;
+      return mix(c, milk, 1.0 - smoothstep(1.0 - aa, 1.0 + aa, r));
+    }
+
+    // Light through two scales of drawn glass. The same deflection also displaces
+    // the warm internal reflection, so both exposures follow the same ridges.
+    vec3 reededGlass(vec2 p) {
+      vec2 q = (p - uCore) / uGlassScale;
+      float drift = sin(uPhase - 0.5);
+      vec2 plate = p + vec2(0.090 * drift, 0.052 * cos(uPhase));
+      float low = valueNoise(vec2(plate.y * 1.3, plate.x * 3.2 + 23.0));
+      float x = plate.x - 0.035 * plate.y + 0.013 * plate.y * plate.y + 0.013 * low;
+      float broad = valueNoise(vec2(x * 36.0, 12.5 + 0.46 * plate.y));
+      float reeds = valueNoise(vec2(x * 143.0 + 1.7 * broad, 57.0 + plate.y * 0.67));
+      float narrow = valueNoise(vec2(x * 318.0 + broad, 100.0 + plate.y * 0.46));
+      float seam = pow(narrow, 3.0);
+      vec2 refracted = q + vec2(0.086 * (broad - 0.5) + 0.09 * (reeds - 0.5),
+        0.54 * (reeds - 0.48) + 0.23 * (broad - 0.5) + 0.75 * seam);
+      refracted.x -= 0.15 * refracted.y + 0.045 * sin(refracted.y * 3.2 + drift);
+      float dirt = clouds(plate * vec2(9.5, 3.9) + 83.0);
+      vec2 lens = refracted / vec2(0.635, 0.92);
+      float distanceToLight = pow(pow(abs(lens.x), 2.65) + pow(abs(lens.y), 2.65), 1.0 / 2.65);
+      distanceToLight += (dirt - 0.5) * 0.20;
+      float exposure = 1.0 - smoothstep(0.67, 1.34, distanceToLight);
+      float stray = exp(-2.6 * distanceToLight * distanceToLight);
+      vec2 ghostUV = (refracted - vec2(-0.032, -0.99)) / vec2(0.46, 0.37);
+      float ghost = exp(-1.45 * dot(ghostUV, ghostUV));
+      float vertical = valueNoise(vec2(x * 225.0, 89.1 + plate.y * 0.27));
+      float threads = 0.58 * pow(reeds, 2.7) + 0.42 * pow(vertical, 4.0);
+      float spread = exp(-pow(abs(q.x + 0.05) / 0.75, 3.0)) * exp(-pow(abs(q.y + 0.12) / 1.38, 4.0));
+      float penumbra = exp(-3.8 * abs(distanceToLight - 1.07));
+      float silver = spread * (0.18 + 0.82 * penumbra) * threads;
+      vec3 fringe = mix(vec3(0.70, 0.49, 0.415), vec3(0.48, 0.61, 0.78),
+                        smoothstep(-0.42, 0.61, q.x + 0.32 * q.y + 0.40 * broad));
+      vec3 c = vec3(0.006, 0.009, 0.017);
+      c += vec3(0.085, 0.10, 0.135) * stray + fringe * (2.1 * silver + penumbra * 0.16);
+      c = mix(c, vec3(0.92, 0.80, 0.725), ghost * (0.55 + 0.40 * reeds));
+      float wash = smoothstep(0.11, 0.90, exposure);
+      c = mix(c, vec3(0.954, 0.977, 0.992), wash);
+      c += vec3(0.034, 0.021, 0.009) * exposure * (0.75 - broad);
+      // The plate stays in lens space as the source recedes behind it.
+      vec2 uv = plate * vec2(0.43, 0.245) + 0.5;
+      vec3 wear = texture2D(uPlate, uv).rgb;
+      float rake = (0.08 + 0.92 * spread) * (1.0 - wash * 0.88);
+      c += rake * (wear.r * vec3(0.81, 0.65, 0.55) + wear.g * vec3(0.61, 0.70, 0.81));
+      c -= vec3(wear.b * (0.09 + 0.14 * wash));
+      float ground = clouds(plate * vec2(98.0, 66.0) + 9.0);
+      c += (ground - 0.5) * (0.10 * penumbra + 0.028 * spread);
+      return c;
+    }
+
+    // Thin, optically transparent gas skins. Approximate the two intersections
+    // of a sightline with each shell; texture them at different optical depths.
+    vec3 ionSkin(vec2 p, float seed, vec3 pigment, vec2 flow) {
+      vec2 b = p + seed;
+      vec2 warp = vec2(clouds(3.1 * b + flow), clouds(3.9 * b - flow + 31.7)) - 0.5;
+      p += 0.18 * warp;
+      float d = length(p);
+      float z = sqrt(max(0.0, 1.0 - d*d));
+      vec2 sampleAt = p * 3.8 + 1.9 * warp + seed;
+      float front = clouds(sampleAt + vec2(1.19, -0.44) * z + flow);
+      float back = clouds(1.21 * sampleAt - vec2(0.41, 1.08) * z - flow);
+      float silk = exp(-32.0 * abs(front + 0.19 * back - 0.62));
+      float veil = exp(-24.0 * abs(back + 0.14 * front - 0.53));
+      float knots = clouds(p * 18.0 + 4.0 * warp + seed + flow);
+      float boundary = d - 0.97 + 0.035 * (knots - 0.5);
+      float limb = exp(-21.0 * abs(boundary));
+      float shell = exp(-6.8 * abs(boundary));
+      float inside = 1.0 - smoothstep(0.91, 1.055, d);
+      float matter = 0.35 + 1.40 * smoothstep(0.28, 0.73, back);
+      float dust = 0.30 + 1.48 * knots * knots;
+      float density = matter * (limb * (0.30 + 1.42 * silk) * dust + shell * 0.21);
+      density += inside * (0.052 + 0.19 * silk + 0.11 * veil) * matter;
+      float ion = smoothstep(0.39, 0.91, dot(p, normalize(vec2(0.91, 0.27))) + 0.65 * front);
+      vec3 mineral = mix(pigment, vec3(0.56, 0.76, 1.0), ion * 0.81);
+      return mineral * density + vec3(0.76, 0.78, 0.95) * limb * silk * dust * 0.48;
+    }
+
+    vec3 nebula(vec2 p) {
+      vec2 q = turn(0.35 + 0.080 * sin(uPhase)) * ((p - uCore) / uGasRadius);
+      vec2 flow = 0.32 * vec2(cos(uPhase), sin(uPhase));
+      float r = length(q);
+      vec3 dark = vec3(0.0035, 0.0055, 0.009);
+      vec3 gas = vec3(0.12, 0.035, 0.075) * exp(-2.0 * r * r);
+      if (r < 2.48) {
+        float turbulence = clouds(q * 4.2 + flow);
+        float plume = exp(-5.8 * abs(q.x + 0.22 * sin(3.0 * q.y) - 0.12 * q.y)) *
+                      exp(-2.1 * abs(abs(q.y) - 1.18));
+        gas += vec3(0.16, 0.30, 0.51) * plume * smoothstep(0.39, 0.73, turbulence);
+        vec2 outer = vec2(q.x + 0.064 * cos(3.7 * q.y), q.y);
+        gas += ionSkin(outer / vec2(0.805, 1.24), 11.4, vec3(0.53, 0.27, 0.47), flow) * 0.78;
+        vec2 north = turn(0.18) * (q - vec2(0.025, 0.34));
+        gas += ionSkin(north / vec2(0.744, 0.77), 43.1, vec3(0.85, 0.42, 0.57), -flow) * 0.82;
+        vec2 south = turn(-0.29) * (q + vec2(0.10, 0.47));
+        gas += ionSkin(south / vec2(0.64, 0.70), 72.9, vec3(0.21, 0.57, 0.88), flow.yx) * 0.68;
+        vec2 heart = turn(-0.43) * (q - vec2(0.02, 0.065));
+        gas += ionSkin(heart / vec2(0.431, 0.529), 99.8, vec3(0.98, 0.40, 0.56), flow) * 0.77;
+        float star = exp(-r * 39.0) + 2.45 * exp(-r*r * 19900.0);
+        gas += vec3(0.91, 0.81, 1.0) * star;
+      }
+      return dark + (1.0 - exp(-1.27 * gas));
+    }
+
+    void main() {
+      vec3 c = vec3(0.0);
+      float solid = max(0.0, 1.0 - uGlass - uGas);
+      if (solid > 0.0) c += solid * pearl(vPoint);
+      if (uGlass > 0.0) c += uGlass * reededGlass(vPoint);
+      if (uGas > 0.0) c += uGas * nebula(vPoint);
+      float grit = grain(gl_FragCoord.xy);
+      c += grit * (0.0032 + uGlass * 0.020 * smoothstep(0.008, 0.36, c.g));
+      gl_FragColor = vec4(clamp(c, 0.0, 1.0), 1.0);
+    }
+  `;
+
+  const clothVertex = `
+    attribute vec3 aPosition, aNormal;
+    attribute vec2 aWeave;
+    uniform vec2 uCore;
+    uniform float uPhase, uOpen;
+    varying vec3 vMaterial, vNormal;
+    varying vec2 vWeave, vStage;
+    void main() {
+      vec3 p = aPosition;
+      float s = aWeave.x;
+      vWeave = aWeave;
+      vMaterial = p;
+      float a = 1.6 * p.y + uPhase + 0.71 * p.z;
+      float b = 1.9 * p.x - uPhase + 0.45 * p.z;
+      float dx = 0.050 * cos(a), dy = 0.061 * cos(b);
+      p.xy += vec2(0.050 * sin(a), 0.061 * sin(b));
+      p.z += 0.064 * sin(3.8*s + uPhase);
+      // Transport the normal through the lateral deformation.
+      vec3 tx = vec3(1.0, 1.9*dy, 0.0), ty = vec3(1.6*dx, 1.0, 0.0);
+      vec3 tz = vec3(0.71*dx, 0.45*dy, 1.0);
+      vNormal = normalize(mat3(cross(ty,tz), cross(tz,tx), cross(tx,ty)) * aNormal);
+      float travel = 1.0 + 5.8 * uOpen * uOpen;
+      vStage = p.xy;
+      vec2 frame = uCore + (p.xy - uCore) * travel;
+      gl_Position = vec4(frame.x, frame.y * 9.0/16.0, -p.z * 0.18, 1.0);
+    }
+  `;
+
+  const clothFragment = common + `
+    varying vec3 vMaterial, vNormal;
+    varying vec2 vWeave, vStage;
+    uniform vec3 uPigment;
+    uniform float uSeed;
+    void main() {
+      vec3 n = normalize(vNormal);
+      if (n.z < 0.0) n = -n;
+      vec2 st = vMaterial.xy + vMaterial.z * vec2(0.23, 0.16) + uSeed;
+      float mineral = clouds(st * 6.7);
+      float fleck = clouds(st * 102.0 + mineral * 2.5);
+      vec2 fine = texture2D(uNoise, st * vec2(1.38, 1.03)).gb - 0.5;
+      n = normalize(n + vec3(fine * 0.047 + (mineral - 0.5) * vec2(0.071, -0.063), 0.0));
+      vec3 r = reflect(vec3(0.0, 0.0, -1.0), n);
+      vec3 toPearl = normalize(vec3(uCore - vStage, 0.26));
+      float facing = max(0.0, dot(n, toPearl));
+      float hem = exp(-6.5 * vWeave.y);
+      float edge = pow(1.0 - max(0.0, n.z), 1.8);
+      float tooth = 0.73 + 0.42 * smoothstep(0.27, 0.70, fleck);
+      float indigo = max(0.0, dot(n, normalize(vec3(-0.64, 0.48, 0.24))));
+      float blue = pow(max(0.0, dot(r, normalize(vec3(-0.79, 0.23, -0.19)))), 3.8);
+      float rose = pow(facing, 2.7) * (0.12 + 0.88 * hem);
+      float lamp = pow(max(0.0, dot(r, toPearl)), 6.5);
+      float skim = pow(max(0.0, dot(r, normalize(vec3(0.88, -0.42, 0.05)))), 5.5);
+      float ice = pow(max(0.0, dot(r, normalize(vec3(0.68, 0.71, -0.20)))), 11.0);
+      float luster = 0.66 + 0.49 * smoothstep(0.27, 0.70, mineral);
+      vec3 c = vec3(0.008, 0.016, 0.066) + uPigment * (0.20 + indigo * 0.76) * luster;
+      c += vec3(0.05, 0.10, 0.25) * blue * luster;
+      c += mix(vec3(0.51, 0.234, 0.59), vec3(0.86, 0.48, 0.78), mineral) * rose * tooth;
+      c += vec3(0.40, 0.29, 0.48) * lamp * (0.20 + 0.80 * hem) * tooth;
+      c += vec3(0.13, 0.39, 0.43) * skim * luster * tooth;
+      c += vec3(0.29, 0.49, 0.54) * ice * tooth;
+      c += edge * (0.033 + 0.15 * hem * facing) * vec3(0.72, 0.55, 0.90);
+      c += (fleck - 0.5) * (0.023 + 0.078 * (rose + skim + blue));
+      c += 0.006 * grain(gl_FragCoord.xy);
+      gl_FragColor = vec4(clamp(c, 0.0, 1.0), 1.0);
+    }
+  `;
+
+  // Each row describes the two banks of a section: inner lip xy, outer lip xy,
+  // and height along the spine. Coincident banks at the last station form a tip.
+  const folds = [
+    {
+      z: -1.53, crown: 0.34, seed: 1.7, dye: [0.035, 0.059, 0.170],
+      stations: [
+        [-1.28,-1.74,-1.13,-2.60, 0.00], [-0.62,-1.35,-0.41,-2.25, 0.04],
+        [-0.28,-1.22, 0.07,-2.22, 0.13], [ 0.08,-1.04, 0.67,-1.70,-0.08],
+        [ 0.39,-0.76, 0.72,-1.27, 0.00], [ 0.68,-0.53, 0.92,-1.07, 0.14],
+        [ 0.91,-0.28, 0.88,-0.72, 0.28], [ 1.04,-0.23, 0.98,-0.39, 0.15],
+        [ 1.15,-0.09, 1.15,-0.09, 0.17]
+      ]
+    },
+    {
+      z: -0.82, crown: 0.42, seed: 4.2, dye: [0.050, 0.034, 0.171],
+      stations: [
+        [-0.75, 2.09,-1.80, 2.38, 0.21], [-0.71, 1.55,-1.63, 1.65, 0.10],
+        [-0.80, 1.15,-1.62, 1.16, 0.18], [-0.85, 0.88,-1.54, 0.65,-0.05],
+        [-0.91, 0.58,-1.35, 0.17,-0.11], [-0.82, 0.27,-1.25,-0.11, 0.00],
+        [-0.77, 0.08,-1.22,-0.38, 0.14], [-0.56,-0.22,-0.99,-0.64, 0.16],
+        [-0.43,-0.38,-0.66,-0.79, 0.04], [-0.20,-0.52,-0.33,-0.73,-0.10],
+        [ 0.04,-0.68, 0.04,-0.68,-0.18]
+      ]
+    },
+    {
+      z: 0.08, crown: 0.57, seed: 7.9, dye: [0.017, 0.035, 0.103],
+      stations: [
+        [-1.49, 0.93,-1.49, 2.57,-0.08], [-1.16, 1.05,-1.15, 2.46,-0.07],
+        [-0.94, 1.09,-0.81, 2.34, 0.16], [-0.69, 0.92,-0.57, 2.40, 0.26],
+        [-0.51, 0.93,-0.34, 2.27, 0.13], [-0.33, 1.06,-0.22, 2.15,-0.12],
+        [-0.09, 1.14, 0.12, 2.23,-0.17], [ 0.10, 1.10, 0.37, 2.19, 0.07],
+        [ 0.26, 0.93, 0.67, 1.93, 0.18], [ 0.52, 0.82, 0.83, 1.67, 0.06],
+        [ 0.63, 0.65, 0.91, 1.38, 0.15], [ 0.64, 0.43, 0.93, 1.04, 0.00],
+        [ 0.55, 0.24, 0.77, 0.59,-0.10], [ 0.49, 0.16, 0.54, 0.24,-0.06],
+        [ 0.47, 0.13, 0.47, 0.13,-0.05]
+      ]
+    },
+    {
+      z: 0.26, crown: 0.64, seed: 12.6, dye: [0.026, 0.041, 0.129],
+      stations: [
+        [-1.52,-0.48,-1.49,-2.53, 0.06], [-1.14,-0.38,-1.09,-2.22, 0.21],
+        [-0.90,-0.46,-0.90,-2.28, 0.30], [-0.68,-0.65,-0.58,-2.43, 0.14],
+        [-0.44,-0.72,-0.24,-2.16,-0.08], [-0.18,-0.58,-0.02,-1.81,-0.14],
+        [ 0.01,-0.39, 0.29,-1.94, 0.06], [ 0.21,-0.34, 0.54,-1.53, 0.19],
+        [ 0.40,-0.24, 0.67,-1.10, 0.09], [ 0.52,-0.10, 0.63,-0.85,-0.12],
+        [ 0.62,-0.015,0.72,-0.70,-0.06], [ 0.66, 0.045,0.71,-0.29, 0.06],
+        [ 0.69, 0.052,0.69, 0.052,0.12]
+      ]
+    },
+    {
+      z: 0.71, crown: 0.47, seed: 18.3, dye: [0.012, 0.072, 0.124],
+      stations: [
+        [-0.94,-2.35,-0.44,-2.76, 0.01], [-0.64,-1.94,-0.13,-2.46, 0.09],
+        [-0.43,-1.73, 0.20,-2.28, 0.11], [-0.12,-1.62, 0.32,-2.34,-0.18],
+        [ 0.13,-1.49, 0.65,-2.21,-0.13], [ 0.25,-1.23, 0.83,-1.94, 0.13],
+        [ 0.31,-1.13, 0.63,-1.58, 0.21], [ 0.38,-1.24, 0.47,-1.40, 0.10],
+        [ 0.45,-1.28, 0.45,-1.28, 0.00]
+      ]
+    }
+  ];
+
+  function spline(stations, s) {
+    const t = Math.max(0, Math.min(1, s)) * (stations.length - 1);
+    const k = Math.min(Math.floor(t), stations.length - 2);
+    const f = t - k;
+    const a = stations[Math.max(0, k - 1)], b = stations[k];
+    const c = stations[k + 1], d = stations[Math.min(k + 2, stations.length - 1)];
+    return b.map((value, i) => value + 0.5 * f * (c[i] - a[i] + f * (
+      2*a[i] - 5*value + 4*c[i] - d[i] + f * (3*value - a[i] - 3*c[i] + d[i])
+    )));
+  }
+
+  function silkPoint(fold, section, s, angle) {
+    const [ix, iy, ox, oy, lift] = section;
+    const f = 0.5 - 0.5 * Math.cos(angle);
+    const skin = Math.sin(angle);
+    const innerWave = Math.sin(Math.PI * f);
+    const width = Math.hypot(ox - ix, oy - iy);
+    const amplitude = Math.min(1, width * 1.17);
+    const twist = Math.sin(9*s + fold.seed + 3.3*f);
+    const pleat = Math.sin(18*s - 6*f + 1.43*twist + fold.seed);
+    const slant = amplitude * (0.054 * skin + 0.098 * innerWave * pleat);
+    const x = ix + (ox - ix)*f + slant * Math.cos(3*s + fold.seed);
+    const y = iy + (oy - iy)*f + slant * Math.sin(4*s + fold.seed);
+    const ridge = 0.18 * Math.sin(9.1*f + 5.0*s + 2.0*twist) + 0.11 * pleat;
+    const z = fold.z + lift + amplitude * (skin * fold.crown * (0.81 + 0.19*twist) +
+      innerWave * ridge - 0.21 * f);
+    return [x, y, z];
+  }
+
+  function meshFor(fold) {
+    const along = 132, around = 84;
+    const vertices = [], indices = [];
+    for (let i = 0; i <= along; i++) {
+      const s = i / along;
+      const section = spline(fold.stations, s);
+      const before = spline(fold.stations, Math.max(0, s - 0.0004));
+      const after = spline(fold.stations, Math.min(1, s + 0.0004));
+      for (let j = 0; j <= around; j++) {
+        const a = TAU * j / around;
+        const p = silkPoint(fold, section, s, a);
+        const s0 = silkPoint(fold, before, Math.max(0, s-0.0004), a);
+        const s1 = silkPoint(fold, after, Math.min(1, s+0.0004), a);
+        const v0 = silkPoint(fold, section, s, a - 0.002);
+        const v1 = silkPoint(fold, section, s, a + 0.002);
+        const dx = s1[0]-s0[0], dy = s1[1]-s0[1], dz = s1[2]-s0[2];
+        const ex = v1[0]-v0[0], ey = v1[1]-v0[1], ez = v1[2]-v0[2];
+        const nx = dy*ez - dz*ey, ny = dz*ex - dx*ez, nz = dx*ey - dy*ex;
+        const len = Math.hypot(nx, ny, nz);
+        vertices.push(...p, nx/(len || 1), ny/(len || 1), len ? nz/len : 1, s, 0.5 - 0.5*Math.cos(a));
+        if (i < along && j < around) {
+          const k = i * (around + 1) + j;
+          indices.push(k, k+around+1, k+1, k+1, k+around+1, k+around+2);
+        }
+      }
+    }
+    return { vertices: new Float32Array(vertices), indices: new Uint16Array(indices) };
+  }
+
+  function randomStream(seed) {
+    return () => {
+      seed ^= seed << 13;
+      seed ^= seed >>> 17;
+      seed ^= seed << 5;
+      return (seed >>> 0) / 4294967296;
+    };
+  }
+
+  function noiseTexture() {
+    const random = randomStream(713029);
+    const pixels = new Uint8Array(256 * 256 * 4);
+    for (let i = 0; i < pixels.length; i += 4) {
+      pixels[i] = random() * 256;
+      pixels[i+1] = random() * 256;
+      pixels[i+2] = random() * 256;
+      pixels[i+3] = 255;
+    }
+    const texture = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, texture);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 256, 256, 0, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    return texture;
+  }
+
+  function scratchedPlate() {
+    const sheet = document.createElement('canvas');
+    sheet.width = 768;
+    sheet.height = 1366;
+    const ctx = sheet.getContext('2d', {alpha: false});
+    const random = randomStream(37931);
+    const signed = () => 2*random()-1;
+    ctx.fillStyle = 'black';
+    ctx.fillRect(0, 0, sheet.width, sheet.height);
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.lineCap = 'round';
+
+    // Broken, skipping scores in the direction the molten glass was pulled.
+    for (let i = 0; i < 540; i++) {
+      const x = random() * sheet.width, y = random() * sheet.height;
+      const h = 7 + 328 * Math.pow(random(), 2.7);
+      const shear = h * (0.014 + 0.018 * signed());
+      ctx.lineWidth = 0.32 + 0.86 * random();
+      ctx.strokeStyle = `rgba(30,201,70,${0.06 + 0.35 * random()})`;
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      ctx.quadraticCurveTo(x + shear*0.5 + 2.1*signed(), y+h*0.46, x+shear, y+h);
+      ctx.stroke();
+    }
+
+    // Curled fibres cast a thin dark edge alongside the grazing highlight.
+    for (let i = 0; i < 118; i++) {
+      const startX = random()*sheet.width, startY = random()*sheet.height;
+      const length = 8 + 150 * random()**2;
+      const count = Math.ceil(length / 3);
+      let x = startX, y = startY, a = random()*TAU, curvature = signed()*0.072;
+      const strength = 0.15 + 0.72*random();
+      const thickness = 0.3 + random()*0.57;
+      for (let k = 0; k < count; k++) {
+        curvature = 0.94*curvature + 0.021*signed();
+        a += curvature + 0.071*signed();
+        const nx = x + 3*Math.cos(a), ny = y + 3*Math.sin(a);
+        const fade = Math.sin(Math.PI*(k + 0.5)/count);
+        if (random() > 0.07) {
+          ctx.lineWidth = thickness;
+          ctx.strokeStyle = `rgba(255,38,0,${strength * fade * (0.50 + 0.5*random())})`;
+          ctx.beginPath(); ctx.moveTo(x,y); ctx.lineTo(nx,ny); ctx.stroke();
+          ctx.strokeStyle = `rgba(0,0,220,${0.4*fade})`;
+          ctx.beginPath(); ctx.moveTo(x+0.9,y+0.4); ctx.lineTo(nx+0.9,ny+0.4); ctx.stroke();
+        }
+        x = nx; y = ny;
+      }
+    }
+
+    // Dust gathers in patches instead of covering the black field uniformly.
+    for (let patch = 0; patch < 94; patch++) {
+      const x = random()*sheet.width, y = random()*sheet.height;
+      const width = 4 + 88*random(), height = 7 + 116*random();
+      for (let i = 0; i < 145; i++) {
+        const px = x + signed()*signed()*width, py = y + signed()*signed()*height;
+        ctx.fillStyle = `rgba(106,190,48,${0.09 + 0.57*random()})`;
+        ctx.fillRect(px, py, 0.3 + random()*1.15, 0.35 + random()**3 * 2.7);
+      }
+    }
+    const texture = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, texture);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, sheet);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    return texture;
+  }
+
+  function program(vs, fs, layout) {
+    const handle = gl.createProgram();
+    for (const [stage, source] of [[gl.VERTEX_SHADER, vs], [gl.FRAGMENT_SHADER, fs]]) {
+      const shader = gl.createShader(stage);
+      gl.shaderSource(shader, source);
+      gl.compileShader(shader);
+      if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) throw Error(gl.getShaderInfoLog(shader));
+      gl.attachShader(handle, shader);
+      gl.deleteShader(shader);
+    }
+    layout.forEach((name, slot) => gl.bindAttribLocation(handle, slot, name));
+    gl.linkProgram(handle);
+    if (!gl.getProgramParameter(handle, gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(handle));
+    const u = {};
+    for (let i = 0; i < gl.getProgramParameter(handle, gl.ACTIVE_UNIFORMS); i++) {
+      const {name} = gl.getActiveUniform(handle, i);
+      u[name] = gl.getUniformLocation(handle, name);
+    }
+    return {handle, u};
+  }
+
+  function buffer(target, data) {
+    const handle = gl.createBuffer();
+    gl.bindBuffer(target, handle);
+    gl.bufferData(target, data, gl.STATIC_DRAW);
+    return handle;
+  }
+
+  function setup() {
+    const field = program(fieldVertex, fieldFragment, ['aPosition']);
+    const cloth = program(clothVertex, clothFragment, ['aPosition', 'aNormal', 'aWeave']);
+    const plane = buffer(gl.ARRAY_BUFFER, new Float32Array([-1,-1, 3,-1, -1,3]));
+    const surfaces = folds.map(fold => {
+      const mesh = meshFor(fold);
+      return {
+        vertex: buffer(gl.ARRAY_BUFFER, mesh.vertices), index: buffer(gl.ELEMENT_ARRAY_BUFFER, mesh.indices),
+        count: mesh.indices.length, fold
+      };
+    });
+    gl.activeTexture(gl.TEXTURE0);
+    noiseTexture();
+    gl.activeTexture(gl.TEXTURE1);
+    scratchedPlate();
+    gl.useProgram(field.handle);
+    gl.uniform1i(field.u.uNoise, 0);
+    gl.uniform1i(field.u.uPlate, 1);
+    gl.useProgram(cloth.handle);
+    gl.uniform1i(cloth.u.uNoise, 0);
+    gl.enableVertexAttribArray(0);
+    return {field, cloth, surfaces, plane};
+  }
+
+  function ease(start, end, t) {
+    const x = Math.max(0, Math.min(1, (t-start)/(end-start)));
+    return x*x*(3-2*x);
+  }
+
+  function draw(t) {
+    const {field, cloth, surfaces, plane} = scene;
+    const phase = TAU * t / PERIOD;
+    const retreat = ease(7.85, 9.85, t);
+    const glass = ease(2.8, 4.72, t) * (1 - retreat);
+    const gas = retreat * (1 - ease(12.72, 13.94, t));
+    const open = ease(2.65, 4.80, t) * (1 - ease(12.72, PERIOD, t));
+    const cx = -0.12 + 0.057*Math.sin(phase) + 0.22*glass + 0.10*gas;
+    const cy = 0.21 + 0.039*Math.cos(phase) - 0.25*glass - 0.17*gas;
+    const radius = 0.344 * (1 + 0.032*Math.sin(phase)) * (1 + 0.90*glass - 0.92*gas);
+    const glassScale = (0.54 + 0.56*open + 0.07*Math.sin(phase - 1.2)) * (1 - 0.76*retreat);
+    const gasRadius = 0.367 * (1 + 0.31*(1-retreat) + 0.045*Math.cos(phase));
+
+    gl.viewport(0, 0, canvas.width, canvas.height);
+    gl.clear(gl.DEPTH_BUFFER_BIT);
+    gl.disable(gl.DEPTH_TEST);
+    gl.useProgram(field.handle);
+    gl.uniform1f(field.u.uPhase, phase);
+    gl.uniform2f(field.u.uCore, cx, cy);
+    gl.uniform1f(field.u.uRadius, radius);
+    gl.uniform1f(field.u.uGasRadius, gasRadius);
+    gl.uniform1f(field.u.uGlassScale, glassScale);
+    gl.uniform1f(field.u.uGlass, glass);
+    gl.uniform1f(field.u.uGas, gas);
+    gl.uniform1f(field.u.uPixel, 2/canvas.width);
+    gl.bindBuffer(gl.ARRAY_BUFFER, plane);
+    gl.disableVertexAttribArray(1);
+    gl.disableVertexAttribArray(2);
+    gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+    if (open >= 0.9999) return;
+    gl.enable(gl.DEPTH_TEST);
+    gl.useProgram(cloth.handle);
+    gl.uniform1f(cloth.u.uPhase, phase);
+    gl.uniform2f(cloth.u.uCore, cx, cy);
+    gl.uniform1f(cloth.u.uOpen, open);
+    gl.enableVertexAttribArray(1);
+    gl.enableVertexAttribArray(2);
+    for (const surface of surfaces) {
+      gl.uniform1f(cloth.u.uSeed, surface.fold.seed);
+      gl.uniform3fv(cloth.u.uPigment, surface.fold.dye);
+      gl.bindBuffer(gl.ARRAY_BUFFER, surface.vertex);
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, surface.index);
+      gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 32, 0);
+      gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 32, 12);
+      gl.vertexAttribPointer(2, 2, gl.FLOAT, false, 32, 24);
+      gl.drawElements(gl.TRIANGLES, surface.count, gl.UNSIGNED_SHORT, 0);
+    }
+  }
+
+  let scene = setup();
+  let time = 0, frame = 0;
+  function resize() {
+    const box = canvas.getBoundingClientRect();
+    const width = Math.max(1, Math.min(900, Math.round(box.width * Math.min(2, window.devicePixelRatio || 1))));
+    canvas.width = width;
+    canvas.height = Math.round(width * 16/9);
+    if (!gl.isContextLost()) draw(time);
+  }
+  function animate(stamp) {
+    time = Math.max(0, (stamp-origin)/1000) % PERIOD;
+    draw(time);
+    frame = requestAnimationFrame(animate);
+  }
+  canvas.addEventListener('webglcontextlost', event => {
+    event.preventDefault();
+    cancelAnimationFrame(frame);
+  });
+  canvas.addEventListener('webglcontextrestored', () => {
+    scene = setup();
+    resize();
+    frame = requestAnimationFrame(animate);
+  });
+  window.addEventListener('resize', resize);
+  resize();
+  frame = requestAnimationFrame(animate);
+})();
+
+</script>
+</body>
+</html>

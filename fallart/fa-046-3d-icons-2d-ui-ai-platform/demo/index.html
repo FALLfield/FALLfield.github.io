@@ -1,0 +1,871 @@
+<!doctype html>
+<html lang="en" data-reduced-motion-t="6.8">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#062936">
+  <title>Agent workflow study</title>
+  <style>
+* { box-sizing: border-box; }
+html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; }
+body {
+  display: grid;
+  place-items: center;
+  background: radial-gradient(ellipse at 48% 43%, #163641, #091e28 65%, #071923);
+  font-family: "Helvetica Neue", Arial, sans-serif;
+}
+.stage {
+  --ink: #073d40;
+  --muted: #365c59;
+  --line: rgba(10, 71, 68, .30);
+  --accent: #098565;
+  --active: #073d40;
+  --active-ink: #edfff6;
+  position: relative;
+  isolation: isolate;
+  container-type: size;
+  width: min(100vw, 56.25vh);
+  height: min(100vh, 177.777778vw);
+  width: min(100vw, 56.25dvh);
+  height: min(100dvh, 177.777778vw);
+  overflow: hidden;
+  color: var(--ink);
+  background: #c9eddb;
+}
+.stage.night {
+  --ink: #e8fff9;
+  --muted: #c4e5e7;
+  --line: rgba(187, 246, 237, .35);
+  --accent: #75f1b5;
+  --active: #a5f2c3;
+  --active-ink: #073e41;
+}
+canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.mast, .sequence { position: absolute; left: 6.65%; right: 6.65%; }
+.mast, .readout, .phase, .path, .step { display: flex; align-items: center; }
+.mast {
+  top: 3.8%;
+  justify-content: space-between;
+  padding-bottom: 2.8cqw;
+  border-bottom: 1px solid var(--line);
+}
+.eyebrow { font-size: 2.15cqw; font-weight: 700; text-transform: uppercase; letter-spacing: .13em; }
+.phase, .clock { font: 500 2cqw/1.2 Menlo, Consolas, monospace; font-variant-numeric: tabular-nums; }
+.phase { gap: .8cqw; }
+.phase i { width: .83cqw; height: .83cqw; background: var(--accent); border-radius: 50%; margin-right: .55cqw; }
+.phase b, .clock b { font-weight: 600; }
+.slash { opacity: .44; }
+.story { position: absolute; left: 6.4%; right: 5%; top: 9.15%; }
+h1 { margin: 0; font-size: 15.7cqw; line-height: .88; letter-spacing: -.073em; font-weight: 600; }
+.period { color: var(--accent); }
+.story p { color: var(--muted); margin: 3.6cqw 0 0 .25cqw; font-size: 2.95cqw; line-height: 1.2; letter-spacing: -.026em; }
+.sequence { bottom: 4.1%; border-top: 1px solid var(--line); padding-top: 2.65cqw; }
+.readout { justify-content: space-between; margin-bottom: 3.1cqw; }
+.clock { color: var(--muted); }
+.path { width: 100%; }
+.step {
+  flex: 1;
+  justify-content: center;
+  gap: 1.3cqw;
+  min-height: 7.15cqw;
+  border-radius: 1.7cqw;
+  border: 1px solid var(--line);
+  background: rgba(231, 255, 247, .28);
+  font-size: 2.75cqw;
+  font-weight: 550;
+  letter-spacing: -.025em;
+}
+.step[aria-current] { background: var(--active); color: var(--active-ink); border-color: var(--active); }
+.night .step:not([aria-current]) { background: rgba(218, 255, 255, .045); }
+.step svg { width: 3.25cqw; height: 3.25cqw; stroke: currentColor; fill: none; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.arrow { position: relative; flex: 0 0 4.6cqw; height: 1px; background: var(--muted); opacity: .65; }
+.arrow::after { content: ""; position: absolute; right: 1px; top: -.38cqw; width: .76cqw; height: .76cqw; border: solid var(--muted); border-width: 1px 1px 0 0; transform: rotate(45deg); }
+.track { height: 2px; margin-top: 2.9cqw; background: var(--line); overflow: hidden; }
+.track i { display: block; width: 100%; height: 100%; background: var(--accent); transform-origin: left; transform: scaleX(0); }
+
+</style>
+</head>
+<body>
+  <main class="stage" aria-label="Animated agent workflow, from signal intake through routing to resolution">
+    <canvas id="scene" width="720" height="1280" aria-hidden="true"></canvas>
+    <header class="mast">
+      <span class="eyebrow">Agent workflow</span>
+      <span class="phase"><i aria-hidden="true"></i>Phase <b id="phase-number">01</b><span class="slash">/</span>03</span>
+    </header>
+    <section class="story" aria-label="Current phase">
+      <h1><span id="title-a">Signal</span><br><span id="title-b">intake</span><span class="period">.</span></h1>
+      <p id="caption">Collect incoming signals into one packet.</p>
+    </section>
+    <footer class="sequence">
+      <div class="readout"><span class="eyebrow">Execution path</span><span class="clock"><b id="time">00.0</b> / 13.6 s</span></div>
+      <div class="path">
+        <span class="step" aria-current="step"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 8 9-4 9 4-9 4z M3 12l9 4 9-4 M3 16l9 4 9-4"/></svg>Intake</span>
+        <i class="arrow" aria-hidden="true"></i>
+        <span class="step"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h5c4 0 3-7 7-7h4m-4-3 4 3-4 3 M9 12c4 0 3 7 7 7h4m-4-3 4 3-4 3"/></svg>Route</span>
+        <i class="arrow" aria-hidden="true"></i>
+        <span class="step"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="17" height="17" rx="5"/><path d="m7.5 12 3 3 6-6"/></svg>Resolve</span>
+      </div>
+      <div class="track" aria-hidden="true"><i id="progress"></i></div>
+    </footer>
+  </main>
+  <script>
+/* FallArt 约定：URL 参数 ?t=<秒> 跳到该时间点并暂停；?t= 不带值或没有该参数时正常播放。
+   做法：接管 performance.now 与 requestAnimationFrame，用虚拟时钟从 0 快进到 t（不改 demo 自身逻辑）。 */
+(function () {
+  var q = new URLSearchParams(location.search);
+  if (!q.has('t')) return;
+  var raw = (q.get('t') || '').trim();
+  if (raw === '') return;
+  var target = parseFloat(raw);
+  if (!isFinite(target) || target < 0) return;
+  var STEP = 1000 / 30, targetMs = target * 1000;
+  var vnow = 0, frozen = false, cbs = new Map(), nextId = 1;
+  var nativeRAF = window.requestAnimationFrame.bind(window);
+  performance.now = function () { return vnow; };
+  if (window.Date) { var base = Date.now(); Date.now = function () { return base + vnow; }; }
+  window.requestAnimationFrame = function (cb) { var id = nextId++; cbs.set(id, cb); return id; };
+  window.cancelAnimationFrame = function (id) { cbs.delete(id); };
+  function runFrame() { var list = Array.from(cbs.values()); cbs.clear(); list.forEach(function (cb) { try { cb(vnow); } catch (e) { console.error(e); } }); }
+  function advance() {
+    if (vnow >= targetMs) { frozen = true; runFrame(); return; }
+    vnow = Math.min(targetMs, vnow + STEP);
+    runFrame();
+    setTimeout(advance, 0);
+  }
+  function start() { setTimeout(advance, 0); }
+  if (document.readyState === 'complete') start(); else window.addEventListener('load', start);
+})();
+
+</script>
+  <script>
+/* FallArt 约定：响应 prefers-reduced-motion。
+   系统开启「减弱动效」时：demo 停在代表帧（data-reduced-motion-t，默认 6 秒）并暂停；未开启时不改变 demo 行为。
+   做法与 seek.js 相同：接管 performance.now / requestAnimationFrame，用虚拟时钟从 0 快进到代表帧后冻结。
+   若 URL 带 ?t=<秒>（seek.js 接管），本脚本不介入。 */
+(function () {
+  var q = new URLSearchParams(location.search);
+  if (q.has('t') && (q.get('t') || '').trim() !== '') return;
+  var mq = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+  if (!mq || !mq.matches) return;
+  var attr = document.documentElement.getAttribute('data-reduced-motion-t');
+  var target = parseFloat(attr);
+  if (!isFinite(target) || target < 0) target = 6;
+  var STEP = 1000 / 30, targetMs = target * 1000;
+  var vnow = 0, cbs = new Map(), nextId = 1;
+  performance.now = function () { return vnow; };
+  window.requestAnimationFrame = function (cb) { var id = nextId++; cbs.set(id, cb); return id; };
+  window.cancelAnimationFrame = function (id) { cbs.delete(id); };
+  function runFrame() { var list = Array.from(cbs.values()); cbs.clear(); list.forEach(function (cb) { try { cb(vnow); } catch (e) { console.error(e); } }); }
+  function markPausedUI() {
+    // 统一把播放控件显示成暂停态（各 demo 的控件写法不同，这里按常见约定逐一设置）
+    try {
+      document.body.classList.add('paused');
+      var btns = document.querySelectorAll('#play, #playback, .play-toggle');
+      btns.forEach(function (b) {
+        b.classList.add('paused');
+        b.setAttribute('data-paused', 'true');
+        var zh = /[\u4e00-\u9fff]/.test(b.getAttribute('aria-label') || '');
+        var lab = zh ? '继续播放' : 'Play';
+        b.setAttribute('aria-label', lab); b.title = lab;
+      });
+      document.querySelectorAll('#status, .status, #live-label, #play-label').forEach(function (el) {
+        el.setAttribute('data-paused', '');
+        var leaf = el.children.length ? el.lastElementChild : el;
+        var t = (leaf.textContent || '').trim();
+        if (/^(Playing|Live|PLAYING)$/i.test(t)) leaf.textContent = 'Paused';
+        else if (/^(Pause|PAUSE)$/.test(t)) leaf.textContent = 'Still';
+      });
+    } catch (e) { console.error(e); }
+  }
+  function advance() {
+    if (vnow >= targetMs) { runFrame(); document.documentElement.setAttribute('data-reduced-motion', 'frozen'); markPausedUI(); return; }
+    vnow = Math.min(targetMs, vnow + STEP);
+    runFrame();
+    setTimeout(advance, 0);
+  }
+  function start() { setTimeout(advance, 0); }
+  if (document.readyState === 'complete') start(); else window.addEventListener('load', start);
+})();
+
+</script>
+  <script>
+/* All surfaces are painted at startup. The moving scene only needs local canvases. */
+const Materials = (() => {
+  'use strict';
+  const TAU = Math.PI * 2;
+  const bound = (n, a = 0, b = 1) => Math.min(b, Math.max(a, n));
+  const lerp = (a, b, t) => a + (b - a) * t;
+
+  function surface(w, h) {
+    const canvas = document.createElement('canvas');
+    canvas.width = w;
+    canvas.height = h;
+    return canvas;
+  }
+
+  function rounded(g, x, y, w, h, radius) {
+    g.beginPath();
+    g.roundRect(x, y, w, h, radius);
+  }
+
+  function type(g, str, x, y, size, weight, color, mono = false) {
+    const family = mono ? 'Menlo, Consolas, monospace' : '"Helvetica Neue", Arial, sans-serif';
+    g.font = weight + ' ' + size + 'px ' + family;
+    g.fillStyle = color;
+    g.fillText(str, x, y);
+  }
+
+  function line(g, x1, y1, x2, y2, color, width = 1) {
+    g.beginPath();
+    g.moveTo(x1, y1);
+    g.lineTo(x2, y2);
+    g.strokeStyle = color;
+    g.lineWidth = width;
+    g.stroke();
+  }
+
+  function grain() {
+    const c = surface(144, 144);
+    const g = c.getContext('2d');
+    const data = g.createImageData(c.width, c.height);
+    let state = 18463;
+    for (let p = 0; p < data.data.length; p += 4) {
+      state = (Math.imul(1664525, state) + 1013904223) >>> 0;
+      const light = state & 256 ? 255 : 0;
+      data.data[p] = data.data[p + 1] = data.data[p + 2] = light;
+      data.data[p + 3] = 7 + (state >>> 28);
+    }
+    g.putImageData(data, 0, 0);
+    return c;
+  }
+
+  // A four-cusp inflated surface, a rounded solid and a sphere share a studio environment.
+  function starHeight(x, y) {
+    const a = .64, e = .027;
+    const axis = n => Math.pow(n * n + e * e, a / 2) - Math.pow(e, a);
+    const q = Math.pow(Math.max(0, axis(x) + axis(y)), 1 / a);
+    const radius = Math.pow(axis(1), 1 / a);
+    return .49 * Math.pow(Math.max(0, 1 - (q / radius) ** 2), .59);
+  }
+
+  const cy = Math.cos(.61), sy = Math.sin(.61), cx = Math.cos(-.39), sx = Math.sin(-.39);
+  function boxDistance(x, y, z) {
+    const bx = Math.abs(x) - .47, by = Math.abs(y) - .47, bz = Math.abs(z) - .47;
+    return Math.hypot(Math.max(0, bx), Math.max(0, by), Math.max(0, bz)) +
+      Math.min(0, Math.max(bx, by, bz)) - .135;
+  }
+  function boxHit(x, y) {
+    let z = 1.4;
+    for (let i = 0; i < 35 && z > -1.25; i++) {
+      const u = cy * x - sy * z, v = sx * sy * x + cx * y + sx * cy * z;
+      const w = cx * sy * x - sx * y + cx * cy * z;
+      const d = boxDistance(u, v, w);
+      if (d < .0012) {
+        const e = .001;
+        const a = boxDistance(u + e, v, w) - boxDistance(u - e, v, w);
+        const b = boxDistance(u, v + e, w) - boxDistance(u, v - e, w);
+        const c = boxDistance(u, v, w + e) - boxDistance(u, v, w - e);
+        const h = Math.hypot(a, b, c) || 1;
+        const coords = [Math.abs(u), Math.abs(v), Math.abs(w)].sort((m, n) => m - n);
+        return [(cy * a + sx * sy * b + cx * sy * c) / h, (cx * b - sx * c) / h,
+          (-sy * a + sx * cy * b + cx * cy * c) / h, coords[1]];
+      }
+      z -= d;
+    }
+    return null;
+  }
+
+  // A long softbox, a narrow strip light and a dark studio flag reflected by each normal.
+  function gem(kind, n) {
+    const c = surface(n, n), g = c.getContext('2d');
+    const img = g.createImageData(n, n);
+    const isStar = kind === 'star', isBox = kind === 'box';
+    for (let j = 0; j < n; j++) {
+      for (let i = 0; i < n; i++) {
+        const x = (i + .5 - n / 2) / (n * .465), y = (n / 2 - j - .5) / (n * .465);
+        let nx, ny, nz, detail = 0, alpha = 1;
+        if (isStar) {
+          const z = starHeight(x, y);
+          if (z <= 0) continue;
+          const e = .002;
+          nx = (starHeight(x - e, y) - starHeight(x + e, y)) / (2 * e);
+          ny = (starHeight(x, y - e) - starHeight(x, y + e)) / (2 * e);
+          const h = Math.hypot(nx, ny, 1);
+          nx /= h; ny /= h; nz = 1 / h;
+          alpha = bound(z * n * .65);
+        } else if (isBox) {
+          const hit = boxHit(x, y);
+          if (!hit) continue;
+          [nx, ny, nz, detail] = hit;
+        } else {
+          const r = 1 - x * x - y * y;
+          if (r < 0) continue;
+          nx = x; ny = y; nz = Math.sqrt(r);
+          alpha = bound(r * n * .35);
+        }
+        const rx = 2 * nx * nz, ry = 2 * ny * nz, rz = 2 * nz * nz - 1;
+        const fresnel = (1 - nz) ** 2.4;
+        const diffuse = bound(.53 - .30 * nx + .56 * ny + .11 * nz);
+        const box = Math.exp(-((Math.abs((rx + .49 + .18 * ry) / .31)) ** 6) -
+          (Math.abs((ry - .46) / .37) ** 6)) * bound((rz + .65) * 3);
+        const strip = Math.exp(-(((rx - .57 - .32 * ry) / .075) ** 2)) *
+          Math.exp(-(((ry + .05) / .84) ** 4));
+        const floor = Math.exp(-(((ry + .76 + .12 * rx) / .20) ** 2));
+        const dark = Math.exp(-(((rx + .04 + .47 * ry) / .23) ** 2) - ((ry + .12) / .68) ** 4);
+        let rgb;
+        if (isStar) {
+          rgb = [14 + 48 * diffuse, 91 + 120 * diffuse, 53 + 78 * diffuse];
+          rgb[0] += 48 * bound(ny - nx);
+          rgb[2] += 38 * floor;
+        } else if (isBox) {
+          const border = Math.exp(-(((detail - .391) / .025) ** 2));
+          const core = bound((.38 - detail) * 19);
+          const facet = bound(.72 + .36 * x + .55 * y);
+          rgb = [115 + 60 * diffuse + 21 * facet, 72 + 77 * diffuse + 10 * facet, 199 + 44 * diffuse];
+          rgb = rgb.map((v, k) => v - core * (k === 2 ? 9 : 43) + border * (k === 2 ? 18 : 64));
+        } else {
+          const caustic = Math.exp(-(((Math.hypot(x + .13, y + .08) - .77) / .09) ** 2));
+          const core = Math.exp(-(((x + .12) / .55) ** 2) - ((y + .2) / .52) ** 2);
+          rgb = [12 + 37 * diffuse + 52 * caustic, 141 + 69 * diffuse + 28 * caustic,
+            177 + 61 * diffuse + 10 * caustic];
+          rgb[0] += 61 * core;
+          rgb[1] += 24 * core;
+        }
+        const light = bound(box * .91 + strip * .79 + floor * .36 + fresnel * .73);
+        const p = (j * n + i) * 4;
+        for (let k = 0; k < 3; k++) {
+          const base = rgb[k] * (1 - dark * .27);
+          const rim = [231, 255, 250][k];
+          img.data[p + k] = lerp(base, rim, light);
+        }
+        img.data[p + 3] = Math.round(255 * alpha);
+      }
+    }
+    g.putImageData(img, 0, 0);
+    return c;
+  }
+
+  const sheets = [
+    { name: 'Signal profile', value: '96.8', unit: '%', label: 'Signal quality', state: 'Normalized', colors: ['#fcfff6', '#dff6df', '#a6e3c9'], ink: '#103f3f', accent: '#009471' },
+    { name: 'Route weights', value: '06', unit: 'ch', label: 'Active channels', state: 'Mapped', colors: ['#eef8ff', '#bee6fa', '#80c8db'], ink: '#113e50', accent: '#247fa5' },
+    { name: 'Vector field', value: '128', unit: 'd', label: 'Embedding size', state: 'Indexed', colors: ['#eeebff', '#d2c8f6', '#aba1e6'], ink: '#35365b', accent: '#6d5dbe' },
+    { name: 'Event window', value: '24', unit: 'ms', label: 'Sample interval', state: 'Aligned', colors: ['#bcfdd6', '#83dfb3', '#41bc9b'], ink: '#114a40', accent: '#00775c' },
+    { name: 'Check set', value: '12', unit: '/12', label: 'Checks passed', state: 'Verified', colors: ['#508a86', '#28656b', '#0f4d58'], ink: '#f4fff9', accent: '#a0f8c4' },
+    { name: 'Queue depth', value: '08', unit: 'pkt', label: 'Packets ready', state: 'Buffered', colors: ['#d9fff3', '#a3e8ea', '#68c7cc'], ink: '#104d50', accent: '#19868d' }
+  ];
+
+  function foil(g, x, y, w, h, colors) {
+    const fill = g.createLinearGradient(0, 0, w * .7, h);
+    colors.forEach((c, i) => fill.addColorStop(i / (colors.length - 1), c));
+    g.fillStyle = fill;
+    g.fillRect(x, y, w, h);
+    const gloss = g.createLinearGradient(0, h, w * .85, 0);
+    [[0, 0], [.26, .04], [.46, .31], [.51, .05], [.69, .0], [.83, .24], [1, .06]]
+      .forEach(([p, a]) => gloss.addColorStop(p, 'rgba(255,255,255,' + a + ')'));
+    g.fillStyle = gloss;
+    g.fillRect(x, y, w, h);
+  }
+
+  function chart(g, id, s, x, y, w, h) {
+    g.save();
+    g.translate(x, y);
+    g.strokeStyle = s.accent;
+    g.fillStyle = s.accent;
+    if (id === 2 || id === 4) {
+      for (let col = 0; col < 9; col++) for (let row = 0; row < 5; row++) {
+        g.globalAlpha = .2 + .75 * (.5 + .5 * Math.cos(col * .8 - row * .65));
+        g.beginPath(); g.arc(7 + col * (w - 14) / 8, 6 + row * (h - 12) / 4, 3.5 + .9 * Math.sin(col + row * .7), 0, TAU); g.fill();
+      }
+    } else if (id === 1 || id === 5) {
+      for (let i = 0; i < 14; i++) {
+        const val = h * (.26 + .6 * (i / 14) + .13 * Math.sin(i * 1.25));
+        g.globalAlpha = .32 + .66 * i / 13;
+        rounded(g, i * w / 14, h - val, w / 14 - 4, val, 2);
+        g.fill();
+      }
+    } else {
+      for (let i = 0; i <= 3; i++) {
+        g.globalAlpha = .18;
+        g.setLineDash([2, 4]); line(g, 0, i * h / 3, w, i * h / 3, s.accent);
+      }
+      g.setLineDash([]); g.globalAlpha = 1;
+      const samples = [.79, .75, .81, .62, .67, .42, .48, .57, .32, .38, .22, .33, .25, .11, .18, .06];
+      const path = new Path2D();
+      path.moveTo(0, samples[0] * h);
+      for (let i = 1; i < samples.length; i++) {
+        const a = (i - 1) * w / 15, b = i * w / 15, mid = (a + b) / 2;
+        path.bezierCurveTo(mid, h * samples[i - 1], mid, h * samples[i], b, h * samples[i]);
+      }
+      const wash = new Path2D(path); wash.lineTo(w, h); wash.lineTo(0, h); wash.closePath();
+      const f = g.createLinearGradient(0, 0, 0, h); f.addColorStop(0, s.accent); f.addColorStop(1, 'transparent');
+      g.fillStyle = f; g.globalAlpha = .27; g.fill(wash);
+      g.globalAlpha = 1; g.strokeStyle = s.accent; g.lineWidth = 3.4; g.stroke(path);
+      g.beginPath(); g.fillStyle = s.accent; g.arc(w, samples[15] * h, 4, 0, TAU); g.fill();
+    }
+    g.restore();
+  }
+
+  function sheet(id) {
+    const s = sheets[id], w = 512, h = 292;
+    const c = surface(w * 2, h * 2), g = c.getContext('2d');
+    g.scale(2, 2);
+    rounded(g, 1, 1, w - 2, h - 2, 22);
+    g.clip(); foil(g, 0, 0, w, h, s.colors);
+    g.strokeStyle = 'rgba(255,255,255,.84)'; g.lineWidth = 3;
+    rounded(g, 2, 2, w - 4, h - 4, 21); g.stroke();
+    rounded(g, 7, 7, w - 14, h - 14, 16);
+    g.strokeStyle = 'rgba(255,255,255,.42)'; g.lineWidth = 1.4; g.stroke();
+    type(g, s.name, 29, 54, 29, 600, s.ink);
+    for (let i = 0; i < 3; i++) {
+      g.fillStyle = s.accent; g.globalAlpha = 1 - .25 * i;
+      rounded(g, w - 65 + 10 * i, 34 - 3 * i, 5, 11 + 3 * i, 2.5); g.fill();
+    }
+    g.globalAlpha = .26; line(g, 29, 74, w - 29, 74, s.ink); g.globalAlpha = 1;
+    type(g, s.value, 25, 172, 78, 500, s.ink);
+    const unitX = 31 + g.measureText(s.value).width;
+    type(g, s.unit, unitX, 169, 28, 500, s.ink);
+    type(g, s.label, 30, 204, 18, 500, s.ink);
+    chart(g, id, s, 296, 109, 177, 84);
+    g.globalAlpha = .2; line(g, 29, 228, w - 29, 228, s.ink); g.globalAlpha = 1;
+    type(g, 'CHANNEL  /  0' + (id + 1), 30, 263, 15, 500, s.ink, true);
+    const statusWidth = g.measureText(s.state).width;
+    g.fillStyle = s.accent; g.beginPath(); g.arc(w - 42 - statusWidth, 257, 4, 0, TAU); g.fill();
+    type(g, s.state, w - 31 - statusWidth, 262, 15, 500, s.ink, true);
+    return c;
+  }
+
+  function row(id) {
+    const labels = ['Collect signals', 'Route channels', 'Verify output'];
+    const detail = ['Packet normalized', 'Six channels assigned', 'All checks passed'];
+    const c = surface(1000, 152), g = c.getContext('2d');
+    g.scale(2, 2);
+    rounded(g, 1, 1, 498, 74, 14); g.clip();
+    foil(g, 0, 0, 500, 76, [['#e3faf0', '#caeddf'], ['#daf4fc', '#b4e0e9'], ['#e8e7ff', '#c9c8ed']][id]);
+    rounded(g, 2, 2, 496, 72, 13); g.strokeStyle = 'rgba(255,255,255,.85)'; g.lineWidth = 2; g.stroke();
+    rounded(g, 16, 14, 49, 48, 12); g.fillStyle = ['#9adbbc', '#96ced9', '#b8aee7'][id]; g.fill();
+    g.save(); g.translate(40, 38); g.lineWidth = 1.9; g.strokeStyle = '#184b51';
+    g.beginPath();
+    if (id === 0) {
+      g.moveTo(-11, -4); g.lineTo(0, -10); g.lineTo(11, -4); g.lineTo(0, 2); g.closePath();
+      g.moveTo(-11, 1); g.lineTo(0, 7); g.lineTo(11, 1);
+      g.moveTo(-11, 6); g.lineTo(0, 12); g.lineTo(11, 6);
+    } else if (id === 1) {
+      g.moveTo(-12, 0); g.lineTo(-6, 0); g.bezierCurveTo(0, 0, -1, -10, 6, -10); g.lineTo(11, -10);
+      g.moveTo(-6, 0); g.bezierCurveTo(0, 0, -1, 10, 6, 10); g.lineTo(11, 10);
+    } else {
+      g.roundRect(-11, -11, 22, 22, 5); g.moveTo(-6, 0); g.lineTo(-1, 5); g.lineTo(7, -5);
+    }
+    g.stroke(); g.restore();
+    type(g, labels[id], 82, 34, 24, 600, '#143d48');
+    type(g, detail[id], 83, 55, 15, 400, '#40666b');
+    type(g, ['08 ms', '12 ms', '04 ms'][id], 390, 43, 16, 500, '#345c63', true);
+    g.fillStyle = '#167e68'; g.beginPath(); g.arc(472, 38, 9, 0, TAU); g.fill();
+    g.strokeStyle = '#f7fff8'; g.lineWidth = 1.8; g.beginPath();
+    g.moveTo(468, 38); g.lineTo(471, 41); g.lineTo(476, 35); g.stroke();
+    return c;
+  }
+
+  return { sheets, sheet, row, gem, grain, rounded, type, line };
+})();
+
+</script>
+  <script>
+(() => {
+  'use strict';
+  const W = 720, H = 1280, DURATION = 13.6, FOCAL = 1180;
+  const CX = 360, CY = 707, TAU = Math.PI * 2;
+  const canvas = document.querySelector('#scene');
+  const g = canvas.getContext('2d', { alpha: false });
+  const stage = document.querySelector('.stage');
+  const { rounded, type, line } = Materials;
+  const clamp = (n, a = 0, b = 1) => Math.max(a, Math.min(b, n));
+  const mix = (a, b, v) => a + (b - a) * v;
+  const smooth = (a, b, t) => {
+    const v = clamp((t - a) / (b - a));
+    return v * v * (3 - 2 * v);
+  };
+  const rgba = (r, gr, b, a) => 'rgba(' + r + ',' + gr + ',' + b + ',' + clamp(a) + ')';
+  const rgbMix = (a, b, t) => 'rgb(' + a.map((v, k) => Math.round(mix(v, b[k], t))).join(',') + ')';
+  const surface = (w, h) => Object.assign(document.createElement('canvas'), { width: w, height: h });
+
+  const sheets = Materials.sheets.map((_, id) => Materials.sheet(id));
+  const rows = [0, 1, 2].map(Materials.row);
+  const star = Materials.gem('star', 368);
+  const cube = Materials.gem('box', 224);
+  const orb = Materials.gem('sphere', 200);
+  const noise = g.createPattern(Materials.grain(), 'repeat');
+  const project = (x, y, z) => {
+    const k = FOCAL / (FOCAL - z);
+    return { x: CX + x * k, y: CY + y * k, k };
+  };
+
+  function glow(ctx, x, y, rx, ry, color, alpha = 1, rotation = 0) {
+    ctx.save();
+    ctx.translate(x, y); ctx.rotate(rotation); ctx.scale(rx, ry);
+    const f = ctx.createRadialGradient(0, 0, 0, 0, 0, 1);
+    f.addColorStop(0, rgba(...color, alpha));
+    f.addColorStop(.42, rgba(...color, alpha * .66));
+    f.addColorStop(.78, rgba(...color, alpha * .14));
+    f.addColorStop(1, rgba(...color, 0));
+    ctx.fillStyle = f; ctx.fillRect(-1, -1, 2, 2); ctx.restore();
+  }
+
+  function atmosphere(id) {
+    const c = surface(540, 960), b = c.getContext('2d');
+    b.scale(.75, .75);
+    const schemes = [
+      ['#e0f0df', '#c5eade', '#b0e4cb', '#9ad7b4'],
+      ['#d7f1d5', '#caefcd', '#9ee4ac', '#6ac889'],
+      ['#082d3a', '#12344c', '#193955', '#082c39']
+    ];
+    const base = b.createLinearGradient(0, 0, W * .31, H);
+    [0, .34, .73, 1].forEach((at, j) => base.addColorStop(at, schemes[id][j]));
+    b.fillStyle = base; b.fillRect(0, 0, W, H);
+    if (id < 2) {
+      glow(b, 178, 192, 512, 530, [249, 255, 219], .69, -.30);
+      glow(b, 746, 354, 322, 548, id === 0 ? [117, 222, 230] : [116, 228, 174], .56, .34);
+      glow(b, 285, 725, 418, 397, [241, 255, 221], .76);
+      glow(b, 714, 834, 413, 248, id === 0 ? [145, 168, 222] : [58, 209, 168], .40, -.53);
+      glow(b, -75, 1000, 411, 363, [89, 196, 159], .36);
+      glow(b, 439, 990, 321, 97, [218, 255, 195], .46, -.17);
+    } else {
+      glow(b, 660, 512, 359, 604, [118, 94, 203], .36, -.5);
+      glow(b, -160, 824, 405, 393, [1, 138, 155], .43);
+      glow(b, 457, 961, 497, 178, [57, 99, 159], .59, -.48);
+      glow(b, 166, 340, 394, 310, [14, 95, 102], .33);
+    }
+    return c;
+  }
+  const skies = [0, 1, 2].map(atmosphere);
+
+  function weights(t) {
+    const open = smooth(2.15, 4.70, t);
+    const land = smooth(8.15, 10.25, t);
+    const reset = smooth(12.20, DURATION, t);
+    const orbit = open * (1 - land), flow = land * (1 - reset);
+    return { orbit, flow, stack: 1 - orbit - flow };
+  }
+
+  function background(t, w) {
+    g.drawImage(skies[0], 0, 0, W, H);
+    if (w.orbit > 0) { g.globalAlpha = w.orbit; g.drawImage(skies[1], 0, 0, W, H); }
+    if (w.flow > 0) { g.globalAlpha = w.flow; g.drawImage(skies[2], 0, 0, W, H); }
+    g.globalAlpha = 1;
+    const b = Math.sin(t / DURATION * TAU);
+    // Broad ambient shadow with a tighter contact core and a refracted patch of light.
+    const softness = 1 - .70 * w.flow;
+    glow(g, 345 + b * 14, 957, 300 + 25 * w.orbit, 54, [33, 98, 91], softness * .22, -.13);
+    glow(g, 319 + b * 12, 950, 176, 22 + w.orbit * 13, [25, 88, 89], softness * .21, -.15);
+    glow(g, 443 - b * 9, 959, 121, 12, [223, 255, 224], softness * .50, -.22);
+    g.save();
+    g.globalAlpha = .21;
+    g.fillStyle = noise;
+    g.fillRect(0, 0, W, H);
+    g.restore();
+  }
+
+  // Affine texture triangles are cut from the generated UI at its native resolution.
+  // Each triangle uses the true projected corners of its part of the tilted face.
+  function textureTriangle(img, a, b, c, x, y, sw, sh, reverse) {
+    const ux = reverse ? a.x - b.x : b.x - a.x, uy = reverse ? a.y - b.y : b.y - a.y;
+    const vx = reverse ? a.x - c.x : c.x - a.x, vy = reverse ? a.y - c.y : c.y - a.y;
+    const ox = reverse ? a.x - ux - vx : a.x, oy = reverse ? a.y - uy - vy : a.y;
+    g.save(); g.transform(ux, uy, vx, vy, ox, oy);
+    const ex = .48 / Math.max(1, Math.hypot(ux, uy)), ey = .48 / Math.max(1, Math.hypot(vx, vy));
+    g.beginPath();
+    if (reverse) {
+      g.moveTo(1 + ex, 1 + ey); g.lineTo(-ex, 1 + ey); g.lineTo(1 + ex, -ey);
+    } else {
+      g.moveTo(-ex, -ey); g.lineTo(1 + ex, -ey); g.lineTo(-ex, 1 + ey);
+    }
+    g.closePath(); g.clip();
+    g.drawImage(img, x - sw * ex, y - sh * ey, sw * (1 + 2 * ex), sh * (1 + 2 * ey),
+      -ex, -ey, 1 + 2 * ex, 1 + 2 * ey);
+    g.restore();
+  }
+
+  function texture(img, at, flat) {
+    if (flat) {
+      const tl = at(-.5, -.5), br = at(.5, .5);
+      g.drawImage(img, tl.x, tl.y, br.x - tl.x, br.y - tl.y);
+      return;
+    }
+    const cols = 4, bands = 2, sw = img.width / cols, sh = img.height / bands;
+    let top = Array.from({ length: cols + 1 }, (_, x) => at(x / cols - .5, -.5));
+    for (let j = 0; j < bands; j++) {
+      const bottom = Array.from({ length: cols + 1 }, (_, x) => at(x / cols - .5, (j + 1) / bands - .5));
+      for (let i = 0; i < cols; i++) {
+        textureTriangle(img, top[i], top[i + 1], bottom[i], i * sw, j * sh, sw, sh, false);
+        textureTriangle(img, bottom[i + 1], bottom[i], top[i + 1], i * sw, j * sh, sw, sh, true);
+      }
+      top = bottom;
+    }
+  }
+
+  function drawCard(p) {
+    const ca = Math.cos(p.roll), sa = Math.sin(p.roll), cy = Math.cos(p.yaw), sy = Math.sin(p.yaw);
+    const cp = Math.cos(p.pitch), sp = Math.sin(p.pitch);
+    const ux = ca * cy, uy = sa * cy, uz = -sy;
+    const vx = ca * sy * sp - sa * cp, vy = sa * sy * sp + ca * cp, vz = cy * sp;
+    const at = (u, v, thickness = 0) => {
+      const a = u * p.width, b = v * p.height;
+      return project(p.x + a * ux + b * vx + thickness * (uy * vz - uz * vy),
+        p.y + a * uy + b * vy + thickness * (uz * vx - ux * vz),
+        p.z + a * uz + b * vz + thickness * (ux * vy - uy * vx));
+    };
+    const rimPath = (depth, shrink = 0) => {
+      const lx = -.5 + shrink, rx = .5 - shrink, ty = -.5 + shrink, by = .5 - shrink;
+      const rX = .038, rY = Math.min(.23, rX * p.width / p.height);
+      const xy = (x, y) => { const q = at(x, y, depth); return [q.x, q.y]; };
+      g.beginPath(); g.moveTo(...xy(lx + rX, ty)); g.lineTo(...xy(rx - rX, ty));
+      g.quadraticCurveTo(...xy(rx, ty), ...xy(rx, ty + rY)); g.lineTo(...xy(rx, by - rY));
+      g.quadraticCurveTo(...xy(rx, by), ...xy(rx - rX, by)); g.lineTo(...xy(lx + rX, by));
+      g.quadraticCurveTo(...xy(lx, by), ...xy(lx, by - rY)); g.lineTo(...xy(lx, ty + rY));
+      g.quadraticCurveTo(...xy(lx, ty), ...xy(lx + rX, ty)); g.closePath();
+    };
+    const lip = mix(6.5, 1.3, p.flow);
+    g.save(); g.globalAlpha = p.alpha;
+    rimPath(-lip);
+    const tl = at(-.5, -.5), br = at(.5, .5);
+    const edge = g.createLinearGradient(tl.x, tl.y, br.x, br.y + 1);
+    edge.addColorStop(0, '#f5fff8'); edge.addColorStop(.21, '#88c3bc');
+    edge.addColorStop(.53, '#eafff2'); edge.addColorStop(.75, '#5b9995'); edge.addColorStop(1, '#bde8dc');
+    g.fillStyle = edge; g.fill(); g.strokeStyle = 'rgba(44,115,115,.43)'; g.lineWidth = 1; g.stroke();
+    rimPath(-lip * .58); g.strokeStyle = 'rgba(237,255,250,.87)'; g.lineWidth = 1.3; g.stroke();
+    const flat = p.flow > .99999;
+    if (p.face < 1) texture(sheets[p.id], at, flat);
+    if (p.face > 0 && p.id < 3) {
+      g.globalAlpha = p.alpha * p.face; texture(rows[p.id], at, flat);
+    }
+    // A narrow traveling reflection follows the laminated edge in local coordinates.
+    g.globalAlpha = p.alpha * (1 - .8 * p.flow);
+    rimPath(0, .004); g.strokeStyle = 'rgba(252,255,244,.86)'; g.lineWidth = 1.2; g.stroke();
+    if (p.face < .15) {
+      const start = at(-.5 + .24 * p.gloss, -.499), end = at(.05 + .28 * p.gloss, -.499);
+      line(g, start.x, start.y, end.x, end.y, 'rgba(255,255,255,.9)', 1.9);
+    }
+    g.restore();
+  }
+
+  function pose(id, t) {
+    const phase = TAU * t / DURATION, bob = Math.sin(phase);
+    const a = id * TAU / 6 + .50 + (t - 5.65) * .47;
+    const tilt = -.72 + .095 * Math.sin(phase);
+    const ax = 218 * Math.cos(a), ay = 162 * Math.sin(a);
+    const orbitX = ax * Math.cos(tilt) - ay * Math.sin(tilt);
+    const orbitY = ax * Math.sin(tilt) + ay * Math.cos(tilt);
+    // Per-card stagger lives only inside the two transitions; the holds share one clock.
+    const open = smooth(2.15 + id * .064, 4.38 + id * .064, t);
+    const land = smooth(8.15 + (id % 3) * .105, 10.04 + (id % 3) * .105, t);
+    const f = land * (1 - smooth(12.20, DURATION, t));
+    const o = open * (1 - land), s = 1 - f - o;
+    const blend = (stack, orbit, flow) => stack * s + orbit * o + flow * f;
+    const rowId = id % 3;
+    const width = blend(451, 194, 503), height = blend(259, 132, 77);
+    return {
+      id, width, height,
+      x: blend(31 - 14 * id + 6 * bob, orbitX, 0),
+      y: blend(-8 + 25.5 * id - 8 * bob, orbitY + 7 * Math.sin(a * 2), -76 + rowId * 99),
+      z: blend(66 - 28 * id, 156 * Math.sin(a) + 20 * Math.cos(2 * a), id < 3 ? 0 : -10),
+      roll: blend(-.205 - .023 * id + .042 * bob, -.29 + .70 * Math.sin(a + .6), 0),
+      yaw: blend(-.255 + .054 * bob, .16 + .78 * Math.cos(a - .23), 0),
+      pitch: blend(.58 + .016 * id - .035 * bob, .33 + .63 * Math.sin(a + .35), 0),
+      alpha: id < 3 ? 1 : 1 - smooth(.40, .93, f),
+      face: id < 3 ? smooth(.48, .94, f) : 0, flow: f,
+      gloss: .5 + .5 * Math.sin(phase * 2 + id)
+    };
+  }
+
+  function tracePanel(t, f) {
+    if (f < .08) return;
+    g.save();
+    g.globalAlpha = smooth(.08, .91, f);
+    const scale = mix(.91, 1, f);
+    g.translate(CX, CY); g.scale(scale, scale); g.translate(-CX, -CY);
+    const x = 71, y = 481, w = 578, h = 456;
+    const fill = g.createLinearGradient(x, y, x + w, y + h);
+    fill.addColorStop(0, 'rgba(191,237,233,.30)'); fill.addColorStop(.4, 'rgba(98,178,181,.17)');
+    fill.addColorStop(.78, 'rgba(76,145,165,.26)'); fill.addColorStop(1, 'rgba(167,170,226,.28)');
+    rounded(g, x, y + 6, w, h, 28); g.fillStyle = 'rgba(4,24,45,.30)'; g.fill();
+    rounded(g, x, y, w, h, 28); g.fillStyle = fill; g.fill();
+    g.strokeStyle = 'rgba(218,255,246,.63)'; g.lineWidth = 1.8; g.stroke();
+    rounded(g, x + 5, y + 5, w - 10, h - 10, 24);
+    g.strokeStyle = 'rgba(220,255,247,.16)'; g.lineWidth = 1; g.stroke();
+    type(g, 'Execution trace', 106, y + 68, 36, 550, '#edfff7');
+    line(g, 107, y + 90, 611, y + 90, 'rgba(213,255,247,.31)');
+    for (let i = 0; i < 2; i++) {
+      const end = CY - 76 + i * 99 + 39;
+      line(g, 150, end, 150, end + 22, '#b2eddd', 2);
+      g.beginPath(); g.arc(150, end + 3 + (t * 11 % 15), 2.5, 0, TAU); g.fillStyle = '#d5fff2'; g.fill();
+    }
+    type(g, '3 / 3 COMPLETE', 109, 906, 14, 500, '#c4efe2', true);
+    type(g, '24 ms', 560, 906, 14, 500, '#c4efe2', true);
+    g.restore();
+  }
+
+  // Each piece of the glass loop has its own depth, refracted core and edge highlight.
+  function halo(t, w, objects) {
+    const alpha = (1 - w.flow) * (.67 + .30 * w.orbit);
+    if (alpha < .006) return;
+    const phase = TAU * t / DURATION;
+    const tilt = -.29 - .43 * w.orbit + .035 * Math.sin(phase);
+    const rx = 313 + 7 * w.orbit, ry = 90 + 44 * w.orbit;
+    const ct = Math.cos(tilt), st = Math.sin(tilt);
+    const n = 92, step = TAU / n;
+    function point(a) {
+      const x = rx * Math.cos(a), y = ry * Math.sin(a);
+      const z = (165 + w.orbit * 43) * Math.sin(a) - 7;
+      const q = project(x * ct - y * st - 5, x * st + y * ct + 42 * w.stack, z);
+      return { x: q.x, y: q.y, z };
+    }
+    function band(a) {
+      const q = point(a), ahead = point(a + .002);
+      const dx = ahead.x - q.x, dy = ahead.y - q.y, h = Math.hypot(dx, dy);
+      const width = (7.6 + 3.3 * w.orbit) * (1 + .32 * Math.sin(a * 2 + phase));
+      return { ...q, nx: -dy / h * width, ny: dx / h * width };
+    }
+    const cross = (b, k) => [b.x + b.nx * k, b.y + b.ny * k];
+    const pathLine = (b, c, k1, k2, color, width) =>
+      line(g, ...cross(b, k1), ...cross(c, k2), color, width);
+    for (let j = 0; j < n; j++) {
+      const a = j * step, b = band(a - .0009), c = band(a + step + .0009);
+      const shine = .5 + .5 * Math.cos(a * 2 - phase), green = .5 + .5 * Math.sin(a + .65);
+      objects.push({ z: (b.z + c.z) / 2, draw() {
+        g.save(); g.globalAlpha = alpha;
+        const gradient = g.createLinearGradient(...cross(b, -1), ...cross(b, 1));
+        gradient.addColorStop(0, rgba(228, 255, 244, .82));
+        gradient.addColorStop(.11, rgba(115, 237, 228, .88));
+        gradient.addColorStop(.25, rgba(12, 168, 164, .47 + .18 * shine));
+        gradient.addColorStop(.45, rgba(68 + green * 53, 229, 196 - green * 50, .41));
+        gradient.addColorStop(.65, rgba(164, 255, 217, .20));
+        gradient.addColorStop(.80, rgba(228, 255, 250, .88));
+        gradient.addColorStop(.91, rgba(115, 203, 237, .72));
+        gradient.addColorStop(1, rgba(205, 255, 226, .29));
+        g.fillStyle = gradient; g.beginPath(); g.moveTo(...cross(b, -1)); g.lineTo(...cross(c, -1));
+        g.lineTo(...cross(c, 1)); g.lineTo(...cross(b, 1)); g.closePath(); g.fill();
+        pathLine(b, c, -1.02, -1.02, rgba(252, 255, 247, .64 + .33 * shine), 1.6);
+        const winding = v => -1.15 - .52 * Math.cos(v * 2 - phase);
+        pathLine(b, c, winding(a), winding(a + step), rgba(34, 190, 190, .49), 1.3);
+        pathLine(b, c, winding(a) - .22, winding(a + step) - .22, 'rgba(229,255,252,.81)', 1.5);
+        pathLine(b, c, 1.28, 1.28, rgba(207, 255, 224, .60), 1.25);
+        g.restore();
+      }});
+    }
+  }
+
+  function sparkle(x, y, radius, opacity, angle = 0) {
+    g.save(); g.translate(x, y); g.rotate(angle); g.globalAlpha = opacity;
+    g.fillStyle = '#f6fff3'; g.beginPath(); g.moveTo(0, -radius);
+    for (let i = 0; i < 4; i++) {
+      g.quadraticCurveTo(radius * .11, -radius * .14, radius * .80, 0); g.rotate(Math.PI / 2);
+    }
+    g.closePath(); g.fill(); g.restore();
+  }
+
+  function gems(t, w, objects) {
+    const phase = t * TAU / DURATION, s = Math.sin(phase), c = Math.cos(phase);
+    const blend = (a, b, d) => a * w.stack + b * w.orbit + d * w.flow;
+    const items = [
+      [star, blend(145 + 8 * s, 4 + s * 9, 188), blend(-132 - 7 * s, -7 + 6 * c, -182),
+        blend(118, 18, 10), blend(156, 170, 75), -.15 + .13 * s + w.orbit * .27],
+      [cube, blend(-220 + 10 * s, 207 * Math.cos(phase + 1), -288),
+        blend(-97 - 7 * c, 157 * Math.sin(phase + 1) - 45, 161), blend(-12, -78 * c, -45),
+        blend(83, 70, 42), -.19 + .31 * s - .16 * w.orbit],
+      [orb, blend(205 - 11 * c, -235 * Math.cos(phase + .48), 295),
+        blend(124 + 8 * s, -158 * Math.sin(phase + .48) + 12, -94), blend(104, 112 * c, -50),
+        blend(77, 69, 42), -.2 + s * .1]
+    ];
+    for (const [img, x, y, z, size, rot] of items) {
+      objects.push({ z, draw() {
+        const q = project(x, y, z), k = q.k * size;
+        g.save(); g.translate(q.x, q.y); g.rotate(rot);
+        g.drawImage(img, -k / 2, -k / 2, k, k); g.restore();
+      }});
+    }
+    // The floating jade icon casts a localized contact shadow on the top laminate.
+    if (w.stack > .01) {
+      const q = project(items[0][1] - 7, items[0][2] + 40, 68);
+      objects.push({ z: 68, draw() { glow(g, q.x, q.y, 73, 22, [43, 127, 95], .19 * w.stack, -.23); }});
+    }
+    const motes = [[-246, 104, 11], [246, -155, 15], [-92, -218, 7], [151, 224, 9]];
+    motes.forEach(([x, y, r], i) => {
+      const drift = phase + i * 1.8;
+      objects.push({ z: 255, draw() {
+        sparkle(CX + x + 12 * Math.sin(drift), CY + y + 8 * Math.cos(drift),
+          r * (.8 + .20 * Math.sin(2 * phase + i)), (.6 + .30 * Math.cos(drift)) * (1 - .76 * w.flow), .12 * Math.sin(drift));
+      } });
+    });
+  }
+
+  const story = document.querySelector('.story');
+  const titleA = document.querySelector('#title-a'), titleB = document.querySelector('#title-b');
+  const caption = document.querySelector('#caption'), phaseNumber = document.querySelector('#phase-number');
+  const timeLabel = document.querySelector('#time'), progress = document.querySelector('#progress');
+  const steps = [...document.querySelectorAll('.step')];
+  const chapters = [
+    ['Signal', 'intake', 'Collect incoming signals into one packet.'],
+    ['Parallel', 'routing', 'Distribute the packet across six channels.'],
+    ['Flow', 'resolved', 'Return a verified result to the workflow.']
+  ];
+  let chapter = -1;
+  function lettering(t, w) {
+    const cuts = [3.32, 9.28, 12.96];
+    const index = t < cuts[0] || t >= cuts[2] ? 0 : t < cuts[1] ? 1 : 2;
+    if (index !== chapter) {
+      [titleA.textContent, titleB.textContent, caption.textContent] = chapters[index];
+      phaseNumber.textContent = '0' + (index + 1);
+      steps.forEach((s, i) => i === index ? s.setAttribute('aria-current', 'step') : s.removeAttribute('aria-current'));
+      chapter = index;
+    }
+    const nearest = cuts.reduce((a, b) => Math.abs(t - a) < Math.abs(t - b) ? a : b);
+    const d = t - nearest, visible = smooth(.005, .25, Math.abs(d));
+    story.style.opacity = String(visible);
+    story.style.transform = 'translateY(' + (Math.sign(d) * (1 - visible) * 1.35) + 'cqw)';
+    stage.classList.toggle('night', w.flow > .55);
+    // Keep heading contrast on the very pale top wash longer than on the darker footer.
+    const inkFade = smooth(.52, .70, w.flow);
+    stage.style.setProperty('--ink', rgbMix([7, 61, 64], [232, 255, 249], inkFade));
+    stage.style.setProperty('--muted', rgbMix([54, 92, 89], [196, 229, 231], inkFade));
+    timeLabel.textContent = t.toFixed(1).padStart(4, '0');
+    progress.style.transform = 'scaleX(' + t / DURATION + ')';
+  }
+
+  let lastT = 0, sizeX = 1, sizeY = 1;
+  function paint(t) {
+    const w = weights(t);
+    g.setTransform(sizeX, 0, 0, sizeY, 0, 0);
+    background(t, w);
+    const objects = [];
+    if (w.flow > .08) objects.push({ z: -28, draw: () => tracePanel(t, w.flow) });
+    halo(t, w, objects);
+    for (let id = 5; id >= 0; id--) {
+      const p = pose(id, t);
+      if (p.alpha > .002) objects.push({ z: p.z, draw: () => drawCard(p) });
+    }
+    gems(t, w, objects);
+    objects.sort((a, b) => a.z - b.z);
+    objects.forEach(obj => obj.draw());
+    lettering(t, w);
+  }
+
+  function resize() {
+    const rect = canvas.getBoundingClientRect(), pixelRatio = Math.min(2.5, window.devicePixelRatio || 1);
+    canvas.width = Math.max(1, Math.round(rect.width * pixelRatio));
+    canvas.height = Math.max(1, Math.round(rect.height * pixelRatio));
+    sizeX = canvas.width / W; sizeY = canvas.height / H;
+    paint(lastT);
+  }
+  resize();
+  new ResizeObserver(resize).observe(stage);
+  const epoch = performance.now();
+  function frame(timestamp) {
+    lastT = (Math.max(0, timestamp - epoch) / 1000) % DURATION;
+    paint(lastT);
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+})();
+
+</script>
+</body>
+</html>

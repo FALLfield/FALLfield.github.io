@@ -1,0 +1,676 @@
+<!doctype html>
+<html lang="zh-CN" data-reduced-motion-t="6">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#111715">
+  <title>几何空间动效习作</title>
+  <style>
+    * { box-sizing: border-box; }
+    html, body { width: 100%; height: 100%; margin: 0; overflow: hidden; }
+    body { display: grid; place-items: center; background: #111715; }
+    main { width: min(100vw, 56.25vh); width: min(100vw, 56.25dvh); aspect-ratio: 9 / 16; }
+    canvas { width: 100%; height: 100%; display: block; background: #06595c; }
+  </style>
+</head>
+<body>
+  <main>
+    <canvas id="stage" width="720" height="1280" role="img"
+      aria-label="紫色圆盘从青色水面升起，展开为层层瓷釉花窗，再收成绿色底上的黑白迷宫圆盘。"></canvas>
+  </main>
+  <script>
+/* FallArt 约定：URL 参数 ?t=<秒> 跳到该时间点并暂停；?t= 不带值或没有该参数时正常播放。
+   做法：接管 performance.now 与 requestAnimationFrame，用虚拟时钟从 0 快进到 t（不改 demo 自身逻辑）。 */
+(function () {
+  var q = new URLSearchParams(location.search);
+  if (!q.has('t')) return;
+  var raw = (q.get('t') || '').trim();
+  if (raw === '') return;
+  var target = parseFloat(raw);
+  if (!isFinite(target) || target < 0) return;
+  var STEP = 1000 / 30, targetMs = target * 1000;
+  var vnow = 0, frozen = false, cbs = new Map(), nextId = 1;
+  var nativeRAF = window.requestAnimationFrame.bind(window);
+  performance.now = function () { return vnow; };
+  if (window.Date) { var base = Date.now(); Date.now = function () { return base + vnow; }; }
+  window.requestAnimationFrame = function (cb) { var id = nextId++; cbs.set(id, cb); return id; };
+  window.cancelAnimationFrame = function (id) { cbs.delete(id); };
+  function runFrame() { var list = Array.from(cbs.values()); cbs.clear(); list.forEach(function (cb) { try { cb(vnow); } catch (e) { console.error(e); } }); }
+  function advance() {
+    if (vnow >= targetMs) { frozen = true; runFrame(); return; }
+    vnow = Math.min(targetMs, vnow + STEP);
+    runFrame();
+    setTimeout(advance, 0);
+  }
+  function start() { setTimeout(advance, 0); }
+  if (document.readyState === 'complete') start(); else window.addEventListener('load', start);
+})();
+
+</script>
+  <script>
+/* FallArt 约定：响应 prefers-reduced-motion。
+   系统开启「减弱动效」时：demo 停在代表帧（data-reduced-motion-t，默认 6 秒）并暂停；未开启时不改变 demo 行为。
+   做法与 seek.js 相同：接管 performance.now / requestAnimationFrame，用虚拟时钟从 0 快进到代表帧后冻结。
+   若 URL 带 ?t=<秒>（seek.js 接管），本脚本不介入。 */
+(function () {
+  var q = new URLSearchParams(location.search);
+  if (q.has('t') && (q.get('t') || '').trim() !== '') return;
+  var mq = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+  if (!mq || !mq.matches) return;
+  var attr = document.documentElement.getAttribute('data-reduced-motion-t');
+  var target = parseFloat(attr);
+  if (!isFinite(target) || target < 0) target = 6;
+  var STEP = 1000 / 30, targetMs = target * 1000;
+  var vnow = 0, cbs = new Map(), nextId = 1;
+  performance.now = function () { return vnow; };
+  window.requestAnimationFrame = function (cb) { var id = nextId++; cbs.set(id, cb); return id; };
+  window.cancelAnimationFrame = function (id) { cbs.delete(id); };
+  function runFrame() { var list = Array.from(cbs.values()); cbs.clear(); list.forEach(function (cb) { try { cb(vnow); } catch (e) { console.error(e); } }); }
+  function markPausedUI() {
+    // 统一把播放控件显示成暂停态（各 demo 的控件写法不同，这里按常见约定逐一设置）
+    try {
+      document.body.classList.add('paused');
+      var btns = document.querySelectorAll('#play, #playback, .play-toggle');
+      btns.forEach(function (b) {
+        b.classList.add('paused');
+        b.setAttribute('data-paused', 'true');
+        var zh = /[\u4e00-\u9fff]/.test(b.getAttribute('aria-label') || '');
+        var lab = zh ? '继续播放' : 'Play';
+        b.setAttribute('aria-label', lab); b.title = lab;
+      });
+      document.querySelectorAll('#status, .status, #live-label, #play-label').forEach(function (el) {
+        el.setAttribute('data-paused', '');
+        var leaf = el.children.length ? el.lastElementChild : el;
+        var t = (leaf.textContent || '').trim();
+        if (/^(Playing|Live|PLAYING)$/i.test(t)) leaf.textContent = 'Paused';
+        else if (/^(Pause|PAUSE)$/.test(t)) leaf.textContent = 'Still';
+      });
+    } catch (e) { console.error(e); }
+  }
+  function advance() {
+    if (vnow >= targetMs) { runFrame(); document.documentElement.setAttribute('data-reduced-motion', 'frozen'); markPausedUI(); return; }
+    vnow = Math.min(targetMs, vnow + STEP);
+    runFrame();
+    setTimeout(advance, 0);
+  }
+  function start() { setTimeout(advance, 0); }
+  if (document.readyState === 'complete') start(); else window.addEventListener('load', start);
+})();
+
+</script>
+  <script>
+(() => {
+  'use strict';
+
+  const W = 720, H = 1280, PERIOD = 12;
+  const TAU = Math.PI * 2;
+  const canvas = document.getElementById('stage');
+  const ctx = canvas.getContext('2d', { alpha: false });
+  const clamp = x => Math.min(1, Math.max(0, x));
+  const lerp = (a, b, f) => a + (b - a) * f;
+  function ease(a, b, t) {
+    const x = clamp((t - a) / (b - a));
+    return x * x * (3 - 2 * x);
+  }
+  function surface(w, h = w) {
+    const c = document.createElement('canvas');
+    c.width = Math.ceil(w);
+    c.height = Math.ceil(h);
+    return c;
+  }
+  function stops(gradient, list) {
+    for (const [at, color] of list) gradient.addColorStop(at, color);
+    return gradient;
+  }
+  function circle(g, x, y, r, paint) {
+    g.beginPath();
+    g.arc(x, y, r, 0, TAU);
+    g.fillStyle = paint;
+    g.fill();
+  }
+  function clipCircle(g, x, y, r) {
+    g.beginPath();
+    g.arc(x, y, Math.max(0, r), 0, TAU);
+    g.clip();
+  }
+  function randomSource(seed) {
+    return () => {
+      seed = (Math.imul(1664525, seed) + 1013904223) >>> 0;
+      return seed / 4294967296;
+    };
+  }
+
+  // The master square has open ends. Reflections across its four geodesic
+  // sides join every stroke to a reflected partner in the adjacent square.
+  function inkLevels() {
+    const c = surface(256);
+    const g = c.getContext('2d');
+    g.fillStyle = '#fff';
+    g.fillRect(0, 0, 256, 256);
+    g.scale(256 / 24, 256 / 24);
+    g.strokeStyle = '#000';
+    g.lineWidth = 1.15;
+    g.lineJoin = 'miter';
+    const cuts = [
+      [[-1, 5], [6, 5], [6, 2], [3, 2], [3, -1]],
+      [[-1, 8], [9, 8], [9, -1]],
+      [[12, -1], [12, 11], [3, 11], [3, 14], [6, 14], [6, 17], [-1, 17]],
+      [[15, -1], [15, 5], [18, 5], [18, 2], [25, 2]],
+      [[25, 8], [15, 8], [15, 14], [9, 14], [9, 20], [3, 20], [3, 25]],
+      [[25, 11], [18, 11], [18, 17], [12, 17], [12, 25]],
+      [[25, 14], [21, 14], [21, 20], [15, 20], [15, 25]],
+      [[25, 23], [18, 23], [18, 25]]
+    ];
+    for (const path of cuts) {
+      g.beginPath();
+      path.forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y));
+      g.stroke();
+    }
+    const raw = g.getImageData(0, 0, 256, 256).data;
+    const levels = [new Uint8Array(256 * 256)];
+    for (let i = 0; i < levels[0].length; i++) levels[0][i] = raw[i * 4];
+    for (let n = 128; n >= 1; n /= 2) {
+      const parent = levels[levels.length - 1], dst = new Uint8Array(n * n);
+      for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+        const j = 4 * y * n + 2 * x;
+        dst[y * n + x] = (parent[j] + parent[j + 1] + parent[j + 2 * n] + parent[j + 2 * n + 1]) / 4;
+      }
+      levels.push(dst);
+    }
+    return levels;
+  }
+
+  // Inversion in circles orthogonal to the unit disk is a hyperbolic
+  // reflection. Both the rose glazing {3,8} and the print {4,6} use it.
+  function makeDisk(rose, size) {
+    const c = surface(size), g = c.getContext('2d');
+    const data = g.createImageData(size, size), rgba = data.data;
+    const sides = rose ? 3 : 4, valence = rose ? 8 : 6;
+    const a = Math.PI / sides, b = Math.PI / valence;
+    const vertex = Math.sqrt(Math.cos(a + b) / Math.cos(a - b));
+    const edge = 2 * vertex * Math.cos(a) / (1 + vertex * vertex);
+    const pole = 1 / edge, invRadius2 = pole * pole - 1;
+    const levels = rose ? null : inkLevels();
+    const random = randomSource(rose ? 851 : 593);
+    const shift = rose ? -vertex : 0.16;
+    const offset = rose ? 0 : -0.13;
+    const radius = size / 2 - 1;
+    for (let py = 0; py < size; py++) for (let px = 0; px < size; px++) {
+      const X = (px + 0.5 - size / 2) / radius;
+      const Y = (py + 0.5 - size / 2) / radius;
+      const rr = X * X + Y * Y;
+      if (rr >= 1) continue;
+      // Disk automorphism (z+s)/(1+conj(s)*z), preserving the ideal boundary.
+      const re = 1 + shift * X + offset * Y, im = shift * Y - offset * X;
+      const den = re * re + im * im;
+      let x = ((X + shift) * re + (Y + offset) * im) / den;
+      let y = ((Y + offset) * re - (X + shift) * im) / den;
+      let reflections = 0, gap = 0;
+      for (; reflections < 70; reflections++) {
+        let nx, ny, dot;
+        if (rose) {
+          const diagonal = -0.5 * x + 0.866025403784 * Math.abs(y);
+          if (x >= diagonal) { nx = 1; ny = 0; dot = x; }
+          else { nx = -0.5; ny = Math.sign(y) * 0.866025403784; dot = diagonal; }
+        } else if (Math.abs(x) > Math.abs(y)) {
+          nx = Math.sign(x); ny = 0; dot = Math.abs(x);
+        } else {
+          nx = 0; ny = Math.sign(y); dot = Math.abs(y);
+        }
+        gap = edge * (1 + x * x + y * y) - 2 * dot;
+        if (gap >= -0.0000001) break;
+        const dx = x - nx * pole, dy = y - ny * pole;
+        const k = invRadius2 / (dx * dx + dy * dy);
+        x = nx * pole + k * dx;
+        y = ny * pole + k * dy;
+      }
+      const noise = (random() - 0.5) * (rose ? 3.3 : 8);
+      let R, G, B;
+      if (rose) {
+        const glaze = (reflections & 1) ? 0.04 + 0.16 * (x + 0.45) : 0.94 - 0.12 * y;
+        const seam = 0.65 * (1 - ease(0, 0.005, gap));
+        const tone = lerp(lerp(glaze, 0.76, seam), 0.55, ease(0.95, 1, rr));
+        R = lerp(190, 248, tone); G = lerp(102, 220, tone); B = lerp(101, 214, tone);
+      } else {
+        const norm = 1 + x * x + y * y;
+        const u = clamp(0.5 + x / (norm * edge));
+        const v = clamp(0.5 + y / (norm * edge));
+        const footprint = 256 / (radius * edge) / Math.max(0.001, 1 - rr);
+        const level = Math.max(0, Math.min(8, Math.floor(Math.log2(footprint))));
+        const n = 256 >> level, tex = levels[level];
+        const xx = u * (n - 1), yy = v * (n - 1);
+        const ix = Math.floor(xx), iy = Math.floor(yy);
+        const j = iy * n + ix, right = Math.min(ix + 1, n - 1);
+        const down = Math.min(iy + 1, n - 1) * n;
+        const paper = lerp(lerp(tex[j], tex[iy * n + right], xx - ix),
+          lerp(tex[down + ix], tex[down + right], xx - ix), yy - iy) / 255;
+        R = lerp(19, 240, paper); G = lerp(20, 238, paper); B = lerp(19, 232, paper);
+      }
+      const i = (py * size + px) * 4;
+      rgba[i] = R + noise; rgba[i + 1] = G + noise; rgba[i + 2] = B + noise;
+      rgba[i + 3] = 255 * clamp((1 - Math.sqrt(rr)) * radius);
+    }
+    g.putImageData(data, 0, 0);
+    return c;
+  }
+  const roseGlass = makeDisk(true, 640);
+  const inkPrint = makeDisk(false, 1152);
+
+  // All members of a vault share the same curved edges, even when one side
+  // of the edge is a solid ceramic panel and the other looks into a recess.
+  function edgeOf(p, q, bow) {
+    const vx = q.x - p.x, vy = q.y - p.y;
+    return { p, q, cx: (p.x + q.x) / 2 - vy * bow, cy: (p.y + q.y) / 2 + vx * bow };
+  }
+  function edgePath(g, edge, back = false) {
+    const end = back ? edge.p : edge.q;
+    g.quadraticCurveTo(edge.cx, edge.cy, end.x, end.y);
+  }
+  function facePath(g, edges) {
+    g.beginPath();
+    const [first, back] = edges[0];
+    g.moveTo((back ? first.q : first.p).x, (back ? first.q : first.p).y);
+    for (const [edge, rev] of edges) edgePath(g, edge, rev);
+    g.closePath();
+  }
+  function socket(g, p, r) {
+    const shadow = g.createRadialGradient(p.x + r * 0.25, p.y + r * 0.37, r * 0.4,
+      p.x + r * 0.25, p.y + r * 0.37, r * 1.38);
+    shadow.addColorStop(0, 'rgba(48,44,62,.47)');
+    shadow.addColorStop(1, 'rgba(48,44,62,0)');
+    circle(g, p.x + r * 0.25, p.y + r * 0.37, r * 1.38, shadow);
+    const glaze = g.createRadialGradient(p.x - r * 0.35, p.y - r * 0.53, 0,
+      p.x - r * 0.28, p.y - r * 0.39, r * 1.48);
+    circle(g, p.x, p.y, r, stops(glaze, [
+      [0, '#fff9ed'], [.16, '#f6efe8'], [.33, '#e1dcd8'],
+      [.65, '#cfcac8'], [.86, '#ada7ae'], [1, '#9f939f']
+    ]));
+  }
+  function rib(g, e, pale = false) {
+    const { p, q, cx, cy } = e;
+    const parts = 9;
+    const slices = [];
+    for (let j = 0; j <= parts; j++) {
+      const t = j / parts, s = 1 - t;
+      const dx = s * (cx - p.x) + t * (q.x - cx);
+      const dy = s * (cy - p.y) + t * (q.y - cy);
+      const length = Math.hypot(dx, dy);
+      slices.push({ x: s * s * p.x + 2 * s * t * cx + t * t * q.x,
+        y: s * s * p.y + 2 * s * t * cy + t * t * q.y,
+        nx: -dy / length, ny: dx / length, w: lerp(p.w, q.w, t) });
+    }
+    g.beginPath();
+    g.moveTo(p.x + p.w * 0.23, p.y + p.w * .64);
+    g.quadraticCurveTo(cx + p.w * .3, cy + p.w * .75, q.x + q.w * .23, q.y + q.w * .64);
+    g.lineWidth = (p.w + q.w) * 1.03;
+    g.strokeStyle = 'rgba(45,44,66,.29)';
+    g.stroke();
+    const body = pale ? [185, 198, 181] : [94, 164, 177];
+    for (let j = 1; j <= parts; j++) {
+      const a = slices[j - 1], b = slices[j];
+      const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
+      const w = (a.w + b.w) / 2;
+      const nx = (a.nx + b.nx) / 2, ny = (a.ny + b.ny) / 2;
+      const transverse = -.52 * nx - .61 * ny;
+      const gradient = g.createLinearGradient(mx - nx*w, my - ny*w, mx + nx*w, my + ny*w);
+      for (let k = 0; k <= 16; k++) {
+        // The circular cross-section catches a broad softbox and a narrower glint.
+        const angle = Math.PI * k / 16;
+        const tangent = -Math.cos(angle), depth = Math.sin(angle);
+        const diffuse = Math.max(0, transverse * tangent + .598 * depth);
+        const halfway = Math.max(0, (transverse * tangent + 1.598 * depth) / 1.788);
+        const light = .72 + .28 * diffuse + .07 * depth;
+        const specular = 29 * halfway ** 12 + 19 * halfway ** 55;
+        const underside = Math.max(0, -transverse * tangent);
+        const rgb = body.map((v, channel) => Math.round(Math.min(255, v * light +
+          specular + (channel === 1 ? 0 : 8) * underside)));
+        gradient.addColorStop((tangent + 1) / 2, 'rgb(' + rgb.join(',') + ')');
+      }
+      // Overlap adjacent cross-sections by a fraction of a pixel for antialiasing.
+      const ox = (b.x - a.x) * .009, oy = (b.y - a.y) * .009;
+      g.beginPath();
+      g.moveTo(a.x + a.nx * a.w - ox, a.y + a.ny * a.w - oy);
+      g.lineTo(b.x + b.nx * b.w + ox, b.y + b.ny * b.w + oy);
+      g.lineTo(b.x - b.nx * b.w + ox, b.y - b.ny * b.w + oy);
+      g.lineTo(a.x - a.nx * a.w - ox, a.y - a.ny * a.w - oy);
+      g.closePath(); g.fillStyle = gradient; g.fill();
+    }
+  }
+  function rose(g, x, y, r, angle) {
+    g.save(); g.translate(x, y); g.rotate(angle);
+    const bezel = g.createLinearGradient(-r, -r, .7 * r, r);
+    circle(g, 0, 0, r * 1.065, stops(bezel, [[0,'#817b88'],[.33,'#ccc3b7'],[.7,'#f2e1d3'],[1,'#b7a7a9']]));
+    circle(g, 0, 0, r * 1.019, '#a58691');
+    g.drawImage(roseGlass, -r, -r, 2 * r, 2 * r);
+    g.restore();
+  }
+
+  const panelColors = [
+    ['#dccea0', '#d1c59b', '#b0a77f'],
+    ['#b2a4c5', '#9f90b7', '#847699'],
+    ['#e5d8ad', '#d7caa0', '#b9ac86']
+  ];
+  function paintFace(g, edges, points, material, well, angle) {
+    const [a, b, c] = points;
+    facePath(g, edges);
+    if (material >= 0) {
+      const colors = panelColors[material];
+      const grad = g.createLinearGradient(a.x, a.y, (b.x + c.x) * .5, (b.y + c.y) * .5);
+      g.fillStyle = stops(grad, [[0, colors[2]], [.18, colors[1]], [1, colors[0]]]);
+      g.fill();
+      return;
+    }
+    const ab = Math.hypot(a.x - b.x, a.y - b.y), bc = Math.hypot(b.x - c.x, b.y - c.y);
+    const ca = Math.hypot(c.x - a.x, c.y - a.y), perimeter = ab + bc + ca;
+    const x = (bc * a.x + ca * b.x + ab * c.x) / perimeter;
+    const y = (bc * a.y + ca * b.y + ab * c.y) / perimeter;
+    const r = Math.abs((a.x - b.x) * (c.y - b.y) - (a.y - b.y) * (c.x - b.x)) / perimeter;
+    g.save(); g.clip(); g.fillStyle = '#8d939c'; g.fill();
+    g.translate(x, y); g.rotate(angle);
+    g.scale(1.1, .82);
+    if (well) {
+      const width = r * 6.7;
+      g.drawImage(well, -width / 2, -width / 2, width, width);
+    } else {
+      rose(g, 0, 0, .85 * r, .22);
+    }
+    g.restore();
+    facePath(g, edges);
+    g.fillStyle = 'rgba(113,102,132,.10)'; g.fill();
+  }
+
+  function buildVault(g, core, radii, well, seedAngle) {
+    const n = 9;
+    const rings = radii.map((radius, row) => {
+      const nodes = [];
+      for (let i = 0; i < n; i++) {
+        const theta = TAU * (i + (row % 2 ? .49 : 0)) / n + seedAngle - row * .052;
+        const r = radius * (1 + .043 * Math.sin(2 * theta + row * .71));
+        const lean = 1 - core / radius;
+        nodes.push({
+          x: r * Math.cos(theta) - radius * .19 * lean,
+          y: r * Math.sin(theta) * (1.01 + .06 * lean) + radius * .095 * lean,
+          w: 1.15 * core / 100 + radius * .0225
+        });
+      }
+      return { nodes, hoops: nodes.map((p, i) => edgeOf(p, nodes[(i + 1) % n], -.13)) };
+    });
+    for (let row = 1; row < rings.length; row++) {
+      const inner = rings[row - 1], outer = rings[row];
+      const skew = row % 2 ? -1 : 0;
+      const next = i => (i + n) % n;
+      const left = [], right = [];
+      for (let i = 0; i < n; i++) {
+        left.push(edgeOf(inner.nodes[i], outer.nodes[next(i + skew)], .085));
+        right.push(edgeOf(inner.nodes[i], outer.nodes[next(i + skew + 1)], -.072));
+      }
+      for (let i = 0; i < n; i++) {
+        const j = next(i + skew), k = next(i + 1);
+        const kind = (i + row) % 3 === 0 ? 1 : (i + row) % 2 * 2;
+        paintFace(g, [[left[i], false], [outer.hoops[j], false], [right[i], true]],
+          [inner.nodes[i], outer.nodes[j], outer.nodes[next(j + 1)]],
+          -1, well, seedAngle + .22 * i - row * .2);
+        paintFace(g, [[inner.hoops[i], false], [left[k], false], [right[i], true]],
+          [inner.nodes[i], inner.nodes[k], outer.nodes[next(j + 1)]],
+          (i + 2 * row) % 7 === 0 ? -1 : kind, well, i * .4);
+      }
+      for (let i = 0; i < n; i++) {
+        rib(g, left[i], (row + i) % 5 === 1);
+        rib(g, right[i], (row + i) % 5 === 2);
+      }
+    }
+    for (const ring of rings) {
+      ring.hoops.forEach(e => rib(g, e, ring === rings[0]));
+      ring.nodes.forEach(p => socket(g, p, p.w * 1.48));
+    }
+    rose(g, 0, 0, core, -.19);
+  }
+
+  function makeRecess(previous, angle) {
+    const c = surface(448), g = c.getContext('2d');
+    g.fillStyle = '#abaaa8'; g.fillRect(0, 0, c.width, c.height);
+    g.translate(224, 224);
+    buildVault(g, 52, [58, 83, 139, 241, 500], previous, angle);
+    return c;
+  }
+  const deepWell = makeRecess(null, .38);
+  const nearWell = makeRecess(deepWell, -.27);
+  const CHAMBER_W = 1680, CHAMBER_H = 2180, BAKE = 1.25, CORE = 108;
+  function makeLayer() {
+    const c = surface(CHAMBER_W * BAKE, CHAMBER_H * BAKE);
+    const g = c.getContext('2d');
+    g.translate(c.width / 2, c.height / 2);
+    g.scale(BAKE, BAKE);
+    return [c, g];
+  }
+  const [chamber, stone] = makeLayer();
+  stone.fillStyle = '#a3a3a5';
+  stone.fillRect(-CHAMBER_W / 2, -CHAMBER_H / 2, CHAMBER_W, CHAMBER_H);
+  buildVault(stone, CORE, [120, 166, 274, 492, 898, 1690, 3060], nearWell, -.40);
+  const [canopy, porcelain] = makeLayer();
+
+  // The nearest shell is perforated. Its unsupported openings show the
+  // entire fresco behind it and move independently of the rear shell.
+  function makeCanopy(g) {
+    const knots = [
+      [-650,-260],[-358,-151],[-228,-428],[61,-557],[-105,-846],[-512,-735],
+      [324,-745],[443,-402],[664,-655],[609,-1010],[-345,-1110],
+      [-575,46],[-323,110],[-181,364],[-481,494],[-274,756],[95,454],
+      [279,269],[466,501],[194,765],[571,78],[753,317],[611,945],
+      [-635,905],[-90,1060]
+    ].map(([x,y], i) => ({x, y, w: 10 + 3.4 * (1 + Math.sin(i * 1.55))}));
+    const net = new Map();
+    function strut(i, j) {
+      const lo = Math.min(i,j), hi = Math.max(i,j), key = lo + '/' + hi;
+      if (!net.has(key)) net.set(key, edgeOf(knots[lo], knots[hi], .11 * Math.sin(lo * 2.4 + hi * .95)));
+      return [net.get(key), i === hi];
+    }
+    const bays = [
+      [0,1,2,0],[0,2,5,-1],[5,2,4,1],[2,3,4,-1],[4,3,6,0],
+      [3,7,6,-1],[6,7,8,1],[4,6,9,-1],[4,10,5,0],
+      [11,12,14,1],[12,13,14,2],[13,15,14,-1],[13,16,15,-1],
+      [16,19,15,1],[16,17,18,0],[16,18,19,-1],[17,20,18,-1],
+      [20,21,18,1],[18,22,19,2],[14,15,23,0],[15,24,23,-1],[15,19,24,2]
+    ];
+    for (const [i,j,k,kind] of bays) {
+      const edges = [strut(i,j), strut(j,k), strut(k,i)];
+      if (kind >= 0) paintFace(g, edges, [knots[i],knots[j],knots[k]], kind, null, 0);
+    }
+    for (const edge of net.values()) rib(g, edge);
+    for (const p of knots) socket(g, p, p.w * 1.51);
+  }
+  makeCanopy(porcelain);
+
+  const random = randomSource(413);
+  const grainTile = surface(192);
+  const grainCtx = grainTile.getContext('2d');
+  const grainImage = grainCtx.createImageData(192,192);
+  for (let i = 0; i < grainImage.data.length; i += 4) {
+    const gray = random() < .50 ? 255 : 0;
+    grainImage.data[i] = grainImage.data[i+1] = grainImage.data[i+2] = gray;
+    grainImage.data[i+3] = Math.floor(12 + random() * 44);
+  }
+  grainCtx.putImageData(grainImage,0,0);
+  const tooth = ctx.createPattern(grainTile, 'repeat');
+
+  // A mirrored strip of sky supplies the local reflection color. Perspective
+  // controls both the width of a facet and the gaps between the wave crests.
+  const SKY_H = 1540;
+  const sky = surface(1000, SKY_H);
+  const air = sky.getContext('2d');
+  const SX = 140, SY = 320;
+  const seaX = 246, seaY = 736, seaR = 224, HORIZON = 753;
+  function orb(g, x, y, r, gold) {
+    const fill = g.createLinearGradient(x - r * .66, y - r, x + r * .48, y + r);
+    const colors = gold
+      ? [[0,'#a27a0a'],[.57,'#b18a10'],[1,'#b18911']]
+      : [[0,'#482078'],[.55,'#58227e'],[1,'#662983']];
+    circle(g, x, y, r, stops(fill, colors));
+    g.save(); clipCircle(g, x, y, r);
+    const rim = g.createRadialGradient(x + r * .025, y - r * .01, r * .94, x + r * .025, y - r * .01, r * 1.01);
+    rim.addColorStop(0, 'rgba(204,126,97,0)');
+    rim.addColorStop(.7, gold ? 'rgba(197,125,80,.20)' : 'rgba(155,85,142,.11)');
+    rim.addColorStop(1, gold ? 'rgba(186,120,81,.65)' : 'rgba(139,85,161,.35)');
+    g.fillStyle = rim; g.fillRect(x-r,y-r,2*r,2*r); g.restore();
+  }
+  function seaPose(t) {
+    const push = ease(1.95, 4.66, t);
+    const z = Math.exp(1.64 * push);
+    const phase = TAU * t / PERIOD;
+    const worldX = seaX + 6 * Math.sin(phase);
+    const worldY = seaY - 154 * push - 5 * Math.sin(phase * 2);
+    const x = lerp(worldX, W * .486, push);
+    const y = lerp(worldY, H * .503, push);
+    return { z, worldX, worldY, x, y };
+  }
+  function seascape(t, pose, discRadius = seaR, waterline = HORIZON) {
+    const phase = TAU * t / PERIOD;
+    const {x,y,worldX,worldY,z} = pose;
+    air.setTransform(1,0,0,1,SX,SY);
+    const atmosphere = air.createLinearGradient(0,-60,0,waterline);
+    air.fillStyle = stops(atmosphere, [[0,'#005759'],[.34,'#125e5e'],[.77,'#476a66'],[1,'#617b72']]);
+    air.fillRect(-SX,-SY,sky.width,sky.height);
+    orb(air, 424 + 9 * Math.sin(phase), 259 - 8 * Math.sin(phase), 77, true);
+    orb(air, 625 - 7 * Math.sin(phase), 451 + 11 * Math.sin(phase), 110, true);
+    orb(air,worldX,worldY,discRadius,false);
+
+    ctx.save(); ctx.translate(x,y); ctx.scale(z,z); ctx.translate(-worldX,-worldY);
+    ctx.drawImage(sky, -SX,-SY);
+    ctx.save();
+    ctx.beginPath(); ctx.rect(-SX,waterline,1000,H - waterline + 150); ctx.clip();
+    ctx.fillStyle = '#24717a'; ctx.fillRect(-SX,waterline,1000,H);
+    const span = H-waterline;
+    const drift = .52 + t / PERIOD * 3;
+    for (let i = -4; i <= 95; i++) {
+      const u0 = Math.max(0, (i + drift % 1) / 88);
+      const u1 = Math.max(0, (i + 1 + drift % 1) / 88);
+      const d = span * Math.pow(u0, 2.56), d1 = span * Math.pow(u1, 2.56);
+      const band = d1 - d;
+      if (band < .025) continue;
+      const wave = i + drift % 1;
+      const slant = (4 + 15 * Math.sin(wave * .19 + .8)) * u0 * u0;
+      const crest = (1.1 + 3.1 * Math.sin(wave * .57 + phase)) * u0 * u0;
+      const shift = 4 * Math.sin(wave * 1.4 + phase) * u0 + 5 * Math.sin(wave*.41) * u0;
+      const row = waterline - d * .89 + 11 * Math.sin(wave * .73 + phase) * u0;
+      ctx.save();
+      ctx.translate(0, waterline + d); ctx.transform(1, slant / 1000, 0, 1, 0, 0);
+      // The lower face sees a compressed reflection, its tilted upper face sees the sky.
+      ctx.globalAlpha = .87;
+      ctx.drawImage(sky, 0, SY + waterline - d * .11, sky.width, Math.max(1, band * .25),
+        -SX + shift, -1, sky.width, band + 3);
+      ctx.fillStyle = 'rgba(5,100,121,.46)'; ctx.fillRect(-SX,-1,1000,band+3);
+      const upper = Math.max(.52, band * (.39 + .12 * Math.sin(wave * .35)));
+      ctx.drawImage(sky,0,SY+row,sky.width,Math.max(1,band*.6),-SX+shift,0,sky.width,upper);
+      const glint = ctx.createLinearGradient(-80,0,W+90,0);
+      const highlight = .29 + .32 * Math.sin(wave * .49 + .3) ** 2;
+      stops(glint, [[0,'rgba(17,105,131,.72)'],[.38,'rgba(45,101,143,.44)'],
+        [.54,'rgba(110,157,237,.72)'],[.61,'rgba(34,100,140,.49)'],
+        [.73,'rgba(59,108,147,.59)'],[.87,'rgba(218,174,237,'+highlight+')'],[1,'rgba(175,174,228,.73)']]);
+      ctx.fillStyle = glint;
+      ctx.beginPath(); ctx.moveTo(-SX,0);
+      ctx.quadraticCurveTo(W*.52,crest,W+SX,0);
+      ctx.lineTo(W+SX,Math.max(.45,upper*.47));
+      ctx.quadraticCurveTo(W*.45,crest + upper*.28,-SX,Math.max(.3,upper*.2));
+      ctx.closePath(); ctx.fill();
+      ctx.restore();
+    }
+    const haze = ctx.createLinearGradient(0,waterline,0,waterline+32);
+    ctx.fillStyle = stops(haze, [[0,'rgba(66,115,136,.57)'],[1,'rgba(66,115,136,0)']]);
+    ctx.fillRect(-SX,waterline,1000,32);
+    ctx.restore(); ctx.restore();
+  }
+
+  function chamberView(t, x, y, aperture, scale, twist, depth) {
+    ctx.save(); clipCircle(ctx,x,y,aperture);
+    ctx.translate(x,y); ctx.rotate(twist); ctx.scale(scale,scale);
+    ctx.drawImage(chamber,-CHAMBER_W/2,-CHAMBER_H/2,CHAMBER_W,CHAMBER_H);
+    // Keep the firing pattern crisp through the final push into the glazing.
+    rose(ctx,0,0,CORE,-.19);
+    const travel = t - 5.7;
+    ctx.save();
+    ctx.translate(-19 * Math.sin(travel * .91) + 12, 28 * Math.sin(travel * .70));
+    ctx.rotate(-.095 + .052 * travel);
+    const near = 1.04 + .11 * travel + depth * .35;
+    ctx.scale(near,near);
+    ctx.drawImage(canopy,-CHAMBER_W/2,-CHAMBER_H/2,CHAMBER_W,CHAMBER_H);
+    ctx.restore(); ctx.restore();
+  }
+  const meadow = ctx.createRadialGradient(240,476,40,334,629,910);
+  stops(meadow,[[0,'#19772e'],[.65,'#146c2a'],[1,'#0b5b26']]);
+  function greenField() {
+    ctx.fillStyle = meadow; ctx.fillRect(0,0,W,H);
+    ctx.save(); ctx.globalAlpha *= .52; ctx.fillStyle = tooth; ctx.fillRect(0,0,W,H); ctx.restore();
+  }
+
+  let lastTime = 0;
+  function draw(time) {
+    const t = ((time % PERIOD) + PERIOD) % PERIOD;
+    const enter = ease(2.57,4.56,t), close = ease(7.62,9.65,t);
+    const home = ease(10.88,12,t);
+    const pose = seaPose(t < 10.88 ? t : t - PERIOD);
+    const radiusEnd = 307;
+    const chamberX = pose.x + 20 * Math.sin((t-4.6)*.89) * enter;
+    const chamberY = pose.y + 28 * Math.sin((t-4.6)*.95) * enter;
+    const x = lerp(lerp(chamberX, W*.505,close),pose.x,home);
+    const y = lerp(lerp(chamberY, H*.495,close),pose.y,home);
+    const aperture = lerp(seaR * pose.z * enter, radiusEnd, close);
+    const zoom = lerp(.28 + .66 * enter + .27 * ease(4.28,7.65,t), 3.12, close);
+    const twist = -.14 + .31 * ease(2.7,7.78,t) + .21 * close;
+
+    const returningRadius = lerp(radiusEnd,seaR,home);
+    const returningWaterline = HORIZON + (1-home) ** 2 * 235;
+    if (t < 4.61) seascape(t,pose);
+    else if (t >= 10.88) {
+      seascape(t,{x, y, worldX: x, worldY: y, z: 1},returningRadius,returningWaterline);
+    }
+    if (t >= 7.62 && home < 1) {
+      ctx.save(); ctx.globalAlpha = 1-home; greenField(); ctx.restore();
+    }
+    if (enter > 0 && t < 9.71) {
+      chamberView(t,x,y,aperture,zoom,twist,close);
+    }
+    // A circular wave replaces the triangular glass with ink. The rest of
+    // the vault is still present in the annulus outside that wave.
+    const ink = ease(8.13,9.71,t);
+    if (ink > 0) {
+      const r = returningRadius;
+      ctx.save();
+      if (home > 0) {
+        ctx.beginPath(); ctx.rect(0,0,W,returningWaterline); ctx.clip();
+        ctx.globalAlpha = 1 - ease(0,.94,home);
+      }
+      if (ink < 1) clipCircle(ctx,x,y,Math.min(aperture,r * ink));
+      ctx.translate(x,y);
+      ctx.rotate(-.13 + .14 * ease(8.13,10.95,t));
+      circle(ctx,0,0,r,'#d3d0c6');
+      ctx.drawImage(inkPrint,-r,-r,2*r,2*r);
+      ctx.restore();
+    }
+    ctx.save(); ctx.globalAlpha = .105 + .065*close*(1-home);
+    ctx.fillStyle = tooth; ctx.fillRect(0,0,W,H); ctx.restore();
+  }
+
+  function resize() {
+    const rect = canvas.getBoundingClientRect();
+    const ratio = Math.min(window.devicePixelRatio || 1, 2, 1440 / Math.max(1,rect.width));
+    canvas.width = Math.max(1, Math.round(rect.width * ratio));
+    canvas.height = Math.max(1, Math.round(rect.height * ratio));
+    ctx.setTransform(canvas.width/W,0,0,canvas.height/H,0,0);
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    draw(lastTime);
+  }
+  resize();
+  window.addEventListener('resize',resize);
+  const epoch = performance.now();
+  function frame(stamp) {
+    lastTime = Math.max(0,(stamp - epoch) / 1000);
+    draw(lastTime);
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+})();
+
+</script>
+</body>
+</html>

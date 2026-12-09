@@ -1,0 +1,662 @@
+<!doctype html>
+<html lang="zh-CN" data-reduced-motion-t="6.8">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>Untitled — Fig. 01</title>
+  <style>
+:root {
+  color-scheme: dark;
+  background: #101012;
+  color: #f5f3eb;
+  font-family: Arial, Helvetica, sans-serif;
+  --acid: #deec9c;
+}
+* { box-sizing: border-box; }
+html, body { width: 100%; height: 100%; margin: 0; }
+body {
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  background: radial-gradient(ellipse 48% 80% at 50% 48%, #242329 0%, #161619 53%, #101012 100%);
+}
+.plate {
+  position: relative;
+  container-type: inline-size;
+  width: min(100vw, 56.25vh);
+  width: min(100vw, 56.25svh);
+  aspect-ratio: 9 / 16;
+  isolation: isolate;
+  overflow: hidden;
+  background: #1e1e23;
+  box-shadow: 0 16px 70px #05040665;
+}
+@media (min-aspect-ratio: 4/5) {
+  .plate { width: min(100vw, calc((100vh - 28px) * .5625)); width: min(100vw, calc((100svh - 28px) * .5625)); }
+}
+.plate::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border: 1px solid #e1d9e21b;
+  pointer-events: none;
+}
+#optics { display: block; position: absolute; width: 100%; height: 100%; inset: 0; }
+header, footer { position: absolute; left: 6.8%; right: 6.8%; }
+header { top: 4.5%; }
+.folio, .readout {
+  font-family: "Courier New", monospace;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: clamp(8px, 2.18cqw, 19px);
+  line-height: 1.3;
+  letter-spacing: .11em;
+}
+.folio { padding-bottom: 2.5cqw; border-bottom: 1px solid #e4e0d641; color: #e2e1d7; }
+.folio span:first-child { display: flex; align-items: center; gap: 1.85cqw; }
+.folio i { width: 1.2cqw; height: 1.2cqw; background: var(--acid); }
+.folio b { font-weight: 400; color: var(--acid); margin: 0 .3em; }
+h1 {
+  display: flex;
+  align-items: flex-start;
+  gap: 2.5cqw;
+  margin: 2.8cqw 0 0 -.65cqw;
+  font-family: "Times New Roman", Times, serif;
+  font-size: 16.7cqw;
+  line-height: .96;
+  font-weight: 400;
+  letter-spacing: -.072em;
+}
+.edition { margin-top: 1.7cqw; font-size: 4.1cqw; font-style: italic; letter-spacing: -.05em; color: var(--acid); }
+.sight {
+  position: absolute;
+  width: 2.2cqw;
+  height: 2.2cqw;
+  top: 50%;
+  background: linear-gradient(#efe6d98a, #efe6d98a) center / 100% 1px no-repeat,
+              linear-gradient(#efe6d98a, #efe6d98a) center / 1px 100% no-repeat;
+}
+.left { left: 2.4%; }
+.right { right: 2.4%; }
+footer { bottom: 3.8%; }
+.readout { color: #d1d0cc; font-variant-numeric: tabular-nums; letter-spacing: .055em; }
+.readout b { margin: 0 .55em; color: #a09c97; font-weight: normal; }
+.readout output { color: var(--acid); }
+.readout small { font: inherit; }
+#trace { display: block; width: 100%; height: 5.75cqw; margin-top: 1.6cqw; }
+
+</style>
+</head>
+<body>
+  <main class="plate" aria-label="光学抽象动态样本">
+    <canvas id="optics" role="img" aria-label="一条带有细密折光纹的玻璃带，从流动的褶皱逐渐收束成方形螺旋"></canvas>
+    <header>
+      <div class="folio"><span><i></i> FIG. 01</span><span>A <b>⟶</b> B</span></div>
+      <h1>Untitled<span class="edition">(i)</span></h1>
+    </header>
+    <div class="sight left" aria-hidden="true"></div>
+    <div class="sight right" aria-hidden="true"></div>
+    <footer>
+      <div class="readout">
+        <span>t <b>/</b> <output id="time">00.00</output><small> s</small></span>
+        <span>12.00 s <b>/</b> ∞</span>
+      </div>
+      <canvas id="trace" aria-hidden="true"></canvas>
+    </footer>
+  </main>
+  <script>
+/* FallArt 约定：URL 参数 ?t=<秒> 跳到该时间点并暂停；?t= 不带值或没有该参数时正常播放。
+   做法：接管 performance.now 与 requestAnimationFrame，用虚拟时钟从 0 快进到 t（不改 demo 自身逻辑）。 */
+(function () {
+  var q = new URLSearchParams(location.search);
+  if (!q.has('t')) return;
+  var raw = (q.get('t') || '').trim();
+  if (raw === '') return;
+  var target = parseFloat(raw);
+  if (!isFinite(target) || target < 0) return;
+  var STEP = 1000 / 30, targetMs = target * 1000;
+  var vnow = 0, frozen = false, cbs = new Map(), nextId = 1;
+  var nativeRAF = window.requestAnimationFrame.bind(window);
+  performance.now = function () { return vnow; };
+  if (window.Date) { var base = Date.now(); Date.now = function () { return base + vnow; }; }
+  window.requestAnimationFrame = function (cb) { var id = nextId++; cbs.set(id, cb); return id; };
+  window.cancelAnimationFrame = function (id) { cbs.delete(id); };
+  function runFrame() { var list = Array.from(cbs.values()); cbs.clear(); list.forEach(function (cb) { try { cb(vnow); } catch (e) { console.error(e); } }); }
+  function advance() {
+    if (vnow >= targetMs) { frozen = true; runFrame(); return; }
+    vnow = Math.min(targetMs, vnow + STEP);
+    runFrame();
+    setTimeout(advance, 0);
+  }
+  function start() { setTimeout(advance, 0); }
+  if (document.readyState === 'complete') start(); else window.addEventListener('load', start);
+})();
+
+</script>
+  <script>
+/* FallArt 约定：响应 prefers-reduced-motion。
+   系统开启「减弱动效」时：demo 停在代表帧（data-reduced-motion-t，默认 6 秒）并暂停；未开启时不改变 demo 行为。
+   做法与 seek.js 相同：接管 performance.now / requestAnimationFrame，用虚拟时钟从 0 快进到代表帧后冻结。
+   若 URL 带 ?t=<秒>（seek.js 接管），本脚本不介入。 */
+(function () {
+  var q = new URLSearchParams(location.search);
+  if (q.has('t') && (q.get('t') || '').trim() !== '') return;
+  var mq = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+  if (!mq || !mq.matches) return;
+  var attr = document.documentElement.getAttribute('data-reduced-motion-t');
+  var target = parseFloat(attr);
+  if (!isFinite(target) || target < 0) target = 6;
+  var STEP = 1000 / 30, targetMs = target * 1000;
+  var vnow = 0, cbs = new Map(), nextId = 1;
+  performance.now = function () { return vnow; };
+  window.requestAnimationFrame = function (cb) { var id = nextId++; cbs.set(id, cb); return id; };
+  window.cancelAnimationFrame = function (id) { cbs.delete(id); };
+  function runFrame() { var list = Array.from(cbs.values()); cbs.clear(); list.forEach(function (cb) { try { cb(vnow); } catch (e) { console.error(e); } }); }
+  function markPausedUI() {
+    // 统一把播放控件显示成暂停态（各 demo 的控件写法不同，这里按常见约定逐一设置）
+    try {
+      document.body.classList.add('paused');
+      var btns = document.querySelectorAll('#play, #playback, .play-toggle');
+      btns.forEach(function (b) {
+        b.classList.add('paused');
+        b.setAttribute('data-paused', 'true');
+        var zh = /[\u4e00-\u9fff]/.test(b.getAttribute('aria-label') || '');
+        var lab = zh ? '继续播放' : 'Play';
+        b.setAttribute('aria-label', lab); b.title = lab;
+      });
+      document.querySelectorAll('#status, .status, #live-label, #play-label').forEach(function (el) {
+        el.setAttribute('data-paused', '');
+        var leaf = el.children.length ? el.lastElementChild : el;
+        var t = (leaf.textContent || '').trim();
+        if (/^(Playing|Live|PLAYING)$/i.test(t)) leaf.textContent = 'Paused';
+        else if (/^(Pause|PAUSE)$/.test(t)) leaf.textContent = 'Still';
+      });
+    } catch (e) { console.error(e); }
+  }
+  function advance() {
+    if (vnow >= targetMs) { runFrame(); document.documentElement.setAttribute('data-reduced-motion', 'frozen'); markPausedUI(); return; }
+    vnow = Math.min(targetMs, vnow + STEP);
+    runFrame();
+    setTimeout(advance, 0);
+  }
+  function start() { setTimeout(advance, 0); }
+  if (document.readyState === 'complete') start(); else window.addEventListener('load', start);
+})();
+
+</script>
+  <script>
+"use strict";
+
+const TAU = Math.PI * 2;
+const DURATION = 12;
+const opticalCanvas = document.getElementById("optics");
+const trace = document.getElementById("trace");
+const readout = document.getElementById("time");
+const mix = (a, b, t) => a + (b - a) * t;
+
+function ease(a, b, x) {
+  const t = Math.max(0, Math.min(1, (x - a) / (b - a)));
+  return t * t * (3 - 2 * t);
+}
+
+function frameAt(seconds) {
+  const t = seconds % DURATION;
+  const phase = t * TAU / DURATION;
+  return {
+    t, phase,
+    order: ease(1.8, 9.4, t) * (1 - ease(10.8, 12, t)),
+    yaw: -.28 + .14 * Math.sin(phase),
+    pitch: .32 + .035 * Math.sin(phase + .4),
+    roll: -.24 + .055 * Math.cos(phase)
+  };
+}
+
+// Both shapes share a continuous spine and a closed, lenticular cross section.
+// Its width, cupping and thickness change together, preserving the glass edges.
+function sectionAt(s, frame) {
+  const k = frame.order, p = frame.phase;
+  const a = TAU * (2.42 * s + .073);
+  const aFlow = a + .40 * Math.sin(1.22 * a + p) + .22 * Math.sin(2.11 * a - p);
+  const x = Math.cos(aFlow), z = Math.sin(aFlow);
+  const radius = .79 + .19 * Math.sin(1.31 * a + p) + .16 * Math.cos(.73 * a - p);
+  const twist = .19 + 1.04 * Math.sin(.79 * a + p + .4) + .44 * Math.cos(1.64 * a - p);
+  const waist = Math.sin(s * Math.PI);
+  const ends = .72 + .28 * ease(0, .055, Math.min(s, 1 - s));
+  const width = ends * (.45 + .135 * Math.sin(1.21 * a + p) + .09 * waist);
+  const squareX = Math.cos(a), squareZ = Math.sin(a);
+  const squareR = Math.pow(Math.pow(Math.abs(squareX), 14) + Math.pow(Math.abs(squareZ), 14), -1 / 14);
+  const sx = squareX * squareR, sz = squareZ * squareR;
+  const radWidth = Math.cos(twist) * width;
+  const slope = Math.sin(twist);
+  return {
+    x: mix(radius * x + .22 * Math.sin(.52 * a - p), .84 * sx, k),
+    y: mix((.5 - s) * 2.91 + .33 * Math.sin(1.57 * a - p) + .125 * Math.cos(2.32 * a + p), (.5 - s) * 2.76, k),
+    z: mix(radius * z + .16 * Math.cos(.65 * a + p), .84 * sz, k),
+    ux: mix(radWidth * x, .405 * sx, k),
+    uy: mix(slope * width, .085, k),
+    uz: mix(radWidth * z, .405 * sz, k),
+    nx: mix(-slope * x, -.20 * squareX, k),
+    ny: mix(Math.cos(twist), .98, k),
+    nz: mix(-slope * z, -.20 * squareZ, k),
+    cup: mix(.21 + .18 * Math.sin(.92 * a - p), .028, k),
+    curl: mix(.13 * Math.cos(1.26 * a + p), 0, k),
+    depth: mix(.084 + .024 * Math.sin(.83 * a + p), .073, k)
+  };
+}
+
+function makeSurface(rows, sides) {
+  const count = (rows + 1) * sides;
+  const vertex = new Float32Array(count * 6);
+  const film = new Float32Array(count * 3);
+  const across = new Float32Array(sides), height = new Float32Array(sides);
+  const index = [];
+  for (let j = 0; j < sides; j++) {
+    const angle = j * TAU / sides;
+    across[j] = Math.cos(angle);
+    const sn = Math.sin(angle);
+    height[j] = Math.sign(sn) * Math.pow(Math.abs(sn), .70);
+  }
+  for (let i = 0; i <= rows; i++) {
+    for (let j = 0; j < sides; j++) {
+      const a = i * sides + j, b = i * sides + (j + 1) % sides;
+      film[3 * a] = i / rows;
+      film[3 * a + 1] = across[j];
+      film[3 * a + 2] = height[j];
+      if (i < rows) index.push(a, a + sides, b, b, a + sides, b + sides);
+    }
+  }
+  for (const start of [0, rows * sides]) {
+    for (let j = 1; j < sides - 1; j++) index.push(start, start + j, start + j + 1);
+  }
+  function update(frame) {
+    for (let i = 0; i <= rows; i++) {
+      const ring = sectionAt(i / rows, frame);
+      for (let j = 0; j < sides; j++) {
+        const w = across[j], h = height[j];
+        const d = ring.depth * h + ring.cup * (w * w - .28) + ring.curl * (w * w * w - w);
+        const o = (i * sides + j) * 6;
+        vertex[o] = ring.x + ring.ux * w + ring.nx * d;
+        vertex[o + 1] = ring.y + ring.uy * w + ring.ny * d;
+        vertex[o + 2] = ring.z + ring.uz * w + ring.nz * d;
+      }
+    }
+    for (let i = 0; i <= rows; i++) {
+      const prev = Math.max(0, i - 1) * sides, next = Math.min(rows, i + 1) * sides;
+      for (let j = 0; j < sides; j++) {
+        const u = (prev + j) * 6, v = (next + j) * 6;
+        const l = (i * sides + (j + sides - 1) % sides) * 6;
+        const r = (i * sides + (j + 1) % sides) * 6;
+        const ax = vertex[v] - vertex[u], ay = vertex[v+1] - vertex[u+1], az = vertex[v+2] - vertex[u+2];
+        const bx = vertex[r] - vertex[l], by = vertex[r+1] - vertex[l+1], bz = vertex[r+2] - vertex[l+2];
+        const o = (i * sides + j) * 6;
+        vertex[o+3] = ay*bz - az*by;
+        vertex[o+4] = az*bx - ax*bz;
+        vertex[o+5] = ax*by - ay*bx;
+      }
+    }
+  }
+  return { vertex, film, indices: new Uint16Array(index), update, rows, sides };
+}
+
+// Columns of Rz * Rx * Ry. The fallback uses the same camera as the GPU.
+function camera(f) {
+  const cy = Math.cos(f.yaw), sy = Math.sin(f.yaw);
+  const cx = Math.cos(f.pitch), sx = Math.sin(f.pitch);
+  const cz = Math.cos(f.roll), sz = Math.sin(f.roll);
+  return new Float32Array([
+    cz*cy - sz*sx*sy, sz*cy + cz*sx*sy, -cx*sy,
+    -sz*cx, cz*cx, sx,
+    cz*sy + sz*sx*cy, sz*sy - cz*sx*cy, cx*cy
+  ]);
+}
+
+const ribbonVertex = `
+attribute vec3 point, normal, film;
+uniform mat3 camera;
+varying vec3 vPoint, vNormal, vFilm;
+void main() {
+  vPoint = camera * point;
+  vNormal = normalize(camera * normal);
+  vFilm = film;
+  float w = 1.0 - vPoint.z / 8.0;
+  gl_Position = vec4(vPoint.x * .667, vPoint.y * .3752 - .025*w, -.18*vPoint.z, w);
+}`;
+
+const ribbonFragment = `
+precision highp float;
+varying vec3 vPoint, vNormal, vFilm;
+
+float windowLight(float x, float center, float radius, float soft) {
+  return 1.0 - smoothstep(radius, radius + soft, abs(x - center));
+}
+
+// A studio made of broad gradated cards, narrow strips and dark gaps.
+// Sampling it along different optical paths produces highlights attached to the folds.
+vec3 studio(vec3 r) {
+  float h = r.y + .31*r.x - .16*r.z;
+  float bank = .55*r.x + .83*r.z;
+  vec3 color = mix(vec3(.017,.020,.031), vec3(.20,.195,.25), .5 + .5*r.y);
+  vec3 silk = mix(vec3(.56,.38,.91), vec3(.72,1.04,.92), smoothstep(-.64,.48,bank));
+  silk = mix(silk, vec3(1.03,.57,.34), .84*smoothstep(.27,.92,r.x-.6*r.z));
+  color += silk * windowLight(h, .38, .16, .39) * 1.22;
+  color += vec3(1.30,1.31,1.24) * windowLight(h, .57, .034, .071);
+  color += vec3(.81,.91,1.02) * windowLight(h, -.37, .011, .032);
+  color += vec3(.64,.33,.86) * windowLight(h, -.46, .025, .11);
+  color += vec3(.86,1.0,.56) * windowLight(bank+.12*r.y, -.68, .079, .19);
+  color += vec3(1.12,.86,.68) * windowLight(bank+.22*r.y, .77, .077, .16);
+  color += vec3(.92,.99,1.06) * windowLight(bank+.22*r.y, .59, .010, .025);
+  return color;
+}
+void main() {
+  vec3 n = normalize(vNormal);
+  vec3 eye = normalize(vec3(0.0,0.0,8.0)-vPoint);
+  n = faceforward(n, -eye, n);
+  float s = vFilm.x, w = vFilm.y;
+  float fibre = w*126.0 + 4.1*sin(12.0*s) + 1.7*sin(5.0*w+18.0*s);
+  float grain = sin(fibre) + .40*sin(fibre*2.09+1.2);
+  n = normalize(n + .012*grain*vec3(.63,.35,-.42));
+  float facing = clamp(dot(n, eye),0.0,1.0);
+  float grazing = pow(1.0-facing, 2.4);
+  vec3 ray = reflect(-eye, n);
+  vec3 through = refract(-eye, n, .68);
+  // The thick lower interface is cupped, so its reflection diverges from the top face.
+  vec3 inner = reflect(through, normalize(n+vec3(.14*sin(s*19.0+w*2.4),-.27,.31)));
+  vec3 bounce = studio(inner);
+  float bands = .5+.5*sin(w*6.4 + 5.8*s + 5.1*facing);
+  float frost = smoothstep(-.55,.56,ray.x-.43*ray.z+.58*sin(s*9.7));
+  vec3 dye = mix(vec3(.71,.40,.98),vec3(.43,.93,.83),frost);
+  dye = mix(dye,vec3(1.0,.68,.43),smoothstep(.48,.94,sin(s*13.4+2.3*ray.y))*.81);
+  vec3 skin = studio(ray) * mix(dye,vec3(.99,.985,1.0),.19+.57*grazing);
+  vec3 glass = bounce*dye*dye*(.15+.27*bands);
+  float fillet = smoothstep(.86,1.0,abs(w));
+  float etch = pow(.5+.5*cos(fibre),9.0);
+  vec3 light = skin*(.75+.29*grazing) + glass + dye*(.048+.039*bands);
+  light += dye*(.042+.095*fillet)*etch*(.3+min(1.5,bounce.g));
+  light += vec3(.96,.98,.90)*pow(grazing,4.0)*.31;
+  light *= .87+.13*smoothstep(-1.5,1.1,vPoint.y+.8*vPoint.z);
+  vec3 result = pow(1.0-exp(-1.42*light),vec3(.90));
+  float defocus = smoothstep(.14,1.65,abs(vPoint.z-.45));
+  gl_FragColor = vec4(result,.16+.80*defocus);
+}`;
+
+const plateVertex = `
+attribute vec2 xy;
+varying vec2 uv;
+void main() {
+  uv = .5+.5*xy;
+  gl_Position = vec4(xy,0.0,1.0);
+}`;
+
+const plateFragment = `
+precision highp float;
+varying vec2 uv;
+uniform sampler2D exposure;
+uniform vec2 pixel;
+vec3 emulsion(vec2 p) {
+  vec2 d = (p-vec2(.47,.51))*vec2(1.05,1.53);
+  float haze = exp(-3.5*dot(d,d));
+  vec3 base = mix(vec3(.064,.061,.078),vec3(.224,.218,.244),haze);
+  vec2 side = (p-vec2(.98,.68))*vec2(1.6,2.0);
+  base += vec3(.039,.026,.002)*exp(-dot(side,side)*3.0);
+  float x = p.x-.53, y = p.y-.166;
+  base -= vec3(.050,.051,.049)*exp(-x*x*18.0-y*y*900.0);
+  return base;
+}
+vec3 samplePlate(vec2 p, vec3 back) {
+  vec4 f = texture2D(exposure,p);
+  return mix(back,f.rgb,smoothstep(.018,.14,f.a));
+}
+float noise(vec2 p) {
+  vec3 h = fract(vec3(p.xyx)*.1031);
+  h += dot(h,h.yzx+33.33);
+  return fract((h.x+h.y)*h.z);
+}
+void main() {
+  vec2 d = uv-.5;
+  vec2 p = uv+d*dot(d,d)*.037;
+  vec3 bg = emulsion(p);
+  vec4 center = texture2D(exposure,p);
+  float blur = clamp((center.a-.16)/.8,0.0,1.0);
+  vec2 radius = vec2(1.0,.5625)*(.0004+.0042*blur);
+  vec2 fringe = (d+.04)*vec2(1.0,.5625)*.0028;
+  vec3 sum = samplePlate(p,bg)*2.0;
+  for (int i=0;i<8;i++) {
+    float angle = float(i)*.78539816;
+    vec2 pt = p+vec2(cos(angle),sin(angle))*radius;
+    sum += vec3(samplePlate(pt+fringe,bg).r,samplePlate(pt,bg).g,samplePlate(pt-fringe,bg).b);
+  }
+  vec3 color = sum*.1;
+  float vignette = 1.0-.19*pow(clamp(dot(d,d)*2.0,0.0,1.0),1.5);
+  float grit = noise(floor(uv/pixel)+13.11)-.5;
+  color = color*vignette+grit*.019;
+  gl_FragColor = vec4(color,1.0);
+}`;
+
+function compileProgram(gl, vs, fs) {
+  const program = gl.createProgram();
+  for (const [type, source] of [[gl.VERTEX_SHADER, vs], [gl.FRAGMENT_SHADER, fs]]) {
+    const shader = gl.createShader(type);
+    gl.shaderSource(shader, source);
+    gl.compileShader(shader);
+    if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) throw Error(gl.getShaderInfoLog(shader));
+    gl.attachShader(program, shader);
+    gl.deleteShader(shader);
+  }
+  gl.linkProgram(program);
+  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(program));
+  return program;
+}
+
+function glassRenderer(gl) {
+  const surface = makeSurface(384, 64);
+  const ribbon = compileProgram(gl, ribbonVertex, ribbonFragment);
+  const plate = compileProgram(gl, plateVertex, plateFragment);
+  function buffer(type, data, usage) {
+    const handle = gl.createBuffer();
+    gl.bindBuffer(type, handle);
+    gl.bufferData(type, data, usage);
+    return handle;
+  }
+  const positions = buffer(gl.ARRAY_BUFFER, surface.vertex.byteLength, gl.DYNAMIC_DRAW);
+  const film = buffer(gl.ARRAY_BUFFER, surface.film, gl.STATIC_DRAW);
+  const elements = buffer(gl.ELEMENT_ARRAY_BUFFER, surface.indices, gl.STATIC_DRAW);
+  const screen = buffer(gl.ARRAY_BUFFER, new Float32Array([-1,-1,3,-1,-1,3]), gl.STATIC_DRAW);
+  const pt = gl.getAttribLocation(ribbon, "point"), norm = gl.getAttribLocation(ribbon, "normal");
+  const mat = gl.getAttribLocation(ribbon, "film"), xy = gl.getAttribLocation(plate, "xy");
+  const lens = gl.getUniformLocation(ribbon, "camera"), pixel = gl.getUniformLocation(plate, "pixel");
+  const texture = gl.createTexture(), depth = gl.createRenderbuffer(), target = gl.createFramebuffer();
+  gl.bindTexture(gl.TEXTURE_2D, texture);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, target);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0);
+  gl.bindRenderbuffer(gl.RENDERBUFFER, depth);
+  gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, depth);
+  let width = 0, height = 0;
+  function attribute(id, size, stride, offset) {
+    gl.enableVertexAttribArray(id);
+    gl.vertexAttribPointer(id, size, gl.FLOAT, false, stride, offset);
+  }
+  return function draw(frame, w, h) {
+    gl.bindFramebuffer(gl.FRAMEBUFFER, target);
+    if (width !== w || height !== h) {
+      width = w;
+      height = h;
+      gl.bindTexture(gl.TEXTURE_2D, texture);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+      gl.bindRenderbuffer(gl.RENDERBUFFER, depth);
+      gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT16, w, h);
+      if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) throw Error("Optical buffer unavailable");
+    }
+    gl.bindTexture(gl.TEXTURE_2D, null);
+    gl.viewport(0, 0, w, h);
+    gl.enable(gl.DEPTH_TEST);
+    gl.clearColor(0, 0, 0, 0);
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    gl.useProgram(ribbon);
+    gl.uniformMatrix3fv(lens, false, camera(frame));
+    surface.update(frame);
+    gl.bindBuffer(gl.ARRAY_BUFFER, positions);
+    gl.bufferSubData(gl.ARRAY_BUFFER, 0, surface.vertex);
+    attribute(pt, 3, 24, 0);
+    attribute(norm, 3, 24, 12);
+    gl.bindBuffer(gl.ARRAY_BUFFER, film);
+    attribute(mat, 3, 12, 0);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, elements);
+    gl.drawElements(gl.TRIANGLES, surface.indices.length, gl.UNSIGNED_SHORT, 0);
+    for (const id of [pt,norm,mat]) gl.disableVertexAttribArray(id);
+
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.disable(gl.DEPTH_TEST);
+    gl.useProgram(plate);
+    gl.bindTexture(gl.TEXTURE_2D, texture);
+    gl.uniform2f(pixel, 1/w, 1/h);
+    gl.bindBuffer(gl.ARRAY_BUFFER, screen);
+    attribute(xy, 2, 0, 0);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    gl.disableVertexAttribArray(xy);
+  };
+}
+
+// Canvas-only projection uses the very same moving surface on machines without WebGL.
+function canvasRenderer(canvas) {
+  const ctx = canvas.getContext("2d", { alpha: false });
+  const surface = makeSurface(152, 28);
+  const screen = new Float32Array(surface.vertex.length / 2);
+  const faces = [];
+  for (let i = 0; i < surface.rows; i++) {
+    for (let j = 0; j < surface.sides; j++) {
+      const a = i * surface.sides + j, b = i * surface.sides + (j + 1) % surface.sides;
+      faces.push({ a, b, c: b + surface.sides, d: a + surface.sides, depth: 0 });
+    }
+  }
+  return function draw(frame, w, h) {
+    const bg = ctx.createRadialGradient(w*.46,h*.5,0,w*.46,h*.5,h*.7);
+    bg.addColorStop(0, "#45414b");
+    bg.addColorStop(1, "#151419");
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, w, h);
+    surface.update(frame);
+    const m = camera(frame), v = surface.vertex;
+    for (let i = 0; i < v.length; i += 6) {
+      const x = v[i], y = v[i+1], z = v[i+2];
+      const pz = m[2]*x + m[5]*y + m[8]*z;
+      const persp = 1 / (1 - pz / 8);
+      const px = (m[0]*x + m[3]*y + m[6]*z) * .667 * persp;
+      const py = (m[1]*x + m[4]*y + m[7]*z) * .3752 * persp - .025;
+      const warp = 1 - .00925 * (px*px + py*py);
+      screen[i/2] = w * (.5 + px*warp*.5);
+      screen[i/2+1] = h * (.5 - py*warp*.5);
+      screen[i/2+2] = pz;
+    }
+    for (const f of faces) f.depth = (screen[3*f.a+2] + screen[3*f.c+2])*.5;
+    faces.sort((a,b) => a.depth - b.depth);
+    ctx.lineWidth = .72;
+    for (const f of faces) {
+      const a = f.a*6, nx = v[a+3], ny = v[a+4], nz = v[a+5];
+      const len = Math.hypot(nx,ny,nz) || 1;
+      const u = (m[0]*nx + m[3]*ny + m[6]*nz) / len;
+      const vY = (m[1]*nx + m[4]*ny + m[7]*nz) / len;
+      const angle = 3.6 * u + 2.7 * vY;
+      const panel = Math.pow(.5+.5*Math.cos(2.8*angle),2);
+      const streak = Math.pow(.5+.5*Math.cos(6.4*angle+.7),14);
+      const tone = 12 + 58*panel + 22*streak;
+      const hue = 174 + 100*Math.sin(7*surface.film[f.a*3]+angle*.45);
+      ctx.fillStyle = ctx.strokeStyle = 'hsl('+hue+' 36% '+tone+'%)';
+      ctx.beginPath();
+      ctx.moveTo(screen[f.a*3], screen[f.a*3+1]);
+      for (const j of [f.b, f.c, f.d]) ctx.lineTo(screen[j*3],screen[j*3+1]);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    }
+  };
+}
+
+let canvas = opticalCanvas;
+let renderer;
+function useCanvasRenderer() {
+  const replacement = canvas.cloneNode(false);
+  canvas.replaceWith(replacement);
+  canvas = replacement;
+  renderer = canvasRenderer(canvas);
+}
+try {
+  const gl = canvas.getContext("webgl", { alpha: false, antialias: false, depth: true });
+  if (gl) {
+    renderer = glassRenderer(gl);
+    canvas.addEventListener("webglcontextlost", useCanvasRenderer, { once: true });
+  } else {
+    useCanvasRenderer();
+  }
+} catch (error) {
+  console.warn(error);
+  useCanvasRenderer();
+}
+
+function fit(element, ratio) {
+  const w = Math.max(1, Math.round(element.clientWidth * ratio));
+  const h = Math.max(1, Math.round(element.clientHeight * ratio));
+  if (element.width !== w) element.width = w;
+  if (element.height !== h) element.height = h;
+}
+
+// A miniature longitudinal contact sheet. The marker reads the same clock as the film.
+function drawTrace(t) {
+  const ctx = trace.getContext("2d"), w = trace.width, h = trace.height;
+  ctx.clearRect(0,0,w,h);
+  ctx.lineWidth = Math.max(.7,w/790);
+  const mid = h*.5;
+  for (let line = -2; line <= 2; line++) {
+    ctx.beginPath();
+    for (let i = 0; i <= 220; i++) {
+      const x = i/220;
+      const disorder = 1-ease(.04,.83,x);
+      const wobble = Math.sin(x*36+line*.72+.4*Math.cos(x*24))*.60 + .29*Math.sin(x*70+line*1.2);
+      const y = mid + h*(line*.075 + disorder*wobble*.26);
+      if (i === 0) ctx.moveTo(0,y); else ctx.lineTo(w*x,y);
+    }
+    ctx.strokeStyle = line === 0 ? "#aaa9a5" : "#807f8099";
+    ctx.stroke();
+  }
+  const cursor = Math.max(2,Math.min(w-2,w*t/DURATION));
+  ctx.strokeStyle = "#deec9c";
+  ctx.lineWidth = Math.max(1,w/450);
+  ctx.beginPath(); ctx.moveTo(cursor,0); ctx.lineTo(cursor,h); ctx.stroke();
+  ctx.fillStyle = "#deec9c";
+  ctx.fillRect(cursor-2,0,4,h*.10);
+}
+
+const epoch = performance.now();
+let lastTime = 0;
+function expose(seconds) {
+  const frame = frameAt(seconds);
+  const ratio = Math.min(window.devicePixelRatio || 1, 1.65, 800 / Math.max(1,canvas.clientWidth));
+  fit(canvas, ratio);
+  fit(trace, ratio);
+  try {
+    renderer(frame, canvas.width, canvas.height);
+  } catch (error) {
+    console.warn(error);
+    useCanvasRenderer();
+    renderer(frame, canvas.width, canvas.height);
+  }
+  readout.value = frame.t.toFixed(2).padStart(5,"0");
+  drawTrace(frame.t);
+}
+function animate(stamp) {
+  lastTime = Math.max(0,(stamp-epoch)/1000);
+  expose(lastTime);
+  requestAnimationFrame(animate);
+}
+expose(0);
+requestAnimationFrame(animate);
+window.addEventListener("resize", () => expose(lastTime));
+
+</script>
+</body>
+</html>

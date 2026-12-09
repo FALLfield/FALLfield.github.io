@@ -1,0 +1,402 @@
+<!doctype html>
+<html lang="zh-CN" data-reduced-motion-t="6">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>弥散渐变习作</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; }
+    html, body { width: 100%; height: 100%; margin: 0; }
+    body { display: grid; place-items: center; overflow: hidden; background: #100f13; }
+    main { width: min(100vw, 56.25vh); aspect-ratio: 9 / 16; }
+    canvas { display: block; width: 100%; height: 100%; }
+  </style>
+</head>
+<body>
+  <main>
+    <canvas role="img" aria-label="琥珀与翡翠的柔光缓缓流动，转为粉橙色雾，最后浮现层层灰紫散景。"></canvas>
+  </main>
+  <script>
+/* FallArt 约定：URL 参数 ?t=<秒> 跳到该时间点并暂停；?t= 不带值或没有该参数时正常播放。
+   做法：接管 performance.now 与 requestAnimationFrame，用虚拟时钟从 0 快进到 t（不改 demo 自身逻辑）。 */
+(function () {
+  var q = new URLSearchParams(location.search);
+  if (!q.has('t')) return;
+  var raw = (q.get('t') || '').trim();
+  if (raw === '') return;
+  var target = parseFloat(raw);
+  if (!isFinite(target) || target < 0) return;
+  var STEP = 1000 / 30, targetMs = target * 1000;
+  var vnow = 0, frozen = false, cbs = new Map(), nextId = 1;
+  var nativeRAF = window.requestAnimationFrame.bind(window);
+  performance.now = function () { return vnow; };
+  if (window.Date) { var base = Date.now(); Date.now = function () { return base + vnow; }; }
+  window.requestAnimationFrame = function (cb) { var id = nextId++; cbs.set(id, cb); return id; };
+  window.cancelAnimationFrame = function (id) { cbs.delete(id); };
+  function runFrame() { var list = Array.from(cbs.values()); cbs.clear(); list.forEach(function (cb) { try { cb(vnow); } catch (e) { console.error(e); } }); }
+  function advance() {
+    if (vnow >= targetMs) { frozen = true; runFrame(); return; }
+    vnow = Math.min(targetMs, vnow + STEP);
+    runFrame();
+    setTimeout(advance, 0);
+  }
+  function start() { setTimeout(advance, 0); }
+  if (document.readyState === 'complete') start(); else window.addEventListener('load', start);
+})();
+
+</script>
+  <script>
+/* FallArt 约定：响应 prefers-reduced-motion。
+   系统开启「减弱动效」时：demo 停在代表帧（data-reduced-motion-t，默认 6 秒）并暂停；未开启时不改变 demo 行为。
+   做法与 seek.js 相同：接管 performance.now / requestAnimationFrame，用虚拟时钟从 0 快进到代表帧后冻结。
+   若 URL 带 ?t=<秒>（seek.js 接管），本脚本不介入。 */
+(function () {
+  var q = new URLSearchParams(location.search);
+  if (q.has('t') && (q.get('t') || '').trim() !== '') return;
+  var mq = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+  if (!mq || !mq.matches) return;
+  var attr = document.documentElement.getAttribute('data-reduced-motion-t');
+  var target = parseFloat(attr);
+  if (!isFinite(target) || target < 0) target = 6;
+  var STEP = 1000 / 30, targetMs = target * 1000;
+  var vnow = 0, cbs = new Map(), nextId = 1;
+  performance.now = function () { return vnow; };
+  window.requestAnimationFrame = function (cb) { var id = nextId++; cbs.set(id, cb); return id; };
+  window.cancelAnimationFrame = function (id) { cbs.delete(id); };
+  function runFrame() { var list = Array.from(cbs.values()); cbs.clear(); list.forEach(function (cb) { try { cb(vnow); } catch (e) { console.error(e); } }); }
+  function markPausedUI() {
+    // 统一把播放控件显示成暂停态（各 demo 的控件写法不同，这里按常见约定逐一设置）
+    try {
+      document.body.classList.add('paused');
+      var btns = document.querySelectorAll('#play, #playback, .play-toggle');
+      btns.forEach(function (b) {
+        b.classList.add('paused');
+        b.setAttribute('data-paused', 'true');
+        var zh = /[\u4e00-\u9fff]/.test(b.getAttribute('aria-label') || '');
+        var lab = zh ? '继续播放' : 'Play';
+        b.setAttribute('aria-label', lab); b.title = lab;
+      });
+      document.querySelectorAll('#status, .status, #live-label, #play-label').forEach(function (el) {
+        el.setAttribute('data-paused', '');
+        var leaf = el.children.length ? el.lastElementChild : el;
+        var t = (leaf.textContent || '').trim();
+        if (/^(Playing|Live|PLAYING)$/i.test(t)) leaf.textContent = 'Paused';
+        else if (/^(Pause|PAUSE)$/.test(t)) leaf.textContent = 'Still';
+      });
+    } catch (e) { console.error(e); }
+  }
+  function advance() {
+    if (vnow >= targetMs) { runFrame(); document.documentElement.setAttribute('data-reduced-motion', 'frozen'); markPausedUI(); return; }
+    vnow = Math.min(targetMs, vnow + STEP);
+    runFrame();
+    setTimeout(advance, 0);
+  }
+  function start() { setTimeout(advance, 0); }
+  if (document.readyState === 'complete') start(); else window.addEventListener('load', start);
+})();
+
+</script>
+  <script>
+(() => {
+  'use strict';
+
+  const canvas = document.querySelector('main canvas');
+  const screen = canvas.getContext('2d', { alpha: false });
+  const duration = 12;
+  const tau = 2 * Math.PI;
+  const clamp = x => Math.max(0, Math.min(1, x));
+  const lerp = (a, b, t) => a + (b - a) * t;
+
+  function ease(lo, hi, x) {
+    const t = clamp((x - lo) / (hi - lo));
+    return t * t * (3 - 2 * t);
+  }
+
+  function mix(a, b, t) {
+    return [lerp(a[0], b[0], t), lerp(a[1], b[1], t), lerp(a[2], b[2], t)];
+  }
+
+  function randomStream(seed) {
+    return () => {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      return seed / 4294967296;
+    };
+  }
+
+  function surface(width, height) {
+    const c = document.createElement('canvas');
+    c.width = width;
+    c.height = height;
+    return c;
+  }
+
+  const latticeRandom = randomStream(741);
+  const lattice = Float32Array.from({ length: 64 * 64 }, () => 2 * latticeRandom() - 1);
+
+  function noise(x, y) {
+    const i = Math.floor(x), j = Math.floor(y);
+    const fx = ease(0, 1, x - i), fy = ease(0, 1, y - j);
+    const a = (j & 63) * 64, b = ((j + 1) & 63) * 64;
+    const left = i & 63, right = (i + 1) & 63;
+    return lerp(lerp(lattice[a + left], lattice[a + right], fx),
+                lerp(lattice[b + left], lattice[b + right], fx), fy);
+  }
+
+  function colorRamp(stops) {
+    const table = Array.from({ length: 513 }, (_, i) => {
+      const t = i / 512;
+      let k = 1;
+      while (k < stops.length - 1 && stops[k][0] < t) k++;
+      const [lo, a] = stops[k - 1], [hi, b] = stops[k];
+      return mix(a, b, clamp((t - lo) / (hi - lo)));
+    });
+    return t => table[Math.round(clamp(t) * 512)];
+  }
+
+  const ember = colorRamp([
+    [0, [251, 231, 133]], [0.17, [237, 185, 88]], [0.37, [205, 112, 39]],
+    [0.53, [162, 55, 18]], [0.69, [126, 5, 26]], [1, [78, 6, 44]]
+  ]);
+  const wine = colorRamp([[0, [92, 29, 35]], [0.56, [68, 29, 52]], [1, [54, 3, 43]]]);
+  const jade = colorRamp([[0, [4, 136, 96]], [0.40, [2, 96, 91]], [0.75, [3, 52, 82]], [1, [3, 4, 76]]]);
+  const coast = colorRamp([
+    [0, [114, 247, 175]], [0.26, [112, 206, 187]], [0.54, [66, 155, 178]],
+    [0.80, [25, 115, 170]], [1, [3, 92, 167]]
+  ]);
+
+  function amberField(x, y) {
+    const left = mix(wine(y), jade(y), ease(-0.04, 0.55, x + 0.09 * y));
+    let sea = mix(left, coast(y), ease(0.41, 1.03, x + 0.05 * Math.cos(3 * y)));
+    const mint = Math.exp(-(((x - 1.10) / 0.27) ** 2 + ((y + 0.04) / 0.23) ** 2));
+    sea = mix(sea, [218, 255, 225], mint);
+    const distance = Math.hypot((x + 0.028 + 0.10 * y) / 0.60, (y + 0.025) / 1.02);
+    return mix(ember(distance), sea, ease(0.62, 1.035, distance));
+  }
+
+  const rose = colorRamp([
+    [0, [222, 28, 223]], [0.24, [246, 46, 220]], [0.57, [253, 77, 180]],
+    [0.83, [250, 33, 135]], [1, [250, 8, 117]]
+  ]);
+  const coral = colorRamp([
+    [0, [250, 40, 102]], [0.34, [255, 72, 75]], [0.71, [255, 103, 54]], [1, [255, 74, 4]]
+  ]);
+
+  function roseField(x, y) {
+    // Two broad, bent bands carry smaller pockets of coloured light with them.
+    const u = 2.75 * x + 0.92 * noise(2.3 * y + 11, 1.4 * x + 4);
+    const v = 4.55 * y + 0.78 * noise(2.1 * x + 37, 2.9 * y + 6);
+    const haze = 0.72 * noise(u + 13.8, v + 9.1) + 0.28 * noise(1.9 * u, 1.9 * v + 21);
+    const fold = noise(u + 0.58 * haze + 5.6, v - 0.45 * haze + 30.7);
+    const warmth = ease(0.16, 0.85, y * 0.78 + 0.66 * fold + 0.21 * haze);
+    const pink = rose(0.46 + 0.51 * haze + 0.25 * fold + 0.19 * y);
+    const flame = coral(0.22 + 0.52 * y + 0.49 * fold - 0.32 * haze);
+    let rgb = mix(pink, flame, warmth);
+    const veil = ease(-0.34, 0.78, noise(1.40 * u + 23, 1.24 * v + 2.3) - 0.29 * fold);
+    rgb = mix(rgb, mix([243, 169, 245], [255, 171, 163], warmth), 0.70 * veil);
+    const apricot = Math.exp(-(((x + 0.11) / 0.30) ** 2 + ((y - 1.08) / 0.26) ** 2));
+    return mix(rgb, [255, 198, 48], apricot * 0.91);
+  }
+
+  function lilacField(x, y) {
+    const u = 3.7 * x + 0.42 * noise(2 * x, 3 * y);
+    const v = 6.5 * y;
+    const wash = 0.51 * noise(u, v + 11) + 0.31 * noise(2.1 * u + 20, 2.1 * v)
+               + 0.18 * noise(4.2 * u, 4.2 * v + 36);
+    return mix([111, 70, 105], [209, 170, 208], clamp(0.46 + 0.69 * wash + 0.09 * y));
+  }
+
+  // Generate extended fields once so all subsequent displacement samples have colour beyond the frame.
+  const mapW = 313, mapH = 497;
+  const padX = 0.24, padY = 0.13;
+  const scaleX = (mapW - 1) / (1 + 2 * padX), scaleY = (mapH - 1) / (1 + 2 * padY);
+
+  function makeField(paint) {
+    const data = new Uint8ClampedArray(mapW * mapH * 3);
+    for (let j = 0; j < mapH; j++) {
+      for (let i = 0; i < mapW; i++) {
+        data.set(paint(i / scaleX - padX, j / scaleY - padY), (j * mapW + i) * 3);
+      }
+    }
+    return data;
+  }
+
+  const amber = makeField(amberField), pink = makeField(roseField), lilac = makeField(lilacField);
+  const fog = surface(162, 288);
+  const fogContext = fog.getContext('2d', { alpha: false });
+  const pixels = fogContext.createImageData(fog.width, fog.height);
+  const sampleX = new Float32Array(fog.width), driftY = new Float32Array(fog.width);
+  const sampleY = new Float32Array(fog.height), driftX = new Float32Array(fog.height);
+  const delays = new Float32Array(fog.width * fog.height);
+  for (let y = 0; y < fog.height; y++) {
+    const v = (y + 0.5) / fog.height;
+    sampleY[y] = (v + padY) * scaleY;
+    for (let x = 0; x < fog.width; x++) {
+      const u = (x + 0.5) / fog.width;
+      sampleX[x] = (u + padX) * scaleX;
+      delays[y * fog.width + x] = 0.56 * (0.5 - u) + 0.50 * (v - 0.5) + 0.20 * noise(2 * u, 3 * v);
+    }
+  }
+
+  function zones(t) {
+    if (t < 4.7) return [amber, pink, ease(2.4, 4.7, t)];
+    if (t < 9.25) return [pink, lilac, ease(7.1, 9.25, t)];
+    return [lilac, amber, ease(10.8, duration, t)];
+  }
+
+  function sample(data, i, fx, fy, ch) {
+    const a = i + ch, b = a + mapW * 3;
+    return lerp(lerp(data[a], data[a + 3], fx), lerp(data[b], data[b + 3], fx), fy);
+  }
+
+  function drawFog(t, phase) {
+    const [first, second, progress] = zones(t);
+    for (let i = 0; i < fog.width; i++) {
+      const u = i / fog.width;
+      driftY[i] = scaleY * (0.047 * Math.sin(4.6 * u - phase) + 0.016 * Math.sin(7.1 * u + 2 * phase));
+    }
+    for (let j = 0; j < fog.height; j++) {
+      const v = j / fog.height;
+      driftX[j] = scaleX * (0.092 * Math.sin(4.9 * v + phase) + 0.032 * Math.sin(9.1 * v - 2 * phase)
+                          + 0.030 * Math.sin(phase));
+    }
+    const dst = pixels.data;
+    const spread = 3.1 * progress * (1 - progress);
+    let k = 0;
+    for (let j = 0; j < fog.height; j++) {
+      for (let i = 0; i < fog.width; i++, k++) {
+        const x = sampleX[i] + driftX[j], y = sampleY[j] + driftY[i];
+        const ix = Math.floor(x), iy = Math.floor(y);
+        const index = (iy * mapW + ix) * 3;
+        const w = clamp(progress + spread * delays[k]);
+        for (let ch = 0; ch < 3; ch++) {
+          const a = sample(first, index, x - ix, y - iy, ch);
+          dst[k * 4 + ch] = w > 0 ? lerp(a, sample(second, index, x - ix, y - iy, ch), w) : a;
+        }
+        dst[k * 4 + 3] = 255;
+      }
+    }
+    fogContext.putImageData(pixels, 0, 0);
+    screen.drawImage(fog, 0, 0, canvas.width, canvas.height);
+  }
+
+  const opticsRandom = randomStream(8729);
+  const between = (a, b) => lerp(a, b, opticsRandom());
+
+  function aperture(depth, variant) {
+    const size = 160;
+    const disc = surface(size, size);
+    const ctx = disc.getContext('2d');
+    const img = ctx.createImageData(size, size);
+    const angle = (variant % 3 === 0 ? 0.35 : 3.70) + between(-1.1, 1.1);
+    const co = Math.cos(angle), si = Math.sin(angle);
+    const feather = [0.28, 0.14, 0.075, 0.18][depth] * between(0.8, 1.22);
+    const cut = between(0.03, 0.64), slant = between(-0.42, 0.42);
+    const shade = between(0.0, 1.0), strength = variant % 4 === 0 ? between(0.80, 1) : between(0.18, 0.72);
+    const base = mix([136, 96, 137], [214, 173, 212], shade);
+    const pearl = mix([249, 225, 238], [251, 244, 255], between(0.2, 1));
+    const veil = between(0.13, 0.36), squeeze = between(0.89, 1);
+    const lobeY = between(-0.40, 0.40);
+    for (let j = 0; j < size; j++) {
+      for (let i = 0; i < size; i++) {
+        const x = (i + 0.5 - size / 2) / (size * 0.39);
+        const y = (j + 0.5 - size / 2) / (size * 0.39);
+        const u = co * x + si * y, v = (-si * x + co * y) / squeeze;
+        const r = Math.hypot(u, v);
+        const pupil = 1 - ease(1 - feather, 1 + feather, r);
+        if (pupil === 0) continue;
+        // Light through a partially clipped pupil: a broad off-axis patch and a thin, broken crescent.
+        const cap = ease(cut - 0.29, cut + 0.27, u + slant * v - 0.19 * v * v);
+        const lobe = Math.exp(-(((u - 0.71) / 0.64) ** 2 + ((v - lobeY) / 0.80) ** 2));
+        const inside = Math.hypot(u + 0.31, v - 0.12);
+        const crescent = ease(0.96, 1.27, inside) * ease(0.0, 0.65, u);
+        const rim = Math.exp(-(((r - 0.945) / (0.034 + feather * 0.38)) ** 2));
+        const shine = clamp(strength * (0.95 * cap * lobe + 0.38 * crescent + 0.33 * rim * crescent));
+        const p = (j * size + i) * 4;
+        for (let ch = 0; ch < 3; ch++) img.data[p + ch] = lerp(base[ch], pearl[ch], Math.sqrt(shine));
+        img.data[p + 3] = 255 * pupil * (veil + (1 - veil) * shine);
+      }
+    }
+    ctx.putImageData(img, 0, 0);
+    return disc;
+  }
+
+  const layers = [
+    { count: 92, radius: [0.046, 0.082], opacity: 0.63 },
+    { count: 118, radius: [0.044, 0.092], opacity: 0.85 },
+    { count: 83, radius: [0.057, 0.109], opacity: 0.96 },
+    { count: 36, radius: [0.082, 0.132], opacity: 0.74 }
+  ];
+  const lenses = [];
+  layers.forEach(({ count, radius, opacity }, depth) => {
+    const sprites = Array.from({ length: 12 }, (_, i) => aperture(depth, i));
+    for (let i = 0; i < count; i++) {
+      lenses.push({
+        sprite: sprites[i % sprites.length], depth, x: between(-0.15, 1.15), y: between(-0.10, 1.10),
+        r: between(...radius), alpha: opacity * between(0.74, 1), phase: between(0, tau)
+      });
+    }
+  });
+
+  function drawLenses(t, phase) {
+    const reveal = ease(7.1, 9.25, t) * (1 - ease(10.8, duration, t));
+    if (reveal <= 0) return;
+    for (const lens of lenses) {
+      const { depth, x, y, r, alpha, sprite } = lens;
+      const pace = phase + lens.phase;
+      const parallax = 0.022 + 0.012 * depth;
+      const cx = x + parallax * (Math.sin(phase + 2.9 * y) + 0.48 * Math.sin(pace));
+      const cy = y + parallax * (0.54 * Math.cos(phase + x * 3.4) + 0.29 * Math.cos(pace));
+      const breath = 1 + 0.10 * Math.sin(pace + phase);
+      const size = canvas.width * r * breath / 0.39;
+      const delay = 0.56 * (0.5 - cx) + 0.50 * (cy - 0.5) + 0.12 * (1.5 - depth);
+      const local = clamp(reveal + 2.4 * reveal * (1 - reveal) * delay);
+      screen.globalAlpha = alpha * local * (0.94 + 0.06 * Math.sin(pace));
+      screen.drawImage(sprite, cx * canvas.width - size / 2, cy * canvas.height - size / 2, size, size);
+    }
+    screen.globalAlpha = 1;
+  }
+
+  function grainPattern() {
+    const tile = surface(128, 128);
+    const ctx = tile.getContext('2d');
+    const grain = ctx.createImageData(128, 128);
+    const random = randomStream(6721);
+    for (let i = 0; i < grain.data.length; i += 4) {
+      const light = random() < 0.5 ? 0 : 255;
+      grain.data[i] = grain.data[i + 1] = grain.data[i + 2] = light;
+      grain.data[i + 3] = Math.round(5 * random());
+    }
+    ctx.putImageData(grain, 0, 0);
+    return screen.createPattern(tile, 'repeat');
+  }
+
+  const grain = grainPattern();
+  let time = 0;
+  function draw() {
+    const phase = tau * time / duration;
+    drawFog(time, phase);
+    drawLenses(time, phase);
+    screen.fillStyle = grain;
+    screen.fillRect(0, 0, canvas.width, canvas.height);
+  }
+
+  function resize() {
+    const width = Math.max(1, Math.min(1080, Math.round(canvas.clientWidth * (window.devicePixelRatio || 1))));
+    canvas.width = width;
+    canvas.height = Math.round(width * 16 / 9);
+    draw();
+  }
+  resize();
+  window.addEventListener('resize', resize);
+  const start = performance.now();
+  function frame(stamp) {
+    time = (Math.max(0, stamp - start) / 1000) % duration;
+    draw();
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+})();
+
+</script>
+</body>
+</html>

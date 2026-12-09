@@ -1,0 +1,993 @@
+<!doctype html>
+<html lang="zh-CN" data-reduced-motion-t="11.5">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>A ∧ B</title>
+  <style>
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body {
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  background: #d7d1c2;
+  background: radial-gradient(ellipse at 48% 40%, #ebe6d9 5%, #d3cdbe 100%);
+}
+main {
+  width: min(100vw, 56.25vh);
+  aspect-ratio: 9 / 16;
+  overflow: hidden;
+  background: #f1ebdb;
+  box-shadow: 0 3px 21px #4b402627;
+}
+@supports (height: 100dvh) {
+  main { width: min(100vw, 56.25dvh); }
+}
+canvas { width: 100%; height: 100%; display: block; }
+
+</style>
+</head>
+<body>
+  <main aria-label="方格笔记本上的串联开关实验">
+    <canvas id="plate" width="720" height="1280" role="img"
+      aria-label="开关 A 和 B 串联。两闸均断开时灯灭，只闭合 A 时灯仍灭，A 与 B 都闭合时灯亮。">A ∧ B</canvas>
+  </main>
+  <script>
+/* FallArt 约定：URL 参数 ?t=<秒> 跳到该时间点并暂停；?t= 不带值或没有该参数时正常播放。
+   做法：接管 performance.now 与 requestAnimationFrame，用虚拟时钟从 0 快进到 t（不改 demo 自身逻辑）。 */
+(function () {
+  var q = new URLSearchParams(location.search);
+  if (!q.has('t')) return;
+  var raw = (q.get('t') || '').trim();
+  if (raw === '') return;
+  var target = parseFloat(raw);
+  if (!isFinite(target) || target < 0) return;
+  var STEP = 1000 / 30, targetMs = target * 1000;
+  var vnow = 0, frozen = false, cbs = new Map(), nextId = 1;
+  var nativeRAF = window.requestAnimationFrame.bind(window);
+  performance.now = function () { return vnow; };
+  if (window.Date) { var base = Date.now(); Date.now = function () { return base + vnow; }; }
+  window.requestAnimationFrame = function (cb) { var id = nextId++; cbs.set(id, cb); return id; };
+  window.cancelAnimationFrame = function (id) { cbs.delete(id); };
+  function runFrame() { var list = Array.from(cbs.values()); cbs.clear(); list.forEach(function (cb) { try { cb(vnow); } catch (e) { console.error(e); } }); }
+  function advance() {
+    if (vnow >= targetMs) { frozen = true; runFrame(); return; }
+    vnow = Math.min(targetMs, vnow + STEP);
+    runFrame();
+    setTimeout(advance, 0);
+  }
+  function start() { setTimeout(advance, 0); }
+  if (document.readyState === 'complete') start(); else window.addEventListener('load', start);
+})();
+
+</script>
+  <script>
+/* FallArt 约定：响应 prefers-reduced-motion。
+   系统开启「减弱动效」时：demo 停在代表帧（data-reduced-motion-t，默认 6 秒）并暂停；未开启时不改变 demo 行为。
+   做法与 seek.js 相同：接管 performance.now / requestAnimationFrame，用虚拟时钟从 0 快进到代表帧后冻结。
+   若 URL 带 ?t=<秒>（seek.js 接管），本脚本不介入。 */
+(function () {
+  var q = new URLSearchParams(location.search);
+  if (q.has('t') && (q.get('t') || '').trim() !== '') return;
+  var mq = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+  if (!mq || !mq.matches) return;
+  var attr = document.documentElement.getAttribute('data-reduced-motion-t');
+  var target = parseFloat(attr);
+  if (!isFinite(target) || target < 0) target = 6;
+  var STEP = 1000 / 30, targetMs = target * 1000;
+  var vnow = 0, cbs = new Map(), nextId = 1;
+  performance.now = function () { return vnow; };
+  window.requestAnimationFrame = function (cb) { var id = nextId++; cbs.set(id, cb); return id; };
+  window.cancelAnimationFrame = function (id) { cbs.delete(id); };
+  function runFrame() { var list = Array.from(cbs.values()); cbs.clear(); list.forEach(function (cb) { try { cb(vnow); } catch (e) { console.error(e); } }); }
+  function markPausedUI() {
+    // 统一把播放控件显示成暂停态（各 demo 的控件写法不同，这里按常见约定逐一设置）
+    try {
+      document.body.classList.add('paused');
+      var btns = document.querySelectorAll('#play, #playback, .play-toggle');
+      btns.forEach(function (b) {
+        b.classList.add('paused');
+        b.setAttribute('data-paused', 'true');
+        var zh = /[\u4e00-\u9fff]/.test(b.getAttribute('aria-label') || '');
+        var lab = zh ? '继续播放' : 'Play';
+        b.setAttribute('aria-label', lab); b.title = lab;
+      });
+      document.querySelectorAll('#status, .status, #live-label, #play-label').forEach(function (el) {
+        el.setAttribute('data-paused', '');
+        var leaf = el.children.length ? el.lastElementChild : el;
+        var t = (leaf.textContent || '').trim();
+        if (/^(Playing|Live|PLAYING)$/i.test(t)) leaf.textContent = 'Paused';
+        else if (/^(Pause|PAUSE)$/.test(t)) leaf.textContent = 'Still';
+      });
+    } catch (e) { console.error(e); }
+  }
+  function advance() {
+    if (vnow >= targetMs) { runFrame(); document.documentElement.setAttribute('data-reduced-motion', 'frozen'); markPausedUI(); return; }
+    vnow = Math.min(targetMs, vnow + STEP);
+    runFrame();
+    setTimeout(advance, 0);
+  }
+  function start() { setTimeout(advance, 0); }
+  if (document.readyState === 'complete') start(); else window.addEventListener('load', start);
+})();
+
+</script>
+  <script>
+(() => {
+  'use strict';
+
+  const W = 720, H = 1280, FPS = 12, PERIOD = 14;
+  const INK = '#282720', RED = '#a14632', CREAM = '#f7f1e2';
+  const SERIF = 'Georgia, "Times New Roman", serif';
+  const BOOK = '"Times New Roman", Times, serif';
+  const MONO = '"Courier New", Courier, monospace';
+  const canvas = document.getElementById('plate');
+  const screen = canvas.getContext('2d', { alpha: false });
+  const clamp = (n, a, b) => Math.max(a, Math.min(b, n));
+  const mix = (a, b, t) => a + (b - a) * t;
+  const radians = a => a * Math.PI / 180;
+
+  function random(seed) {
+    let n = seed >>> 0;
+    return () => {
+      n = (Math.imul(1664525, n) + 1013904223) >>> 0;
+      return n / 4294967296;
+    };
+  }
+
+  function surface(w, h, scale = 1) {
+    const c = document.createElement('canvas');
+    c.width = Math.ceil(w * scale);
+    c.height = Math.ceil(h * scale);
+    const g = c.getContext('2d');
+    g.scale(scale, scale);
+    return { c, g };
+  }
+
+  function form(g, shape, fill, edge = null, weight = 1) {
+    const p = typeof shape === 'string' ? new Path2D(shape) : shape;
+    if (fill) { g.fillStyle = fill; g.fill(p); }
+    if (edge) {
+      g.strokeStyle = edge;
+      g.lineWidth = weight;
+      g.lineJoin = 'round';
+      g.lineCap = 'round';
+      g.stroke(p);
+    }
+  }
+
+  function stroke(g, d, ink = INK, w = 1) { form(g, d, null, ink, w); }
+
+  function oval(g, x, y, rx, ry, fill, edge, weight = 1, angle = 0) {
+    const p = new Path2D();
+    p.ellipse(x, y, rx, ry, angle, 0, Math.PI * 2);
+    form(g, p, fill, edge, weight);
+  }
+
+  function inside(g, shape, draw) {
+    g.save();
+    g.clip(typeof shape === 'string' ? new Path2D(shape) : shape);
+    draw();
+    g.restore();
+  }
+
+  function lettering(g, str, x, y, font, color = INK, align = 'left') {
+    g.save();
+    g.font = font;
+    g.textAlign = align;
+    g.fillStyle = color;
+    g.fillText(str, x, y);
+    g.restore();
+  }
+
+  function gradient(g, x, y, xx, yy, stops) {
+    const grad = g.createLinearGradient(x, y, xx, yy);
+    for (const [at, color] of stops) grad.addColorStop(at, color);
+    return grad;
+  }
+
+  // The tile contains translucent pulp, short fibres and uneven deposits of ink.
+  const tooth = (() => {
+    const { c, g } = surface(384, 384);
+    const r = random(913);
+    const pixels = g.createImageData(c.width, c.height);
+    for (let i = 0; i < pixels.data.length; i += 4) {
+      const light = r() > .51;
+      const alpha = (r() + r()) * (light ? 22 : 19);
+      pixels.data[i] = light ? 255 : 54;
+      pixels.data[i + 1] = light ? 251 : 46;
+      pixels.data[i + 2] = light ? 238 : 38;
+      pixels.data[i + 3] = alpha;
+    }
+    g.putImageData(pixels, 0, 0);
+    for (let i = 0; i < 930; i++) {
+      const x = r() * 384, y = r() * 384, len = 1 + r() ** 3 * 11;
+      const angle = r() * 6.28, dx = Math.cos(angle) * len, dy = Math.sin(angle) * len;
+      stroke(g, 'M' + x + ' ' + y + 'q' + (dx * .4 - dy * .2) + ' ' + (dy * .3) + ' ' + dx + ' ' + dy,
+        r() > .45 ? 'rgba(46,37,24,.13)' : 'rgba(255,255,244,.34)', .25 + r() * .6);
+    }
+    return c;
+  })();
+  const grain = screen.createPattern(tooth, 'repeat');
+
+  function wornEdge(points, seed, rough = 1.5, step = 6) {
+    const r = random(seed), p = new Path2D();
+    p.moveTo(...points[0]);
+    points.forEach(([x, y], i) => {
+      const [xx, yy] = points[(i + 1) % points.length];
+      const dx = xx - x, dy = yy - y, len = Math.hypot(dx, dy);
+      const count = Math.max(1, Math.ceil(len / step));
+      let drift = 0;
+      for (let j = 1; j < count; j++) {
+        drift = drift * .61 + (r() - .5) * rough;
+        const d = drift + (r() - .5) * rough;
+        p.lineTo(x + dx * j / count - dy * d / len, y + dy * j / count + dx * d / len);
+      }
+      p.lineTo(xx, yy);
+    });
+    p.closePath();
+    return p;
+  }
+
+  function sheet(g, points, color, seed, rough = 1.7, shade = 1.4) {
+    const p = wornEdge(points, seed, rough);
+    g.save();
+    g.shadowColor = 'rgba(47,36,20,.23)';
+    g.shadowBlur = shade * 1.3;
+    g.shadowOffsetY = shade;
+    form(g, p, color);
+    g.restore();
+    form(g, p, grain, 'rgba(255,252,232,.46)', .8);
+    return p;
+  }
+
+  function hatch(g, mask, box, step, tilt, ink, seed, width = .8) {
+    const [x, y, w, h] = box, r = random(seed);
+    inside(g, mask, () => {
+      const p = new Path2D(), span = Math.abs(h * tilt);
+      for (let a = x - span; a < x + w + span; a += step * (.91 + .18 * r())) {
+        const end = a + h * tilt;
+        p.moveTo(a, y);
+        p.bezierCurveTo(a + h * tilt * .38 + r() * 2, y + h * .38,
+          end - h * tilt * .31 - r() * 1.4, y + h * .69, end, y + h);
+      }
+      form(g, p, null, ink, width);
+    });
+  }
+
+  function stipple(g, mask, box, count, seed, density = () => 1, ink = '#36352c') {
+    const [x, y, w, h] = box, r = random(seed);
+    const p = new Path2D();
+    inside(g, mask, () => {
+      for (let i = 0; i < count; i++) {
+        const u = r(), v = r();
+        if (r() > density(u, v)) continue;
+        const rad = .17 + r() ** 2 * .78, px = x + u * w, py = y + v * h;
+        p.moveTo(px + rad, py);
+        p.ellipse(px, py, rad, rad * (.5 + r() * .65), r(), 0, Math.PI * 2);
+      }
+      form(g, p, ink);
+    });
+  }
+
+  function screw(g, x, y, rx, ry, tilt = -.3) {
+    oval(g, x + 1.3, y + 2, rx, ry, '#28281f');
+    oval(g, x, y, rx, ry, '#b7ab8a', INK, .95);
+    oval(g, x - .3, y - .8, rx * .76, ry * .69, '#d9d1b9', '#736d57', .65);
+    g.save();
+    g.translate(x, y);
+    g.rotate(tilt);
+    stroke(g, 'M' + (-rx * .64) + ' 0L' + (rx * .63) + ' 0', '#282820', 1.65);
+    g.restore();
+  }
+
+  // Grain follows the long axis of each sawn or machined face.
+  function woodFace(g, shape, box, seed, base, ink) {
+    form(g, shape, base, INK, 1.55);
+    const [x, y, w, h] = box, r = random(seed);
+    inside(g, shape, () => {
+      for (let v = y; v < y + h + 5; v += 1.5 + r() * 1.5) {
+        const lift = r() * 5, slope = .055 + .016 * r();
+        stroke(g, 'M' + x + ' ' + v + 'c' + (w * .24) + ' ' + (-lift + w * slope * .25) +
+          ' ' + (w * .6) + ' ' + (lift + w * slope * .6) + ' ' + w + ' ' + (w * slope),
+          ink, .5 + r() * .63);
+      }
+      for (let i = 0; i < 38; i++) {
+        const xx = x + r() * w, yy = y + r() * h;
+        stroke(g, 'M' + xx + ' ' + yy + 'q6 -1 14 1', 'rgba(245,234,202,.37)', .65);
+      }
+    });
+  }
+
+  function brass(g, left, right) {
+    return gradient(g, left, 0, right, 0, [
+      [0, '#67624f'], [.12, '#a89b72'], [.28, '#e3d8b3'], [.43, '#eae4cd'],
+      [.58, '#b4a784'], [.75, '#8b8063'], [.92, '#c1b693'], [1, '#625d4b']
+    ]);
+  }
+
+  function cylinder(g, x, y, rx, depth, ry, ribbed = false) {
+    const d = 'M' + (x - rx) + ' ' + y + 'a' + rx + ' ' + ry + ' 0 0 0 ' + rx * 2 +
+      ' 0v' + depth + 'a' + rx + ' ' + ry + ' 0 0 1 ' + (-2 * rx) + ' 0z';
+    form(g, d, brass(g, x - rx, x + rx), INK, 1.25);
+    if (ribbed) hatch(g, d, [x - rx, y - 1, rx * 2, depth + ry + 2], 2.45, -.2, '#5b5747', 96, .79);
+    oval(g, x, y, rx, ry, '#c8c0a5', INK, 1.05);
+    stroke(g, 'M' + (x - rx + 2) + ' ' + (y + depth - 1) + 'q' + (rx * .42) + ' ' + (ry * .87) +
+      ' ' + (rx * .86) + ' ' + ry, '#eee6ce', .9);
+  }
+
+  function drawSwitch(g, openness) {
+    const lid = 'M-123 8L-88 -26Q-84 -29 -78 -29L114 -15Q120 -14 119 -10L84 25Z';
+    const front = 'M-123 8L84 25L83 48L77 53L-120 36L-124 31Z';
+    const side = 'M84 25L119 -10L118 16L86 48L77 53L80 44Z';
+    woodFace(g, front, [-126, -5, 215, 66], 221, '#77715e', '#39382d');
+    woodFace(g, side, [76, -22, 48, 82], 122, '#534f42', '#282821');
+    woodFace(g, lid, [-130, -47, 258, 96], 42, '#c8bfaa', '#857e6d');
+    stroke(g, 'M-123 11L81 28L117 -7M-121 31L79 48', '#e3d9bd', 1.2);
+    stroke(g, 'M-117 15L77 31M-120 34L78 51L115 17', '#302f29', 1.55);
+    for (const [x, y] of [[-108, 6], [77, 19], [-81, -22], [104, -10]]) screw(g, x, y, 3.3, 1.9);
+
+    // Two isolated conductor straps run from the binding posts to the jaws.
+    form(g, 'M-112 -3L-94 -16L-39 -12L-53 3Z', '#b1aa92', INK, 1.1);
+    form(g, 'M33 4L51 -11L106 -8L90 9Z', '#c1b79a', INK, 1.1);
+    for (const [x, y] of [[-96, -6], [93, 0]]) {
+      cylinder(g, x, y - 4, 8.2, 5, 3);
+      cylinder(g, x, y - 12, 6.2, 8, 2.5, true);
+      screw(g, x, y - 12, 6.1, 2.7, -.16);
+    }
+
+    form(g, 'M-67 -5L-66 -23Q-65 -38 -56 -38Q-49 -38 -48 -27L-49 -7Z', '#817c67', INK, 1.35);
+    form(g, 'M44 -4L45 -20L50 -26L55 -24L56 -8L66 -9L63 -3Z', '#8e8873', INK, 1.3);
+    g.save();
+    g.translate(-57, -25);
+    g.rotate(radians(4.9 - 43 * openness));
+    const blade = 'M0 -5L116 -5L125 -2L123 4L-1 5Q-7 2 0 -5Z';
+    form(g, blade, '#d3c9a8', INK, 1.6);
+    form(g, 'M0 2L120 0L122 4L0 5Z', '#827a60');
+    stroke(g, 'M5 -3L112 -3', '#fff6d9', 1.55);
+    hatch(g, blade, [3, 0, 109, 6], 3, -.65, '#68634f', 83, .6);
+    cylinder(g, 120, -5, 3.5, 9, 1.3, true);
+    const grip = 'M118 -6Q122 -9 126 -7Q135 -9 146 -13Q157 -16 166 -10Q175 -2 169 7Q164 14 151 12Q136 9 126 6Q120 9 117 5Z';
+    form(g, grip, gradient(g, 0, -14, 0, 13, [[0, '#5d584b'], [.22, '#b6b09e'], [.43, '#646152'], [.74, '#35352d'], [1, '#25251f']]), INK, 1.35);
+    inside(g, grip, () => {
+      for (let y = -12; y <= 13; y += 2) stroke(g, 'M119 ' + y * .39 + 'Q140 ' + y * .6 + ' 153 ' + y + 'T172 ' + y * .4,
+        y > 0 ? '#24251e' : '#6e6b5e', .7);
+    });
+    stroke(g, 'M131 -5Q145 -11 156 -11', '#eae4cf', 1.5);
+    g.restore();
+
+    // Front cheek covers the blade exactly when its angle reaches the contact.
+    const jaw = 'M45 -1L46 -15L49 -21L54 -20L54 -11L60 -11L60 -21L64 -22L68 -18L66 -1L61 2Z';
+    form(g, jaw, brass(g, 42, 68), INK, 1.25);
+    hatch(g, jaw, [45, -10, 25, 15], 2.6, -.23, '#726d59', 41, .75);
+    const pivot = 'M-72 -5L-69 -25Q-67 -36 -58 -36Q-49 -36 -47 -25L-46 -5Z';
+    form(g, pivot, brass(g, -72, -46), INK, 1.4);
+    hatch(g, pivot, [-73, -31, 28, 30], 3, -.25, '#6a6654', 42, .72);
+    screw(g, -57, -25, 6.6, 6.1, -.68);
+    screw(g, 58, -5, 2.4, 1.8);
+  }
+
+  function drawLamp(g, lit) {
+    const top = 'M-121 7L-86 -18L-66 -23L99 -10L122 1L119 14L87 39L-89 26L-121 16Z';
+    const fascia = 'M-121 14L-90 24L87 36L86 62L-92 49L-122 38Z';
+    const end = 'M87 36L120 11L119 38L86 62Z';
+    woodFace(g, fascia, [-125, -2, 220, 78], 23, '#918775', '#454235');
+    woodFace(g, end, [85, -7, 44, 80], 24, '#5d594b', '#322f29');
+    woodFace(g, top, [-125, -43, 254, 93], 25, '#cdc3a8', '#8b8370');
+    stroke(g, 'M-121 19L-90 29L85 41L119 16M-119 35L-92 44L83 57', '#e0d4ba', 1.3);
+    stroke(g, 'M-121 22L-90 32L84 45L117 20M-91 47L84 60', '#3c392e', 1.1);
+    for (const [x, y] of [[-104, 12], [84, 31], [99, -3]]) screw(g, x, y, 3.9, 2.1);
+    for (const [x, y] of [[-95, 9], [94, 7]]) {
+      cylinder(g, x, y - 7, 10.5, 8, 3);
+      cylinder(g, x, y - 15, 6, 9, 2.5);
+      cylinder(g, x, y - 20, 9, 6, 3.4, true);
+      screw(g, x, y - 20, 7, 2.3);
+    }
+
+    // Cast porcelain foot with concentric mouldings and a turned brass collar.
+    const ceramic = 'M-65 9C-68 3 -63 -1 -57 -4Q-55 -13 -44 -15Q-32 -21 -32 -36Q-31 -42 -39 -46L38 -48Q29 -35 34 -27Q34 -19 46 -15Q58 -13 60 -5Q68 -2 65 7C62 25 -54 28 -65 9Z';
+    form(g, ceramic, gradient(g, -65, 0, 66, -4, [[0, '#585849'], [.15, '#a6a692'], [.35, '#f0ebd8'], [.5, '#d4d2bd'], [.69, '#b4b29e'], [.86, '#838571'], [1, '#514f42']]), INK, 1.7);
+    hatch(g, ceramic, [-68, -50, 32, 79], 2.9, -.45, '#797969', 90, .76);
+    hatch(g, ceramic, [29, -50, 42, 79], 2.4, .29, '#797869', 92, .72);
+    inside(g, ceramic, () => {
+      for (let y = -40; y < 16; y += 2.8) {
+        const r = y < -19 ? 34 : y < -4 ? 49 : 64;
+        stroke(g, 'M' + -r + ' ' + y + 'C' + (-r * .78) + ' ' + (y + 10) +
+          ' ' + (r * .77) + ' ' + (y + 13) + ' ' + r + ' ' + (y + 1), 'rgba(47,48,38,.52)', .7);
+      }
+    });
+    stroke(g, 'M-62 1C-55 18 55 20 63 2M-54 -9C-43 5 40 7 54 -7M-37 -29Q-6 -17 33 -26', '#424237', 1.65);
+    stroke(g, 'M-58 -2C-42 11 33 15 58 1M-30 -34Q-15 -30 -9 -31', '#fff7e2', 2);
+    cylinder(g, 0, -54, 41, 9, 8, true);
+    cylinder(g, 0, -91, 39, 35, 7);
+    const collar = 'M-40 -87Q-3 -73 40 -87L40 -60Q-1 -47 -40 -60Z';
+    hatch(g, collar, [-43, -90, 86, 47], 2.8, .2, '#675e4c', 43, .8);
+    hatch(g, collar, [16, -90, 28, 47], 3, -.75, '#5a5847', 44, .75);
+    for (let y = -86; y < -57; y += 6.8) {
+      stroke(g, 'M-38 ' + y + 'C-20 ' + (y + 10) + ' 22 ' + (y + 10) + ' 38 ' + (y + .5), '#69644f', .95);
+    }
+    cylinder(g, 0, -99, 43, 8, 7.5, true);
+    cylinder(g, 0, -111, 32, 12, 5.5);
+    for (let y = -110; y < -99; y += 4) stroke(g, 'M-30 ' + y + 'Q-7 ' + (y + 11) + ' 31 ' + (y - .5), INK, 1.3);
+
+    const glass = 'M-30 -109C-32 -127 -37 -142 -54 -165C-77 -197 -101 -222 -99 -260C-98 -299 -67 -330 -19 -335C23 -343 66 -326 85 -298C105 -270 101 -236 88 -209C76 -184 54 -163 43 -143Q32 -123 32 -110C22 -100 -17 -101 -30 -109Z';
+    const glassFill = lit ? [[0, '#aca183'], [.18, '#e2ce93'], [.45, '#fff0bc'], [.68, '#f3dda1'], [.86, '#d4be82'], [1, '#91866e']] :
+      [[0, '#94958a'], [.14, '#c8c8bb'], [.34, '#edebdd'], [.58, '#e2e0d2'], [.78, '#d2d1c3'], [.94, '#a1a397'], [1, '#737569']];
+    form(g, glass, gradient(g, -100, -200, 101, -214, glassFill), INK, 2);
+    inside(g, glass, () => {
+      // Bowed lines hug the curvature instead of laying a flat screen across the glass.
+      for (let i = 0; i < 24; i++) {
+        const d = i * 1.7;
+        stroke(g, 'M' + (-22 + d * .35) + ' ' + (-333 + d * .66) +
+          'C' + (-66 + d) + ' ' + (-328 + d) + ' ' + (-103 + d * .66) + ' ' + (-295 + d) + ' ' + (-96 + d * .81) + ' ' + (-251 + d * 1.65) +
+          'Q' + (-97 + d * .91) + ' ' + (-222 + d * .95) + ' ' + (-65 + d * .94) + ' ' + (-182 + d * 1.14),
+          'rgba(60,62,54,' + (.64 - i * .018) + ')', i % 4 === 0 ? 1.2 : .67);
+      }
+      for (let i = 0; i < 28; i++) {
+        const d = i * 1.62;
+        stroke(g, 'M' + (39 - d * .69) + ' ' + (-326 + d * .22) +
+          'C' + (95 - d * .6) + ' ' + (-305 + d * 1.3) + ' ' + (108 - d * .53) + ' ' + (-266 + d * 1.35) + ' ' + (87 - d * .54) + ' ' + (-215 + d * .8) +
+          'C' + (74 - d * .67) + ' ' + (-184 + d) + ' ' + (36 - d * .46) + ' ' + (-152 + d * .38) + ' ' + (30 - d * .28) + ' -107',
+          'rgba(62,62,52,' + (.69 - i * .016) + ')', i % 5 === 0 ? 1.23 : .72);
+      }
+      for (let i = 0; i < 9; i++) {
+        stroke(g, 'M' + (-57 + i * 2.8) + ' ' + (-170 + i * .8) + 'Q' + (-34 + i * 1.95) + ' -138 ' + (-27 + i * 2) + ' -110', '#868679', .73);
+      }
+      stipple(g, glass, [-102, -338, 206, 240], 10200, 340,
+        (u, v) => Math.min(.9, .055 + 2.1 * (Math.abs(u - .46) ** 2) + .17 * v ** 3), 'rgba(57,57,48,.58)');
+      // Specular bands left uninked in the plate.
+      form(g, 'M-81 -266Q-81 -299 -48 -313Q-66 -298 -73 -274L-76 -263Q-80 -258 -81 -266Z', '#faf7e9');
+      stroke(g, 'M-80 -253Q-80 -245 -77 -239M78 -279Q83 -268 82 -257', '#f9f5e6', 2.5);
+      form(g, 'M-25 -322Q-7 -331 14 -325Q-1 -325 -17 -320Z', '#f6f2e6');
+
+      // Blown stem, lead-in wires, glass bead and a continuous carbon filament.
+      const stem = 'M-20 -109Q-20 -119 -12 -127L-8 -150Q-13 -156 -9 -163Q-5 -166 -3 -171L-2 -194Q0 -199 3 -193L5 -169Q5 -165 10 -162Q15 -155 9 -150L13 -126Q21 -117 21 -108Q2 -102 -20 -109Z';
+      form(g, stem, 'rgba(199,198,181,.78)', '#55574c', 1.3);
+      stroke(g, 'M-15 -111L-7 -127L-3 -150L-6 -157M6 -148L9 -129L16 -115M-2 -172L-1 -193', '#f5efdb', 1.8);
+      stroke(g, 'M-13 -109L-6 -138L-8 -160L-25 -190L-28 -218M16 -108L7 -139L8 -159L29 -188L32 -219', '#4a4638', 1.6);
+      stroke(g, 'M1 -187L0 -239L-7 -252M0 -236L12 -247', '#827b65', .9);
+      const filament = 'M-28 -218C-32 -237 -33 -255 -25 -259C-17 -263 -11 -253 -6 -244Q-2 -235 2 -244C10 -259 17 -263 23 -258C33 -251 34 -230 32 -219';
+      if (lit) {
+        stroke(g, filament, '#f4bd52', 8);
+        stroke(g, filament, '#ae662d', 3.1);
+        stroke(g, filament, '#fff8d8', 1.8);
+      } else {
+        stroke(g, filament, '#35382f', 2.1);
+        stroke(g, 'M-26 -259Q-21 -261 -17 -255M18 -259Q23 -259 26 -254', '#797665', .9);
+      }
+      for (const [x, y] of [[-28, -218], [32, -219]]) oval(g, x, y, 2.2, 1.5, '#575546');
+      form(g, glass, grain);
+    });
+    stroke(g, 'M-30 -113Q-1 -102 31 -113M-30 -108Q-7 -97 31 -108', '#48483c', 1.3);
+  }
+
+  // Each object has its own die-cut paper margin, including the raised blade.
+  function printCutout(draw, bounds, margin) {
+    const [left, top, w, h] = bounds, scale = 1.7;
+    const src = surface(w, h, scale);
+    src.g.translate(-left, -top);
+    draw(src.g);
+    const { c, g } = surface(w, h, scale);
+    for (let i = 0; i < 20; i++) {
+      const a = i * Math.PI / 10;
+      const r = margin * (1 + Math.sin(a * 3) * .065 + Math.cos(a) * .09);
+      g.drawImage(src.c, Math.cos(a) * r, Math.sin(a) * r, w, h);
+    }
+    g.globalCompositeOperation = 'source-in';
+    g.fillStyle = '#faf5e8';
+    g.fillRect(0, 0, w, h);
+    g.globalCompositeOperation = 'source-over';
+    g.drawImage(src.c, 0, 0, w, h);
+    return { c, left, top, w, h };
+  }
+  const lamps = [false, true].map(lit => printCutout(g => drawLamp(g, lit), [-138, -353, 278, 432], 8));
+  const switches = Array.from({ length: 6 }, (_, angle) =>
+    printCutout(g => drawSwitch(g, 1 - angle / 5), [-138, -154, 280, 222], 6));
+
+  function position(x, y, scale, degrees = 0) { return { x, y, scale, angle: radians(degrees) }; }
+  function point(obj, x, y) {
+    const c = Math.cos(obj.angle), s = Math.sin(obj.angle);
+    return [obj.x + (x * c - y * s) * obj.scale, obj.y + (x * s + y * c) * obj.scale];
+  }
+  function paste(g, print, obj) {
+    g.save();
+    g.translate(obj.x, obj.y);
+    g.rotate(obj.angle);
+    g.scale(obj.scale, obj.scale);
+    g.shadowColor = 'rgba(41,35,24,.31)';
+    g.shadowOffsetX = 1;
+    g.shadowOffsetY = 2.1;
+    g.shadowBlur = 2;
+    g.drawImage(print.c, print.left, print.top, print.w, print.h);
+    g.restore();
+  }
+
+  const pages = [
+    { stock: '#739eab', lamp: position(350, 802, 1.38, -4), a: position(177, 1030, .98, -4), b: position(506, 1021, 1, 3) },
+    { stock: '#c7a25c', lamp: position(557, 507, .58, 6), a: position(289, 661, 1.78, -6), b: position(393, 979, 1.47, 4) },
+    { stock: '#8da47e', lamp: position(391, 791, 1.48, 3), a: position(178, 1027, .98, -4), b: position(506, 1023, 1.04, 1) }
+  ];
+
+  function graphPaper(g, page) {
+    g.fillStyle = '#f1ecdd';
+    g.fillRect(0, 0, W, H);
+    const r = random(1903 + page * 37);
+    for (let i = 0; i < 81; i++) {
+      const x = r() * W, y = r() * H, radius = 40 + r() * 135;
+      const wash = g.createRadialGradient(x, y, 0, x, y, radius);
+      wash.addColorStop(0, i % 3 ? 'rgba(149,125,76,.048)' : 'rgba(255,255,247,.31)');
+      wash.addColorStop(1, 'rgba(220,207,174,0)');
+      g.fillStyle = wash;
+      g.fillRect(x - radius, y - radius, radius * 2, radius * 2);
+    }
+    for (let i = -1; i < 42; i++) {
+      const x = 16 + i * 34, y = 9 + i * 34;
+      const ink = i % 5 === 0 ? 'rgba(84,99,94,.32)' : 'rgba(93,105,97,.26)';
+      stroke(g, 'M' + x + ' -2Q' + (x - 1.5) + ' 490 ' + (x + r() * 1.6 - .7) + ' 1283', ink, i % 5 ? .91 : 1.1);
+      stroke(g, 'M-2 ' + y + 'Q345 ' + (y + r() * 2.4) + ' 724 ' + (y - 1.3), ink, 1);
+    }
+    const fold = gradient(g, 0, 0, 33, 0, [[0, '#b6aa8d'], [.15, '#c5bca5'], [.33, '#e4dcca'], [.51, '#cfc6b1'], [.71, 'rgba(213,203,179,.38)'], [1, 'rgba(230,221,198,0)']]);
+    g.fillStyle = fold;
+    g.fillRect(0, 0, 34, H);
+    stroke(g, 'M13 0Q16 420 12 784T14 1280', '#f4ebd5', 1.2);
+    // The slight pressure variation belongs to the sheet and stays fixed in time.
+    g.fillStyle = grain;
+    g.fillRect(0, 0, W, H);
+  }
+
+  function ledgerScrap(g, x, y, w, h, angle, seed) {
+    g.save();
+    g.translate(x, y);
+    g.rotate(radians(angle));
+    const p = sheet(g, [[0, 2], [w - 4, 0], [w, h - 3], [w * .36, h], [-3, h - 3]], '#d9d0b9', seed, 2.5);
+    inside(g, p, () => {
+      const lines = [
+        ' (a + b) (a + c) = a + bc', '    a(a + b) = a',
+        '  x.   0  1  0  1  0  1', '  y.   0  0  1  1  0  0',
+        '   (x · y) + (x · z)', ' α.    x + xy = x'
+      ];
+      for (let i = 0; i <= h / 17 + 1; i++) {
+        lettering(g, lines[(i + seed) % lines.length], -9, i * 17 + 4, '12.7px ' + MONO, '#716a57');
+      }
+      stroke(g, 'M9 -1L9 ' + h + 'M13 0L13 ' + h, '#a09478', .9);
+      form(g, p, grain);
+    });
+    g.restore();
+  }
+
+  const fields = [
+    [[47, 351], [182, 344], [306, 329], [573, 315], [660, 322], [668, 444], [678, 577], [675, 704], [684, 853], [567, 868], [355, 889], [173, 901], [48, 907], [40, 753], [47, 631], [39, 481]],
+    [[-12, 367], [168, 347], [309, 353], [480, 336], [611, 348], [619, 478], [646, 617], [629, 723], [645, 810], [470, 827], [212, 807], [17, 838]],
+    [[44, 330], [227, 309], [373, 320], [495, 313], [673, 332], [674, 447], [697, 611], [692, 774], [687, 869], [500, 885], [371, 874], [156, 889], [34, 862], [48, 721], [32, 556]]
+  ];
+
+  function printedStock(g, page) {
+    const pts = fields[page], r = random(109 + page);
+    const p = sheet(g, pts, pages[page].stock, 270 + page, 3.3, 2);
+    inside(g, p, () => {
+      for (let i = 0; i < 250; i++) {
+        const x = r() * W, y = 300 + r() * 640, size = 5 + r() ** 2 * 45;
+        const wash = g.createRadialGradient(x, y, 0, x, y, size);
+        wash.addColorStop(0, i % 3 === 0 ? 'rgba(59,56,39,.087)' : 'rgba(254,243,208,.105)');
+        wash.addColorStop(1, 'rgba(254,243,208,0)');
+        g.fillStyle = wash;
+        g.fillRect(x - size, y - size, size * 2, size * 2);
+      }
+      stipple(g, p, [0, 300, 720, 640], 10500, 72 + page, () => .74, 'rgba(250,244,219,.53)');
+      // Dry ink breaks up at the extremities of the printed colour.
+      for (let i = 0; i < pts.length; i++) {
+        const a = pts[i], b = pts[(i + 1) % pts.length];
+        for (let k = 0; k < 92; k++) {
+          const t = r();
+          oval(g, mix(a[0], b[0], t) + (r() - .5) * 12, mix(a[1], b[1], t) + (r() - .5) * 12,
+            .35 + r() ** 2 * 2.6, .3 + r() * 1.3, 'rgba(248,237,213,.56)');
+        }
+      }
+    });
+  }
+
+  function pencilLoop(g, x, y, rx, ry, color, slant = 0) {
+    g.save();
+    g.translate(x, y);
+    g.rotate(slant);
+    g.scale(rx, ry);
+    const p = new Path2D('M.66 -.79C.12 -1.13 -.72 -1.02 -.96 -.39C-1.25 .45 -.56 1.04 .16 .99C.85 .98 1.17 .32 .94 -.34C.78 -.82 .27 -1.02 -.14 -.91');
+    // Restore scale before stroking to keep the pencil gauge independent of oval size.
+    const tr = g.getTransform();
+    g.restore();
+    const path = new Path2D();
+    const relative = g.getTransform().inverse().multiply(tr);
+    path.addPath(p, relative);
+    form(g, path, null, color, 2);
+  }
+
+  function plateBackground(index) {
+    const { c, g } = surface(W, H, 1.4);
+    graphPaper(g, index);
+    ledgerScrap(g, -86, 289, 252, 122, -9 + index * 3, 14);
+    ledgerScrap(g, 597, 680, 231, 245, 6 - index * 4, 25);
+    if (index === 1) {
+      sheet(g, [[235, 759], [672, 713], [714, 1061], [568, 1080], [311, 1090]], '#90a7a2', 300, 2.6);
+    } else {
+      sheet(g, [[22, 734], [228, 693], [616, 724], [656, 895], [306, 924], [48, 949]], index === 0 ? '#c5b488' : '#cdb990', 37);
+    }
+    printedStock(g, index);
+    if (index !== 1) {
+      // A torn strip of uncoated stock grounds the engraved lamp stand.
+      const pts = index === 0
+        ? [[40, 826], [163, 806], [251, 812], [365, 794], [509, 803], [680, 778], [684, 856], [485, 881], [218, 898], [48, 910]]
+        : [[40, 815], [183, 787], [342, 799], [472, 773], [594, 779], [691, 766], [690, 874], [481, 888], [221, 884], [34, 863]];
+      sheet(g, pts, index === 0 ? '#d5c7a5' : '#bdc5a3', 983, 2.6, .6);
+    }
+    // Mathematical marginalia on the loose leaf, using only specimen variables.
+    g.save();
+    g.translate(index === 1 ? 88 : 71, index === 1 ? 421 : 470);
+    g.rotate(radians(index === 1 ? -7 : -10));
+    lettering(g, index === 1 ? 'a · b' : 'a ∧ b', 0, 0, 'italic 32px ' + BOOK, 'rgba(35,49,44,.63)');
+    stroke(g, 'M-3 8Q27 5 66 7M4 13L38 10', 'rgba(37,49,44,.5)', 1.1);
+    g.restore();
+
+    const paper = sheet(g, [[22, 1166], [147, 1156], [279, 1160], [422, 1145], [438, 1230], [278, 1251], [152, 1247], [24, 1259]],
+      '#e4d8b8', 460 + index, 1.8);
+    inside(g, paper, () => {
+      stroke(g, 'M-7 1249L443 1222M-6 1253L443 1226', 'rgba(108,90,58,.36)', .8);
+    });
+    // Top running head: figure reference and governing equation.
+    lettering(g, 'Fig. ' + (index + 1) + '.', 50, 71, 'italic 31px ' + BOOK);
+    stroke(g, 'M151 59Q317 56.5 488 59', '#7b7666', .9);
+    lettering(g, 'L = A · B', 663, 67, '20px ' + MONO, '#4c4a3d', 'right');
+    return c;
+  }
+
+  const backgrounds = pages.map((_, i) => plateBackground(i));
+
+  const chits = new Map();
+  function titlePiece(str, middle) {
+    const key = (middle ? 'm' : 'v') + str;
+    if (chits.has(key)) return chits.get(key);
+    const w = middle ? 213 : 158, h = middle ? 119 : 154;
+    const { c, g } = surface(w + 16, h + 17, 1.6);
+    g.translate(6, 5);
+    const seed = str.charCodeAt(0);
+    const p = sheet(g, [[1, 5], [w * .47, 1], [w - 3, 2], [w, h * .64], [w - 2, h - 1], [w * .53, h - 2], [2, h]],
+      middle ? '#f8f4e8' : '#faf6e9', seed, 1.9, 2);
+    lettering(g, str, w / 2 - 1, h - (middle ? 22 : 24), 'bold ' + (middle ? 104 : 146) + 'px ' + BOOK,
+      middle ? RED : '#24231d', 'center');
+    form(g, p, grain);
+    // Flecks of unprinted fibre catch the eye inside the large black letterforms.
+    const r = random(881 + seed);
+    for (let i = 0; i < w * h / 29; i++) {
+      g.fillStyle = 'rgba(250,245,227,' + (.25 + r() * .51) + ')';
+      g.fillRect(r() * w, r() * h, .3 + r() * 1.1, .35 + r() * 1.5);
+    }
+    const result = { c, w: w + 16, h: h + 17 };
+    chits.set(key, result);
+    return result;
+  }
+
+  function headline(g, page, a, b, settle) {
+    const layout = [
+      [[67, 132, -6.3], [238, 156, 2], [483, 120, -2.5]],
+      [[67, 115, -3.7], [231, 163, -2.8], [479, 126, 5]],
+      [[78, 119, 3.8], [245, 150, -4.2], [480, 115, 3.3]]
+    ][page];
+    [page ? String(a) : 'A', 'and', page ? String(b) : 'B'].forEach((s, i) => {
+      const item = titlePiece(s, i === 1), [x, y, angle] = layout[i];
+      g.save();
+      g.translate(x + settle * (i % 2 ? -6 : 5), y - settle * (6 + i * 2));
+      g.rotate(radians(angle + settle * (i - 1) * 2.1));
+      g.drawImage(item.c, -6, -5, item.w, item.h);
+      g.restore();
+    });
+  }
+
+  // Rounded elbow paths retain a small fixed wobble between their corners.
+  function route(g, points, color, width, seed) {
+    const r = random(seed), p = new Path2D();
+    p.moveTo(...points[0]);
+    let last = points[0];
+    function reach(pt) {
+      const dx = pt[0] - last[0], dy = pt[1] - last[1], len = Math.hypot(dx, dy) || 1;
+      const n = (r() - .5) * Math.min(2.6, len / 9);
+      p.quadraticCurveTo((pt[0] + last[0]) / 2 - dy / len * n, (pt[1] + last[1]) / 2 + dx / len * n, ...pt);
+      last = pt;
+    }
+    for (let i = 1; i < points.length - 1; i++) {
+      const [x, y] = points[i], before = points[i - 1], after = points[i + 1];
+      const d1 = Math.hypot(x - before[0], y - before[1]) || 1;
+      const d2 = Math.hypot(after[0] - x, after[1] - y) || 1;
+      const radius = Math.min(13, d1 * .3, d2 * .3);
+      reach([x + (before[0] - x) / d1 * radius, y + (before[1] - y) / d1 * radius]);
+      last = [x + (after[0] - x) / d2 * radius, y + (after[1] - y) / d2 * radius];
+      p.quadraticCurveTo(x, y, ...last);
+    }
+    reach(points[points.length - 1]);
+    form(g, p, null, color, width);
+  }
+
+  function terminals(page) {
+    const { lamp, a, b } = pages[page];
+    return {
+      ll: point(lamp, -95, -11), lr: point(lamp, 94, -13),
+      al: point(a, -96, -18), ar: point(a, 93, -12),
+      bl: point(b, -96, -18), br: point(b, 93, -12)
+    };
+  }
+
+  const WIRE = '#9c542d', RETURN = '#484a3c';
+  function wiring(g, page) {
+    const { ll, lr, al, ar, bl, br } = terminals(page);
+    const xl = page === 1 ? 58 : 42, xr = page === 1 ? 666 : 674;
+    const cellY = page === 1 ? 758 : 930;
+    route(g, [ll, [xl, ll[1]], [xl, al[1]], al], RETURN, 4.4, 11);
+    const join = page === 1
+      ? [ar, [529, ar[1]], [529, 756], [168, 756], [168, bl[1]], bl]
+      : [ar, [335, ar[1]], [351, bl[1]], bl];
+    route(g, join, WIRE, 4.4, 47);
+    route(g, [br, [xr, br[1]], [xr, cellY + 8]], WIRE, 4.4, 73);
+    route(g, [[xr, cellY - 7], [xr, lr[1]], lr], WIRE, 4.4, 40);
+    stroke(g, 'M' + (xr - 17) + ' ' + (cellY - 7) + 'l34 -1', INK, 2.8);
+    stroke(g, 'M' + (xr - 8) + ' ' + (cellY + 8) + 'l16 -.5', INK, 5.4);
+    lettering(g, '+', xr - 34, cellY - 8, '20px ' + BOOK, INK, 'center');
+    lettering(g, '−', xr - 32, cellY + 16, '19px ' + BOOK, INK, 'center');
+  }
+
+  // Short exposed wire ends cross the white cut edges and meet the screw heads.
+  function bindingLeads(g, page) {
+    const pins = terminals(page), spec = pages[page];
+    for (const [id, dir, obj, ink] of [
+      ['ll', -1, spec.lamp, RETURN], ['lr', 1, spec.lamp, WIRE],
+      ['al', -1, spec.a, RETURN], ['ar', 1, spec.a, WIRE],
+      ['bl', -1, spec.b, WIRE], ['br', 1, spec.b, WIRE]
+    ]) {
+      const [x, y] = pins[id];
+      const length = Math.min(38 * obj.scale, id === 'bl' && page !== 1 ? 37 : 80);
+      route(g, [[x + dir * length, y], [x + dir * 9 * obj.scale, y], [x + dir * 4 * obj.scale, y + .7]], ink, 4.2, 79);
+      oval(g, x + dir * 3.1 * obj.scale, y + .3, 2.6 * obj.scale, 1.6 * obj.scale, '#c0af83', INK, .7);
+    }
+  }
+
+  function halo(g, growth) {
+    const spec = pages[2].lamp, [cx, cy] = point(spec, 0, -233);
+    g.save();
+    g.clip(wornEdge(fields[2], 272, 3.3));
+    g.translate(cx, cy);
+    g.scale(growth, growth);
+    const r = random(572), points = [];
+    for (let i = 0; i < 58; i++) {
+      const a = i * 2 * Math.PI / 58, radius = (i % 2 ? 156 : 178) + r() * 28;
+      points.push([Math.cos(a) * radius, Math.sin(a) * radius * .97]);
+    }
+    const disk = sheet(g, points, '#e6c979', 646, 2.5, .8);
+    stipple(g, disk, [-213, -213, 426, 426], 1950, 61, () => .7, 'rgba(137,96,47,.28)');
+    for (let i = 0; i < 30; i++) {
+      const a = i * 2 * Math.PI / 30 + r() * .08;
+      const start = 171 + r() * 20, end = start + 10 + r() * 28;
+      stroke(g, 'M' + (Math.cos(a) * start) + ' ' + (Math.sin(a) * start) +
+        'l' + (Math.cos(a + .03) * (end - start)) + ' ' + (Math.sin(a + .03) * (end - start)),
+        i % 3 ? '#746746' : '#a35935', i % 4 ? 1.6 : 2.8);
+    }
+    g.restore();
+  }
+
+  const glowPlate = (() => {
+    const { c, g } = surface(W, H, 1.3);
+    halo(g, 1);
+    return c;
+  })();
+
+  function label(g, name, val, x, y, angle) {
+    g.save();
+    g.translate(x, y);
+    g.rotate(radians(angle));
+    const p = sheet(g, [[-52, -24], [1, -26], [52, -25], [54, 13], [19, 16], [-53, 15]],
+      '#f5efdf', 65 + name.charCodeAt(0), 1.2, .9);
+    lettering(g, name, -40, 6, 'italic 30px ' + BOOK);
+    lettering(g, '=', -8, 5, '24px ' + BOOK, '#595544');
+    lettering(g, String(val), 20, 6, 'bold 29px ' + BOOK, val ? RED : INK);
+    form(g, p, grain);
+    g.restore();
+  }
+
+  function lampCaption(g, page, lit, amount) {
+    const spec = [
+      { label: [581, 464, 5], path: [[559, 480], [547, 502], [501, 502], [466, 537]] },
+      { label: [370, 361, -4], path: [[413, 374], [440, 374], [462, 396], [515, 396]] },
+      { label: [130, 617, -7], path: [[171, 611], [192, 610], [219, 582], [280, 582]] }
+    ][page];
+    g.save();
+    // Revealing the annotation in increments mimics a succession of drawn cels.
+    const [sx, sy] = spec.path[0], [ex, ey] = spec.path[3];
+    const reach = mix(sx, ex, amount);
+    g.beginPath();
+    g.rect(Math.min(sx, reach) - 4, Math.min(sy, ey) - 22, Math.abs(reach - sx) + 8, Math.abs(ey - sy) + 44);
+    g.clip();
+    route(g, spec.path, '#784335', 2.7, 116);
+    if (amount >= 1) oval(g, ex, ey, 4.2, 4, RED);
+    g.restore();
+    label(g, 'L', lit, ...spec.label);
+  }
+
+  function movementArrow(g, spec, phase) {
+    if (phase <= 0) return;
+    g.save();
+    g.translate(spec.x, spec.y);
+    g.rotate(spec.angle);
+    g.scale(spec.scale, spec.scale);
+    g.translate(-57, -25);
+    const a0 = -.76, a1 = mix(a0, -.01, phase), r = 184;
+    for (let a = a0; a < a1; a += .078) {
+      const p = new Path2D();
+      p.arc(0, 0, r + Math.sin(a * 17) * 1.1, a, Math.min(a + .04, a1));
+      form(g, p, null, RED, 1.55);
+    }
+    if (phase > .9) stroke(g, 'M178 -13L185 0L190 -14', RED, 2);
+    g.restore();
+  }
+
+  function specimenTable(g, a, b) {
+    g.save();
+    g.translate(490, 1138);
+    g.rotate(radians(3));
+    sheet(g, [[-3, -8], [176, -12], [181, 114], [82, 119], [0, 118]], '#e9e2cf', 615, 1.9);
+    const cols = [33, 85, 146];
+    ['A', 'B', 'L'].forEach((s, i) => lettering(g, s, cols[i], 14, 'italic bold 21px ' + BOOK, INK, 'center'));
+    stroke(g, 'M10 21Q86 19 165 21M114 -3L115 109', '#7f7763', 1.1);
+    stroke(g, 'M12 24L165 24', '#b0a58a', .75);
+    for (let row = 0; row < 4; row++) {
+      const aa = row >> 1, bb = row & 1, y = 43 + row * 21;
+      [aa, bb, aa & bb].forEach((v, col) => lettering(g, String(v), cols[col], y,
+        (col === 2 ? 'bold ' : '') + '17px ' + MONO, '#444438', 'center'));
+      if (aa === a && bb === b) {
+        stroke(g, 'M12 ' + (y - 5) + 'l8 -.5l-3 -3m3 3l-3 3', RED, 1.7);
+        stroke(g, 'M24 ' + (y + 4) + 'Q86 ' + (y + 1) + ' 156 ' + (y + 3), RED, 1.3);
+      }
+    }
+    g.restore();
+  }
+
+  function result(g, a, b, circleProgress) {
+    g.save();
+    g.translate(62, 1227);
+    g.rotate(radians(-2.8));
+    lettering(g, a + ' · ' + b + ' =', 0, 0, 'italic 63px ' + BOOK);
+    lettering(g, String(a & b), 262, -1, 'bold 66px ' + BOOK, a & b ? RED : INK, 'center');
+    if (circleProgress >= 1) {
+      pencilLoop(g, 263, -23, 41, 38, RED, -.16);
+    } else if (circleProgress > 0) {
+      const p = new Path2D();
+      p.ellipse(263, -23, 41, 38, -.16, -.95, -.95 + Math.PI * 2 * circleProgress);
+      form(g, p, null, RED, 2.1);
+    }
+    g.restore();
+    specimenTable(g, a, b);
+  }
+
+  function bladeStep(frame, start, end) {
+    return Math.min(5, Math.floor(clamp((frame - start) / (end - start), 0, 1) * 5));
+  }
+
+  function pageState(page, f) {
+    const armA = page === 0 ? 0 : page === 1 ? bladeStep(f, 60, 66) : 5;
+    const armB = page === 2 ? bladeStep(f, 116, 122) : 0;
+    const a = Number(armA === 5), b = Number(armB === 5);
+    return { armA, armB, a, b, lit: a & b };
+  }
+
+  function drawPage(g, page, f) {
+    const spec = pages[page], state = pageState(page, f);
+    const origin = [0, 54, 109][page];
+    const age = page === 0 && f >= 160 ? 0 : Math.max(0, f - origin);
+    const settle = age < 5 ? [1, .62, .23, -.13, .07][age] : 0;
+    g.drawImage(backgrounds[page], 0, 0, W, H);
+    if (state.lit) {
+      if (f === 122) halo(g, .84);
+      else g.drawImage(glowPlate, 0, 0, W, H);
+    }
+    headline(g, page, state.a, state.b, settle);
+    wiring(g, page);
+    paste(g, lamps[state.lit], spec.lamp);
+    paste(g, switches[state.armA], spec.a);
+    paste(g, switches[state.armB], spec.b);
+    bindingLeads(g, page);
+    if (page === 1) movementArrow(g, spec.a, clamp((f - 57) / 10, 0, 1));
+    if (page === 2 && f < 133) movementArrow(g, spec.b, clamp((f - 113) / 9, 0, 1));
+    lampCaption(g, page, state.lit, clamp((age + 1) / 14, 0, 1));
+    const labels = page === 1 ? [[214, 774, -5], [363, 1099, 3]] :
+      [[154, 1107, -5], [494, 1104, 2.5]];
+    label(g, 'A', state.a, ...labels[0]);
+    label(g, 'B', state.b, ...labels[1]);
+    const markAt = page === 2 ? 123 : page === 1 ? 67 : 18;
+    result(g, state.a, state.b, clamp((f - markAt) / 6, 0, 1));
+    g.save();
+    g.globalAlpha = .35;
+    g.fillStyle = grain;
+    g.fillRect(0, 0, W, H);
+    g.restore();
+  }
+
+  // The incoming leaf lies under the moving one. A printed reverse and a slanted
+  // crease travel with its free edge; both land on new positions on each exposure.
+  function turnPage(g, oldPage, newPage, f, amount) {
+    drawPage(g, newPage, f);
+    const t = amount * amount * (3 - 2 * amount);
+    const wave = Math.sin(Math.PI * t);
+    const edge = W + 20 - (W + 64) * t;
+    const high = edge + 70 * wave, low = edge - 66 * wave;
+    const span = 9 + 122 * wave;
+    const edgePath = 'M' + high + ' -4Q' + (edge - 15 * wave) + ' 610 ' + low + ' 1284';
+    const mask = new Path2D('M-5 -4L' + high + ' -4Q' + (edge - 15 * wave) + ' 610 ' + low + ' 1284L-5 1284Z');
+    g.save();
+    g.shadowColor = 'rgba(48,39,24,.34)';
+    g.shadowOffsetX = 9 * wave;
+    g.shadowBlur = 16 * wave;
+    form(g, mask, '#e9e1cb');
+    g.restore();
+    inside(g, mask, () => {
+      drawPage(g, oldPage, f);
+      const flap = new Path2D(edgePath + 'L' + (low - span * .87) + ' 1284Q' +
+        (edge - span * 1.26) + ' 583 ' + (high - span * .74) + ' -4Z');
+      const fill = gradient(g, edge - span, 640, edge + span * .18, 640, [
+        [0, '#bfb59d'], [.18, '#e6ddc7'], [.55, '#f6efdf'], [.84, '#dfd5be'], [1, '#c9bda3']
+      ]);
+      form(g, flap, fill, '#c9c0ac', 1);
+      inside(g, flap, () => {
+        for (let i = 0; i < 40; i++) {
+          const y = i * 34;
+          stroke(g, 'M' + (edge - span - 85) + ' ' + (y - 15 * wave) +
+            'Q' + edge + ' ' + (y + 4 * wave) + ' ' + (edge + 77) + ' ' + (y + 6 * wave), 'rgba(119,124,103,.21)', 1);
+        }
+        for (let i = 1; i < 6; i++) {
+          const v = i * span * .18;
+          stroke(g, 'M' + (high - v) + ' 0Q' + (edge - v * 1.14) + ' 650 ' + (low - v) + ' 1280', 'rgba(118,122,102,.21)', .85);
+        }
+        g.fillStyle = grain;
+        g.fillRect(edge - span - 100, 0, span + 230, H);
+      });
+    });
+    stroke(g, edgePath, '#f1ead7', 1.5);
+  }
+
+  let currentFrame = 0, painted = -1;
+  function paint(f) {
+    const sx = canvas.width / W, sy = canvas.height / H;
+    screen.setTransform(sx, 0, 0, sy, 0, 0);
+    screen.fillStyle = '#e7dfce';
+    screen.fillRect(0, 0, W, H);
+    // Sub-pixel registration shifts on twos, with a tiny overprint at the edges.
+    const r = random(7111 + Math.floor(f / 2) * 231);
+    screen.save();
+    screen.translate((r() - .5) * .85 - .5, (r() - .5) * .9 - .7);
+    screen.scale(1.002, 1.002);
+    if (f >= 160) turnPage(screen, 2, 0, f, (f - 159) / 9);
+    else if (f >= 109) drawPage(screen, 2, f);
+    else if (f >= 101) turnPage(screen, 1, 2, f, (f - 100) / 9);
+    else if (f >= 54) drawPage(screen, 1, f);
+    else if (f >= 46) turnPage(screen, 0, 1, f, (f - 45) / 9);
+    else drawPage(screen, 0, f);
+    screen.restore();
+    painted = f;
+  }
+
+  function fit() {
+    const rect = canvas.getBoundingClientRect(), dpr = Math.min(2, window.devicePixelRatio || 1);
+    canvas.width = Math.max(1, Math.round(rect.width * dpr));
+    canvas.height = Math.max(1, Math.round(rect.height * dpr));
+    paint(currentFrame);
+  }
+  fit();
+  window.addEventListener('resize', fit);
+  const start = performance.now();
+  function animate(now) {
+    const elapsed = Math.max(0, now - start);
+    currentFrame = Math.floor(elapsed * FPS / 1000 + 1e-8) % (PERIOD * FPS);
+    if (currentFrame !== painted) paint(currentFrame);
+    requestAnimationFrame(animate);
+  }
+  requestAnimationFrame(animate);
+})();
+
+</script>
+</body>
+</html>

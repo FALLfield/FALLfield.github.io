@@ -87,6 +87,9 @@
   </url><url>
     <loc>https://fallfield.github.io/categories/</loc>
   </url><url>
+    <loc>https://fallfield.github.io/fallart/</loc>
+    <priority>0</priority>
+  </url><url>
     <loc>https://fallfield.github.io/search/</loc>
   </url>
 </urlset>

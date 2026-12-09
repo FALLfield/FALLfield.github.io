@@ -1,0 +1,1087 @@
+<!doctype html>
+<html lang="zh-CN" data-reduced-motion-t="6">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>机械习作 · VIII</title>
+  <style>
+    * { box-sizing: border-box; }
+    html, body { width: 100%; height: 100%; margin: 0; }
+    body { display: grid; place-items: center; overflow: hidden; background: #080808; }
+    main { width: min(100vw, 56.25vh); aspect-ratio: 9 / 16; background: #090807; }
+    @supports (height: 100dvh) { main { width: min(100vw, 56.25dvh); } }
+    canvas { display: block; width: 100%; height: 100%; }
+    #unavailable { color: #d6c8a9; padding: 2em; font: 1rem serif; }
+  </style>
+  <script>
+/* FallArt 约定：URL 参数 ?t=<秒> 跳到该时间点并暂停；?t= 不带值或没有该参数时正常播放。
+   做法：接管 performance.now 与 requestAnimationFrame，用虚拟时钟从 0 快进到 t（不改 demo 自身逻辑）。 */
+(function () {
+  var q = new URLSearchParams(location.search);
+  if (!q.has('t')) return;
+  var raw = (q.get('t') || '').trim();
+  if (raw === '') return;
+  var target = parseFloat(raw);
+  if (!isFinite(target) || target < 0) return;
+  var STEP = 1000 / 30, targetMs = target * 1000;
+  var vnow = 0, frozen = false, cbs = new Map(), nextId = 1;
+  var nativeRAF = window.requestAnimationFrame.bind(window);
+  performance.now = function () { return vnow; };
+  if (window.Date) { var base = Date.now(); Date.now = function () { return base + vnow; }; }
+  window.requestAnimationFrame = function (cb) { var id = nextId++; cbs.set(id, cb); return id; };
+  window.cancelAnimationFrame = function (id) { cbs.delete(id); };
+  function runFrame() { var list = Array.from(cbs.values()); cbs.clear(); list.forEach(function (cb) { try { cb(vnow); } catch (e) { console.error(e); } }); }
+  function advance() {
+    if (vnow >= targetMs) { frozen = true; runFrame(); return; }
+    vnow = Math.min(targetMs, vnow + STEP);
+    runFrame();
+    setTimeout(advance, 0);
+  }
+  function start() { setTimeout(advance, 0); }
+  if (document.readyState === 'complete') start(); else window.addEventListener('load', start);
+})();
+
+</script>
+  <script>
+/* FallArt 约定：响应 prefers-reduced-motion。
+   系统开启「减弱动效」时：demo 停在代表帧（data-reduced-motion-t，默认 6 秒）并暂停；未开启时不改变 demo 行为。
+   做法与 seek.js 相同：接管 performance.now / requestAnimationFrame，用虚拟时钟从 0 快进到代表帧后冻结。
+   若 URL 带 ?t=<秒>（seek.js 接管），本脚本不介入。 */
+(function () {
+  var q = new URLSearchParams(location.search);
+  if (q.has('t') && (q.get('t') || '').trim() !== '') return;
+  var mq = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+  if (!mq || !mq.matches) return;
+  var attr = document.documentElement.getAttribute('data-reduced-motion-t');
+  var target = parseFloat(attr);
+  if (!isFinite(target) || target < 0) target = 6;
+  var STEP = 1000 / 30, targetMs = target * 1000;
+  var vnow = 0, cbs = new Map(), nextId = 1;
+  performance.now = function () { return vnow; };
+  window.requestAnimationFrame = function (cb) { var id = nextId++; cbs.set(id, cb); return id; };
+  window.cancelAnimationFrame = function (id) { cbs.delete(id); };
+  function runFrame() { var list = Array.from(cbs.values()); cbs.clear(); list.forEach(function (cb) { try { cb(vnow); } catch (e) { console.error(e); } }); }
+  function markPausedUI() {
+    // 统一把播放控件显示成暂停态（各 demo 的控件写法不同，这里按常见约定逐一设置）
+    try {
+      document.body.classList.add('paused');
+      var btns = document.querySelectorAll('#play, #playback, .play-toggle');
+      btns.forEach(function (b) {
+        b.classList.add('paused');
+        b.setAttribute('data-paused', 'true');
+        var zh = /[\u4e00-\u9fff]/.test(b.getAttribute('aria-label') || '');
+        var lab = zh ? '继续播放' : 'Play';
+        b.setAttribute('aria-label', lab); b.title = lab;
+      });
+      document.querySelectorAll('#status, .status, #live-label, #play-label').forEach(function (el) {
+        el.setAttribute('data-paused', '');
+        var leaf = el.children.length ? el.lastElementChild : el;
+        var t = (leaf.textContent || '').trim();
+        if (/^(Playing|Live|PLAYING)$/i.test(t)) leaf.textContent = 'Paused';
+        else if (/^(Pause|PAUSE)$/.test(t)) leaf.textContent = 'Still';
+      });
+    } catch (e) { console.error(e); }
+  }
+  function advance() {
+    if (vnow >= targetMs) { runFrame(); document.documentElement.setAttribute('data-reduced-motion', 'frozen'); markPausedUI(); return; }
+    vnow = Math.min(targetMs, vnow + STEP);
+    runFrame();
+    setTimeout(advance, 0);
+  }
+  function start() { setTimeout(advance, 0); }
+  if (document.readyState === 'complete') start(); else window.addEventListener('load', start);
+})();
+
+</script>
+
+
+
+</head>
+<body>
+  <main aria-label="十二秒钟表机械习作">
+    <canvas id="film" role="img" aria-label="暖铜镂空钟架、银色机芯与黑底金色怀表的循环微距动画"></canvas>
+    <p id="unavailable" hidden>此画面需要 WebGL 2。</p>
+  </main>
+<script>
+'use strict';
+// Millimetre-like model coordinates. Outward loops run counterclockwise.
+const Model = (() => {
+  const TAU = Math.PI * 2;
+  const mix = (a,b,t) => a + (b-a)*t;
+  const unit2 = (x,y) => { const l = Math.hypot(x,y) || 1; return [x/l,y/l]; };
+  const circle = (x,y,r,n=72) => Array.from({length:n}, (_,i) => {
+    const a=TAU*i/n;
+    return [x+r*Math.cos(a), y+r*Math.sin(a)];
+  });
+  const ellipse = (x,y,rx,ry,n=60) => circle(0,0,1,n).map(([u,v])=>[x+u*rx,y+v*ry]);
+  // Commands with six coordinates are cubic Beziers.
+  function outline(start, commands) {
+    const pts=[start];
+    for (const c of commands) {
+      if (c.length===2) { pts.push(c); continue; }
+      const [x,y]=pts[pts.length-1];
+      const length=Math.hypot(c[0]-x,c[1]-y)+Math.hypot(c[2]-c[0],c[3]-c[1])+Math.hypot(c[4]-c[2],c[5]-c[3]);
+      const n=Math.max(5, Math.min(35,Math.ceil(length/1.5)));
+      for(let i=1;i<=n;i++) {
+        const t=i/n, s=1-t;
+        pts.push([s*s*s*x+3*s*s*t*c[0]+3*s*t*t*c[2]+t*t*t*c[4],
+                  s*s*s*y+3*s*s*t*c[1]+3*s*t*t*c[3]+t*t*t*c[5]]);
+      }
+    }
+    if(Math.hypot(pts[0][0]-pts.at(-1)[0],pts[0][1]-pts.at(-1)[1])<1e-5) pts.pop();
+    return pts;
+  }
+  function place(points,x,y,angle=0,sx=1,sy=sx) {
+    const c=Math.cos(angle),s=Math.sin(angle);
+    return points.map(([u,v])=>[x+c*u*sx-s*v*sy,y+s*u*sx+c*v*sy]);
+  }
+  class Mesh {
+    constructor(scene,pose) {
+      this.scene=scene; this.pose=pose; this.length=0;
+      this.data=new Float32Array(24576);
+      scene.parts.push(this);
+    }
+    vertex(x,y,z,nx,ny,nz,mat,shade) {
+      if(this.length+8>this.data.length) {
+        const bigger=new Float32Array(this.data.length*2);
+        bigger.set(this.data); this.data=bigger;
+      }
+      let i=this.length; const d=this.data;
+      d[i++]=x; d[i++]=y; d[i++]=z; d[i++]=nx; d[i++]=ny; d[i++]=nz; d[i++]=mat; d[i++]=shade;
+      this.length=i;
+    }
+    tri(a,b,c) { this.vertex(...a);this.vertex(...b);this.vertex(...c); }
+    quad(a,b,c,d) { this.tri(a,b,c);this.tri(a,c,d); }
+  }
+  // A turned part is described by its actual radial section from bottom to top.
+  function turn(m,x,y,section,mat,n=112) {
+    let prior;
+    for(let j=1;j<section.length;j++) {
+      const [r0,z0]=section[j-1], [r1,z1,override]=section[j];
+      const [nr,nz]=unit2(z1-z0,r0-r1);
+      const id=override??mat;
+      for(let i=0;i<=n;i++){
+        const a=TAU*i/n,c=Math.cos(a),s=Math.sin(a);
+        const col=[[x+r0*c,y+r0*s,z0,nr*c,nr*s,nz,id,1],[x+r1*c,y+r1*s,z1,nr*c,nr*s,nz,id,1]];
+        if(i) m.quad(prior[0],col[0],col[1],prior[1]);
+        prior=col;
+      }
+    }
+  }
+  function disk(m,x,y,z,r,h,mat,b=.32,n=80) {
+    b=Math.min(b,r*.24,h*.7);
+    turn(m,x,y,[[r-b,z],[r,z+b*.5],[r,z+h-b],[r-b*.32,z+h-b*.24],[r-b,z+h],[0,z+h]],mat,n);
+  }
+  function bead(m,x,y,r,z,w,h,mat,n=128) {
+    const sec=[];
+    for(let i=0;i<=10;i++){
+      const a=Math.PI*i/10;
+      sec.push([r+w*Math.cos(a),z+h*Math.sin(a)]);
+    }
+    turn(m,x,y,sec,mat,n);
+  }
+  function signedArea(l) {
+    let a=0;
+    l.forEach(([x,y],i)=>{ const p=l[(i+1)%l.length]; a+=x*p[1]-y*p[0]; });
+    return a/2;
+  }
+  // Fill horizontal trapezoids between every pair of crossings, including bores.
+  function cap(m,loops,z,mat) {
+    const edges=[],ys=[];
+    for(const l of loops) l.forEach((p,i)=>{
+      const q=l[(i+1)%l.length]; ys.push(p[1]);
+      if(Math.abs(p[1]-q[1])>1e-8) edges.push([p,q,(q[0]-p[0])/(q[1]-p[1])]);
+    });
+    ys.sort((a,b)=>a-b);
+    const xv=(e,y)=>e[0][0]+(y-e[0][1])*e[2];
+    for(let j=1;j<ys.length;j++){
+      const a=ys[j-1],b=ys[j];
+      if(b-a<1e-7) continue;
+      const y=(a+b)*.5;
+      const active=edges.filter(([p,q])=>(p[1]>y)!==(q[1]>y)).sort((u,v)=>xv(u,y)-xv(v,y));
+      const v=(e,h)=>[xv(e,h),h,z,0,0,1,mat,1];
+      for(let k=1;k<active.length;k+=2) m.quad(v(active[k-1],a),v(active[k],a),v(active[k],b),v(active[k-1],b));
+    }
+  }
+  function plate(m,outer,holes,z,h,b,mat) {
+    const tops=[];
+    [outer,...holes].forEach((raw,j)=>{
+      const l=((signedArea(raw)>0)===(j===0))?raw:raw.slice().reverse();
+      const normals=l.map((p,i)=>{
+        const u=l[(i+l.length-1)%l.length],v=l[(i+1)%l.length];
+        const a=unit2(p[1]-u[1],u[0]-p[0]),d=unit2(v[1]-p[1],p[0]-v[0]);
+        const n=unit2(a[0]+d[0],a[1]+d[1]);
+        return [...n,1/Math.max(.5,n[0]*a[0]+n[1]*a[1])];
+      });
+      const ring=(ins,height,rad,up,shade)=>l.map(([x,y],i)=>{
+        const [nx,ny,k]=normals[i];
+        return [x-ins*nx*k,y-ins*ny*k,height,nx*rad,ny*rad,up,mat,shade];
+      });
+      const rings=[ring(0,z,1,0,.63),ring(0,z+h-b,1,0,.97),ring(b*.23,z+h-b*.38,.77,.64,1),ring(b,z+h,.32,.95,1)];
+      for(let k=1;k<rings.length;k++) for(let i=0;i<l.length;i++){
+        const v=(i+1)%l.length;
+        m.quad(rings[k-1][i],rings[k-1][v],rings[k][v],rings[k][i]);
+      }
+      tops.push(rings.at(-1).map(v=>v.slice(0,2)));
+    });
+    cap(m,tops,z+h,mat);
+  }
+  // Half-round moulding. Radius can vary along the curve, as on cast foliage.
+  function wire(m,line,z,r,mat,h=r) {
+    let prev;
+    line.forEach((p,i)=>{
+      const a=line[Math.max(0,i-1)],b=line[Math.min(line.length-1,i+1)];
+      const [nx,ny]=unit2(b[1]-a[1],a[0]-b[0]);
+      const f=typeof r==='function'?r(i/(line.length-1)):r;
+      const ht=typeof h==='function'?h(i/(line.length-1)):h;
+      const row=[];
+      for(let k=0;k<=6;k++){
+        const t=Math.PI*k/6, c=Math.cos(t),s=Math.sin(t);
+        row.push([p[0]+nx*c*f,p[1]+ny*c*f,z+s*ht,nx*c,ny*c,s,mat,1]);
+        if(prev && k) m.quad(prev[k-1],row[k-1],row[k],prev[k]);
+      }
+      prev=row;
+    });
+  }
+  return {TAU,mix,circle,ellipse,outline,place,Mesh,turn,disk,bead,plate,wire,cap,unit2};
+})();
+
+</script>
+<script>
+'use strict';
+const Horology = (() => {
+  const {TAU,circle,ellipse,outline,place,Mesh,turn,disk,bead,plate,wire}=Model;
+  const M={copper:0, ormolu:1, oxide:2, brass:3, steel:4, blue:5, silver:6,
+    ruby:7, black:8, engine:9, gold:10, enamel:11, chapter:12, ratchet:13, engraved:14, ink:15};
+  const scene=()=>({parts:[]});
+  function circleLine(m,x,y,r,z,w,mat,n=64) {
+    const p=circle(x,y,r,n); p.push(p[0]); wire(m,p,z,w,mat,w*.66);
+  }
+  function collar(m,x,y,z,r,mat=M.brass) {
+    turn(m,x,y,[[r*.86,z],[r,z+.35],[r,z+.7],[r*.92,z+1.05],[r*.62,z+1.05],[r*.54,z+.66]],mat,64);
+  }
+  function screw(m,x,y,z,r,angle,metal=M.steel) {
+    // Two raised cheeks bound a genuine recessed screwdriver slot.
+    disk(m,x,y,z,r*1.09,.35,M.oxide,.12,44);
+    disk(m,x,y,z+.26,r,.36,M.black,.1,44);
+    const gap=.093, a=Math.asin(gap);
+    for(let side=0;side<2;side++) {
+      const face=[];
+      for(let i=0;i<=32;i++){
+        const v=a+(Math.PI-2*a)*i/32+Math.PI*side;
+        face.push([r*.96*Math.cos(v),r*.96*Math.sin(v)]);
+      }
+      plate(m,place(face,x,y,angle),[],z+.55,Math.min(.74,r*.23),r*.075,metal);
+    }
+  }
+  function jewel(m,x,y,z,r) {
+    disk(m,x,y,z,r*1.19,.42,M.black,.16);
+    turn(m,x,y,[[r*1.16,z+.22],[r*1.13,z+.65],[r,z+1.08],[r*.86,z+1.08],[r*.8,z+.79]],M.gold,80);
+    turn(m,x,y,[[r*.85,z+.5],[r*.87,z+.93],[r*.73,z+1.44],[r*.5,z+1.79],[r*.24,z+1.73],[r*.15,z+1.39]],M.ruby,28);
+    disk(m,x,y,z+1.16,r*.19,.43,M.blue,.12,38);
+    disk(m,x,y,z+1.55,r*.072,.13,M.steel,.03,24);
+  }
+  function pivot(m,x,y,z,r,mat=M.ormolu) {
+    disk(m,x,y,z,r,1.1,mat,.44,64);
+    bead(m,x,y,r*.82,z+1.04,r*.08,.24,mat,72);
+    disk(m,x,y,z+.98,r*.51,.78,M.oxide,.27,48);
+    disk(m,x,y,z+1.6,r*.28,.49,mat,.19,40);
+  }
+  function gear(s,x,y,z,teeth,module,speed,phase,kind='open',mat=M.brass) {
+    const m=new Mesh(s,t=>[x,y,z,phase+speed*t]);
+    const r=teeth*module*.5, base=r-module*1.12, tip=r+module*.88;
+    const contour=[];
+    for(let k=0;k<teeth;k++){
+      for(const [f,rad] of [[0,base],[.16,base],[.27,r],[.36,tip],[.58,tip],[.69,r],[.81,base]]){
+        const a=TAU*(k+f)/teeth;
+        contour.push([rad*Math.cos(a),rad*Math.sin(a)]);
+      }
+    }
+    const h=kind==='pinion'?3.35:2.05, inner=r*(kind==='ratchet'?.78:.82);
+    plate(m,contour,[circle(0,0,inner,100)],0,h,Math.min(.32,module*.23),mat);
+    if(kind==='ratchet') {
+      disk(m,0,0,.18,inner+.25,1.64,M.ratchet,.5,112);
+      bead(m,0,0,r*.68,1.83,.29,.18,M.steel);
+      circleLine(m,0,0,r*.65,1.84,.085,M.oxide);
+      disk(m,0,0,1.74,r*.58,.45,M.ratchet,.16);
+      const sq=[[-1.65,-1.65],[1.65,-1.65],[1.65,1.65],[-1.65,1.65]];
+      plate(m,sq,[],2.1,.9,.18,M.steel);
+      for(let k=0;k<3;k++){
+        const a=TAU*k/3+.14;
+        screw(m,r*.415*Math.cos(a),r*.415*Math.sin(a),2.11,2.04,1.1-k*.62);
+      }
+    } else {
+      const n=kind==='pinion'?4:r>24?6:5;
+      const spoke=outline([-.093*r,.12*r],[
+        [-.095,.38,-.07,.67,-.16,.82],[-.11,.88],[.13,.88],
+        [.12,.77,.042,.73,.052,.6],[.074,.29,.104,.21,.11,.15]
+      ].map(v=>v.map(n=>n*r)));
+      for(let k=0;k<n;k++) plate(m,place(spoke,0,0,TAU*k/n),[],.22,h-.38,.29,mat);
+      disk(m,0,0,.04,r*.22,h+.2,mat,.47,64);
+      disk(m,0,0,h+.2,Math.max(1.14,r*.095),1.35,M.oxide,.22,48);
+      disk(m,0,0,h+1.42,Math.max(.62,r*.045),.42,M.steel,.16,36);
+      if(r>13) bead(m,0,0,inner+.62,h+.01,.27,.16,mat,104);
+    }
+    return r;
+  }
+  function hands(s,x,y,z,length,ang,rate,mat,minute=false) {
+    const m=new Mesh(s,t=>[x,y,z,ang-rate*t]);
+    const tip=minute?1:.94;
+    const p=outline([0,length*tip],[
+      [-.038*length,.81*length,-.065*length,.78*length,-.045*length,.745*length],
+      [-.022*length,.72*length,-.015*length,.70*length,-.016*length,.61*length],
+      [-.025*length,.11*length],[-.042*length,.075*length,-.037*length,-.074*length,0,-.085*length],
+      [.037*length,-.074*length,.042*length,.075*length,.025*length,.11*length],
+      [.016*length,.61*length],[.015*length,.70*length,.022*length,.72*length,.045*length,.745*length],
+      [.065*length,.78*length,.038*length,.81*length,0,length*tip]
+    ]);
+    plate(m,p,[],0,.72,.24,mat);
+    wire(m,[[0,length*.09],[0,length*.72],[0,length*tip]],.71,t=>.3*Math.sin(Math.PI*t)+.04,mat,.26);
+  }
+  function clockBridge(m,x,y,angle,L,width) {
+    // A pierced, tapering cast arm with twin C-scrolls and a leaf terminal.
+    const shape=outline([-7,-3],[
+      [-10,1,-9,5,-6.8,8],[-3,17,-3.4,24,-5,34],
+      [-6.6,45,-5,53,-9.2,62],[-12,68,-16,72,-16,80],
+      [-10,83,-6,80,-3.8,78],[0,76,6,82,15.5,80],
+      [16,73,11,69,8,62],[4.5,55,5,45,4.5,37],
+      [4,24,5,14,7,8],[10,3,8,-3,5,-5],[2,-7,-4,-7,-7,-3]
+    ]);
+    const cut1=outline([0,17],[[-2.5,25,-3,41,-1.2,47],[1.9,47,2.65,24,0,17]]);
+    const cut2=outline([-.6,54],[[-2.3,59,-4.6,67,-3.3,70],[-1.5,73,2.7,71,3,68],[3,63,1.4,57,-.6,54]]);
+    const transform=p=>place(p,x,y,angle,width,L/80);
+    plate(m,transform(shape),[cut1,cut2].map(transform),4.3,4.15,.83,M.copper);
+    for(const sign of [-1,1]) {
+      const vine=outline([3,20],[[5,33,2,48,5.5,57],[6.8,62,12.3,64,11.7,71],
+        [11.2,77.8,4.2,78.5,4.6,73.7],[4.9,70.3,8.6,70,8.5,73],[8.5,74,7.7,74.6,7.25,74.6]]);
+      const scroll=transform(vine.map(([u,v])=>[sign*u,v]));
+      wire(m,scroll,8.36,t=>(.21+1.16*Math.pow(Math.sin(Math.PI*t),.72))*width,M.ormolu,t=>.15+1.08*Math.sin(Math.PI*t));
+      const vein=outline([4.7,46],[[5.5,56,7.2,62,12.7,66],[15.5,69,15.1,74,14,75]]);
+      wire(m,transform(vein.map(([u,v])=>[u*sign,v])),8.38,t=>.1+.57*Math.sin(Math.PI*t),M.ormolu,.5);
+    }
+    pivot(m,x,y,8.43,4.6*width);
+  }
+  function tie(m,x,y,angle,L) {
+    const points=outline([-3.7,-1],[
+      [-5.1,2,-4.4,5,-2.5,8],[-1.1,15,-4.6,L*.67,-4.5,L-5],
+      [-8,L+2,-1,L+5,2,L+2],[8,L,2.3,L-7,2.2,L-9],
+      [1,L*.6,5,16,3.8,8],[7,2,3,-4,-1,-3.5]
+    ]);
+    plate(m,place(points,x,y,angle),[],3.4,2.95,.59,M.copper);
+    const rib=outline([-.6,5],[[2,15,-3,L*.74,-1.4,L-3]]);
+    wire(m,place(rib,x,y,angle),6.3,t=>.12+.64*Math.sin(Math.PI*t),M.ormolu,.51);
+    pivot(m,x,y,6.35,3.1);
+  }
+  function copperScene() {
+    const s=scene(),m=new Mesh(s);
+    turn(m,0,0,[[98,-11],[100,-9],[101,-5],[101,1],[100,3],[98,4.5],[96,4.7],[95,3.3],[90,3.3],[89,4.6],[87.3,4.2],[85.8,2],[85.8,-5],[87,-7]],M.copper,296);
+    bead(m,0,0,99.3,3.4,1.33,1.2,M.ormolu,296);
+    bead(m,0,0,88.4,4.04,1.2,1.01,M.ormolu,296);
+    turn(m,0,0,[[96,-23],[98,-21],[98,-17],[96,-16],[90,-16],[88,-17],[88,-20]],M.oxide,224);
+    // The arbors sit in different depth planes. Neighbours on each train
+    // share a module and travel at inversely proportional angular speeds.
+    const count=[60,32,50,28,44], angles=[2.44,1.02,-.44,-.4];
+    let x=-6,y=-19,velocity=.105,phase=.12;
+    const bearings=[];
+    for(let i=0;i<count.length;i++){
+      bearings.push([x,y]);
+      gear(s,x,y,-8,count[i],.94,velocity,phase,'open',i%2?M.ormolu:M.brass);
+      if(i===count.length-1) break;
+      const a=angles[i],d=.47*(count[i]+count[i+1]);
+      x+=d*Math.cos(a); y+=d*Math.sin(a);
+      phase=a+Math.PI+(Math.PI+(a-phase)*count[i])/count[i+1]; velocity*=-count[i]/count[i+1];
+    }
+    const rear=[[-47,-32,57],[3,-54,50],[43,-32,45],[48,14,41],[-47,22,31],[-7,65,35]];
+    rear.forEach(([u,v,n],i)=>gear(s,u,v,-17-(i%2)*1.9,n,.96,(i%2?-.14:.12),.24*i,'open',i%2?M.copper:M.oxide));
+    gear(s,-6,-19,-4.6,17,.82,-.18,.7,'pinion',M.oxide);
+    for(const [u,v] of [...bearings,[-47,-32],[3,-54],[48,14]]){
+      disk(m,u,v,-17,2.2,20.9,M.oxide,.27,32);
+    }
+    // A lower skeleton ring glints intermittently through the pierced frame.
+    turn(m,0,0,[[79,-12],[79.5,-11],[79,-10],[76.3,-10],[75.8,-10.7]],M.brass,200);
+    clockBridge(m,-6,-19,-.15,110,1.11);
+    clockBridge(m,-6,-19,2.27,93,.99);
+    clockBridge(m,-6,-19,-2.36,105,.95);
+    clockBridge(m,...bearings[1],1.06,60,.79);
+    clockBridge(m,...bearings[2],.56,44,.72);
+    clockBridge(m,...bearings[4],-.94,50,.8);
+    for(const [start,end] of [[1,0],[2,1],[3,2],[4,3]]){
+      const [px,py]=bearings[start], [qx,qy]=bearings[end];
+      tie(m,px,py,Math.atan2(px-qx,qy-py),Math.hypot(qx-px,qy-py));
+    }
+    tie(m,-47,-32,-1.26,42.97);
+    // Two asymmetric volutes brace the top-left spandrel of the clock.
+    const volute=outline([-62,62],[
+      [-55,65,-48,64,-44,58],[-41,53,-43,47,-47.1,47.7],
+      [-51.6,48.5,-50.5,53.9,-47.9,53.7],[-46.2,53.6,-46.1,51.6,-47.3,51.4]
+    ]);
+    wire(m,volute,4.6,t=>.25+2.24*(1-t)**.65,M.copper,t=>.21+1.62*(1-t));
+    const sprig=outline([-56,66],[
+      [-48,72,-41,69,-36.2,62.6],[-34.6,60,-34.1,58,-31.2,56]
+    ]);
+    wire(m,sprig,5.2,t=>.18+1.16*Math.sin(Math.PI*t),M.ormolu,.88);
+    for(let i=0;i<24;i++){
+      const a=TAU*i/24+.038,u=93.2*Math.cos(a),v=93.2*Math.sin(a);
+      if(i%2===0) {
+        collar(m,u,v,3.31,2.45,M.copper); screw(m,u,v,4.31,1.62,a+.7,M.ormolu);
+      } else {
+        const p=outline([-2,0],[[-.7,.3,-.32,1.02,0,1.4],[.32,1.02,.7,.3,2,0],[.7,-.3,.32,-1.02,0,-1.4],[-.32,-1.02,-.7,-.3,-2,0]]);
+        plate(m,place(p,u,v,a+Math.PI/2),[],3.31,.2,.09,M.oxide);
+      }
+    }
+    turn(m,-6,-19,[[9.3,8.4],[10.2,9.1],[10,10],[9.1,10.9],[7.5,10.9],[7.3,11.3],[6.3,11.8],[5,11.8]],M.ormolu,112);
+    hands(s,-6,-19,12.1,60,-1.83,.019,M.copper,true);
+    hands(s,-6,-19,13.06,44,2.58,.004,M.oxide);
+    pivot(m,-6,-19,13.9,3.33,M.ormolu);
+    return s;
+  }
+  function wheelBalance(s,x,y,z) {
+    const osc=t=>.66*Math.sin(t*TAU*1.5);
+    const b=new Mesh(s,t=>[x,y,z,osc(t)]);
+    turn(b,0,0,[[30.5,0],[31,.8],[30.7,2.15],[29.5,2.46],[27.8,2.08],[27.75,.1]],M.brass,152);
+    for(let i=0;i<3;i++) {
+      const a=TAU*i/3;
+      plate(b,place([[-1.7,1],[-.89,21],[-2.8,29],[2.7,29],[1.02,19],[1.9,1]],0,0,a),[],.61,1.4,.26,M.brass);
+    }
+    for(let i=0;i<12;i++){
+      const a=TAU*i/12;
+      disk(b,29.6*Math.cos(a),29.6*Math.sin(a),2.19,1.11,.47,M.gold,.16,32);
+    }
+    const spring=new Mesh(s,t=>[x,y,z+2.8,.16*osc(t),1+.024*Math.sin(t*TAU*1.5)]);
+    const p=[];
+    for(let i=0;i<=600;i++) {
+      const a=i/600*TAU*7.4,r=3.35+14.2*i/600;
+      p.push([r*Math.cos(a),r*Math.sin(a)]);
+    }
+    wire(spring,p,0,.215,M.blue,.49);
+  }
+  function silverScene() {
+    const s=scene(),m=new Mesh(s);
+    // The balance and centre openings overlap, so use a single swept aperture.
+    const aperture=outline([-62,39],[
+      [-61,62,-36,75,-14,61],[0,54,1,43,3,33],[10,25,22,28,25,10],
+      [32,-10,9,-24,-7,-20],[-21,-18,-21,-6,-32,-4],[-54,-4,-70,15,-62,39]
+    ]);
+    plate(m,circle(0,0,96.6,220),[aperture,circle(39,31,18.7,90)],-12,7.4,1.15,M.silver);
+    turn(m,0,0,[[94,-14],[97,-12],[97.4,-6.2],[96.8,-4.1],[95.4,-3.95],[95,-4.65]],M.silver,224);
+    turn(m,-29,30,[[35.4,-10],[35.4,-7.2],[34,-6.2],[32.4,-6.2],[32,-7.4]],M.brass,144);
+    gear(s,-3,4,-6.7,66,.84,.088,.3,'open',M.brass);
+    const meshAngle=Math.atan2(22.12,36.14);
+    const matingPhase=meshAngle+Math.PI+(Math.PI+(meshAngle-.3)*66)/35;
+    gear(s,33.14,26.12,-6.7,35,.84,-.088*66/35,matingPhase,'open',M.copper);
+    gear(s,-21,51,-8.8,34,1.13,.115,1.5,'open',M.brass);
+    gear(s,44,-13,-8.2,52,.91,-.12,.1,'open',M.brass);
+    wheelBalance(s,-29,30,-2.1);
+    const cock=outline([-87,31],[
+      [-88,40,-85,46,-81,49],[-61,46,-48,43,-33,45],[-18,47,-11,36,-17,25],
+      [-20,20,-27,18,-35,21],[-48,26,-68,22,-84,20],[-87,22,-87,27,-87,31]
+    ]);
+    plate(m,cock,[],3.9,4.25,.91,M.engraved);
+    jewel(m,-29,31,8.15,4.28);
+    screw(m,-78.1,34.2,8.18,3.6,-.37);
+    const regulator=outline([-31,32],[
+      [-32,38,-26.3,38.5,-25.9,33.4],[-26,27,-18,4,-14.6,-5.7],
+      [-14.5,-7.6,-16.8,-8,-17.5,-5.4],[-20,1,-29,24,-31,32]
+    ]);
+    plate(m,regulator,[],8.2,1.04,.27,M.steel);
+    jewel(m,-29,31,9.25,2.55);
+    // Hand-cut finger bridges broaden into the edge of the nickel-silver plate.
+    const fingers=[
+      {p:outline([-8,1],[[-8,8,-3,10,4,10.2],[23,11,36,15,56,19],[70,22,79,24,86,19],
+        [90,13,90,5.5,83,1.5],[63,-1.5,37,2,22,-2],[8,-5,-5,-11,-8,1]]),j:[0,1.2,5],bolt:[80,12,3.15]},
+      {p:outline([20,36],[[19,42,23,46,28,46],[40,47,52,50,64,51.8],[73,54,80,52,81,46],
+        [83,37,75,35,68,34],[51,33,40,31,29,30],[24,29.7,20,32,20,36]]),j:[28.6,38.3,4.8],bolt:[72.6,44,3.03]},
+      {p:outline([29,-22],[[29,-17,33,-13,38,-13],[51,-12,71,-8,79,-8.1],[88,-8.8,91,-18,84,-24],
+        [79,-29,61,-24.8,50,-26],[39,-27.4,30,-30.3,29,-22]]),j:[37.9,-20.4,3.58],bolt:[80.3,-16.6,2.85]}
+    ];
+    fingers.forEach((b,i)=>{
+      const [x,y,r]=b.j,[u,v,rs]=b.bolt;
+      plate(m,b.p,[],1.9,4.3,1.08,M.engraved);
+      jewel(m,x,y,6.22,r); screw(m,u,v,6.24,rs,-.83+.33*i);
+      if(i===0) jewel(m,33.5,7.25,6.22,3.6);
+    });
+    gear(s,-25,-42,-2.4,50,1.03,.055,.15,'ratchet',M.steel);
+    const windingPhase=2*Math.atan2(-3.6,51.37)+Math.PI+Math.PI/50-.15;
+    gear(s,26.37,-45.6,-2.4,50,1.03,-.055,windingPhase,'ratchet',M.steel);
+    for(const [x,y,r,a] of [[-73,-25,3.5,.55],[8,81,3.1,1.2],[51,-62,2.7,-.9],[-16,-82,3.1,.67],[-55,65,2.3,.9],[87,-34,2.7,.8],[-54,-57,2.25,-.56]]){
+      collar(m,x,y,-4.68,r*1.46,M.silver);
+      screw(m,x,y,-3.79,r,a);
+    }
+    // Index scale beside the regulator with alternating long and short divisions.
+    for(let i=0;i<29;i++){
+      const a=(-174+i*3.7)*Math.PI/180, r=38;
+      const p=[[r*Math.cos(a)-29,r*Math.sin(a)+30],[(r+(i%5===0?3.2:1.5))*Math.cos(a)-29,(r+(i%5===0?3.2:1.5))*Math.sin(a)+30]];
+      wire(m,p,-4.57,.13,M.ink,.04);
+    }
+    return s;
+  }
+  function onion(m) {
+    // Surface of revolution about the winding stem, with 36 cut flutes.
+    const rows=34, columns=288, rings=[];
+    for(let j=0;j<=rows;j++){
+      const v=j/rows,a=-1.12+2.58*v, y=124.3+10.5*Math.sin(a);
+      const ring=[];
+      for(let i=0;i<=columns;i++){
+        const t=i/columns*TAU, groove=(.5+.5*Math.cos(t*36))**1.7;
+        const r=(12.4-.97*groove)*Math.cos(a);
+        const dr= .97*1.7*18*Math.sin(36*t)*(.5+.5*Math.cos(t*36))**.7*Math.cos(a);
+        const c=Math.cos(t),s=Math.sin(t),dy=10.5*Math.cos(a),rs=-(12.4-.97*groove)*Math.sin(a);
+        ring.push([r*c,y,1+r*s,dy*(r*c+dr*s),-rs*r,dy*(r*s-dr*c),M.gold,1-.11*groove]);
+        if(i && j) m.quad(rings[j-1][i-1],ring[i-1],ring[i],rings[j-1][i]);
+      }
+      rings.push(ring);
+    }
+  }
+  function stem(m,y0,profile,mat) {
+    for(let j=1;j<profile.length;j++){
+      const [r1,h1]=profile[j-1],[r2,h2]=profile[j];
+      const [nr,ny]=Model.unit2(h2-h1,r1-r2);
+      let prev;
+      for(let i=0;i<=80;i++){
+        const a=TAU*i/80,c=Math.cos(a),s=Math.sin(a);
+        const col=[[r1*c,y0+h1,r1*s,nr*c,ny,nr*s,mat,1],[r2*c,y0+h2,r2*s,nr*c,ny,nr*s,mat,1]];
+        if(i) m.quad(prev[0],col[0],col[1],prev[1]); prev=col;
+      }
+    }
+  }
+  function pocketScene() {
+    const s=scene(),m=new Mesh(s);
+    turn(m,0,0,[[0,-14],[73,-14],[91,-11],[96,-8],[99.4,-3],[99.8,-.7],[99.2,0],[99.7,.8],
+      [99.1,3],[98,5.2],[96.8,7.3],[94.5,8.5],[93.4,8.45],[92.8,8.1]],M.gold,288);
+    bead(m,0,0,97.8,5.4,1.17,1.1,M.gold,288);
+    bead(m,0,0,95.3,8.18,.89,.66,M.gold,288);
+    const dome=[];
+    for(let i=0;i<=38;i++){
+      const u=i/38;
+      dome.push([94.4-36.2*u,8.2+8.2*(1-(1-u)**2.4)]);
+    }
+    turn(m,0,0,dome,M.engine,352);
+    turn(m,0,0,[[59.1,16.23],[58.7,16.86],[58.12,17.1],[57.5,16.9],[57.12,16.25],
+      [56.78,16.74],[56,16.78],[55.8,16.61]],M.gold,224);
+    turn(m,0,0,[[56.62,16.61],[37.4,16.61]],M.chapter,240);
+    turn(m,0,0,[[38.2,16.61],[37.85,17.04],[37.18,17.11],[36.7,16.71],[36.2,15.6],[36.1,14.85],[35.68,14.68]],M.gold,208);
+    disk(m,0,0,13.72,36.2,1.04,M.enamel,.17,184);
+    // A recessed seconds register sits below the main arbor.
+    turn(m,0,-18.8,[[9.7,14.77],[9.55,14.94],[9.18,15.02],[8.94,14.8]],M.gold,96);
+    hands(s,0,-18.8,15.05,7.7,1.14,TAU/60,M.blue,true);
+    pivot(m,0,-18.8,15.88,.75,M.gold);
+    hands(s,0,0,15.55,27,1.04,TAU/(12*3600),M.blue);
+    hands(s,0,0,16.42,34.4,-1.06,TAU/3600,M.blue,true);
+    turn(m,0,0,[[2.9,17.2],[3.02,17.53],[2.78,17.84],[2.22,18.15],[1.41,18.28],[.9,18.38],[0,18.4]],M.blue,72);
+    disk(m,0,0,18.34,.91,.34,M.gold,.13,40);
+    // Bow and pendant, with a grooved oval section and a separate winding bulb.
+    const bowSec=[[27,-1.5],[27.25,.2],[26.95,1.6],[26.3,2.54],[25.45,3],[24.7,3.12],[24.12,2.8],[23.85,2.45],
+      [23.4,2.94],[22.85,3.05],[22.2,2.75],[21.55,2],[21.04,.7],[20.95,-1],[21.6,-2.17],[23.1,-2.98],[25.55,-2.84],[27,-1.5]];
+    turn(m,0,138.8,bowSec,M.gold,232);
+    stem(m,96,[[5.1,0],[7.5,1.1],[8,2.3],[8,3.6],[6.2,4.3],[6.05,6.3],[7.4,6.8],[7.6,8],
+      [6.3,8.5],[6.2,11],[8.7,12],[9.2,14.4],[9.1,19.6],[7,22]],M.gold);
+    screw(m,0,111.1,8.6,1.65,-.64,M.gold);
+    onion(m);
+    const hinge=outline([-19,-94.8],[[-15,-100,-11,-100.7,-6,-100.7],[12,-100.7],[17,-100.6,21,-97.8,21,-95.4]]);
+    plate(m,hinge,[],-2.6,4.9,.88,M.gold);
+    return s;
+  }
+  return {copperScene,silverScene,pocketScene};
+})();
+
+</script>
+<script>
+'use strict';
+(() => {
+  const canvas=document.getElementById('film');
+  const gl=canvas.getContext('webgl2',{alpha:false,antialias:false,preserveDrawingBuffer:false,powerPreference:'high-performance'});
+  if(!gl) { canvas.hidden=true; document.getElementById('unavailable').hidden=false; return; }
+  const {TAU,mix}=Model, clamp=(x,a=0,b=1)=>Math.min(b,Math.max(a,x));
+  const smooth=x=>{const t=clamp(x);return t*t*(3-2*t);};
+  const norm=v=>{const d=Math.hypot(...v);return v.map(n=>n/d);};
+  const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
+  const dot=(a,b)=>a.reduce((v,n,i)=>v+n*b[i],0);
+  const sub=(a,b)=>a.map((v,i)=>v-b[i]);
+  function lookAt(eye,at,roll=0) {
+    const z=norm(sub(eye,at)),x=norm(cross([Math.sin(roll),Math.cos(roll),0],z)),y=cross(z,x);
+    return new Float32Array([x[0],y[0],z[0],0,x[1],y[1],z[1],0,x[2],y[2],z[2],0,-dot(x,eye),-dot(y,eye),-dot(z,eye),1]);
+  }
+  function mult(a,b) {
+    const out=new Float32Array(16);
+    for(let i=0;i<4;i++) for(let j=0;j<4;j++) for(let k=0;k<4;k++) out[i*4+j]+=a[k*4+j]*b[i*4+k];
+    return out;
+  }
+  const near=80,far=1300;
+  function perspective(fov) {
+    const f=1/Math.tan(fov*.5),d=near-far;
+    return new Float32Array([f*16/9,0,0,0,0,f,0,0,0,0,(far+near)/d,-1,0,0,2*far*near/d,0]);
+  }
+  function ortho(w,h,n,f) {
+    return new Float32Array([1/w,0,0,0,0,1/h,0,0,0,0,-2/(f-n),0,0,0,-(f+n)/(f-n),1]);
+  }
+  function program(vs,fs) {
+    const p=gl.createProgram();
+    for(const [type,src] of [[gl.VERTEX_SHADER,vs],[gl.FRAGMENT_SHADER,fs]]) {
+      const sh=gl.createShader(type);
+      gl.shaderSource(sh,src); gl.compileShader(sh);
+      if(!gl.getShaderParameter(sh,gl.COMPILE_STATUS)) throw Error(gl.getShaderInfoLog(sh));
+      gl.attachShader(p,sh);gl.deleteShader(sh);
+    }
+    gl.linkProgram(p);
+    if(!gl.getProgramParameter(p,gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(p));
+    const uniforms={};
+    for(let i=0;i<gl.getProgramParameter(p,gl.ACTIVE_UNIFORMS);i++){
+      const u=gl.getActiveUniform(p,i);uniforms[u.name]=gl.getUniformLocation(p,u.name);
+    }
+    return {p,u:uniforms};
+  }
+  const vertex=`#version 300 es
+    precision highp float;
+    layout(location=0) in vec3 position;
+    layout(location=1) in vec3 normal;
+    layout(location=2) in vec2 surface;
+    uniform mat4 camera,lightSpace;
+    uniform vec4 pose;
+    uniform float dilation;
+    out vec3 P,N,local,shadowPos;
+    out float occlusion;
+    flat out int material;
+    void main(){
+      float s=sin(pose.w),c=cos(pose.w);
+      mat2 r=mat2(c,s,-s,c);
+      P=vec3(r*position.xy*dilation,position.z)+pose.xyz;
+      N=normalize(vec3(r*normal.xy,normal.z));
+      local=position;
+      occlusion=surface.y;
+      material=int(surface.x+.5);
+      shadowPos=(lightSpace*vec4(P,1)).xyz*.5+.5;
+      gl_Position=camera*vec4(P,1);
+    }`;
+  const geometryProgram=program(vertex,`#version 300 es
+    precision highp float;
+    precision highp sampler2DShadow;
+    in vec3 P,N,local,shadowPos;
+    in float occlusion;
+    flat in int material;
+    out vec4 pixel;
+    uniform vec3 eye,key;
+    uniform float lamp,shot;
+    uniform sampler2D marks,wear,dial;
+    uniform sampler2DShadow shadows;
+    float hash(vec2 p) {
+      vec3 v=fract(vec3(p.xyx)*vec3(.1031,.1030,.0973));
+      v+=dot(v,v.yzx+33.33); return fract((v.x+v.y)*v.z);
+    }
+    float noise(vec2 p){
+      vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f);
+      return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+1.),f.x),f.y);
+    }
+    float boxLight(vec3 ray,vec3 dir,vec2 size,float softness){
+      dir=normalize(dir);
+      vec3 x=normalize(cross(vec3(0,1,0),dir)),y=cross(dir,x);
+      float d=dot(ray,dir);
+      vec2 uv=vec2(dot(ray,x),dot(ray,y))/max(.15,d);
+      vec2 edge=abs(uv)-size;
+      return (1.-smoothstep(-softness,softness,length(max(edge,0.))+min(max(edge.x,edge.y),0.)))*smoothstep(.1,.55,d);
+    }
+    vec3 reflection(vec3 r,float rough,vec3 pos){
+      // Finite studio cards move across the metal as both lens and lamp travel.
+      r=normalize(r+vec3(pos.xy*vec2(.0041,.0032),0));
+      float spread=.045+rough*.53;
+      vec3 env=mix(vec3(.053,.05,.048),vec3(.19,.225,.245),.5+.5*r.y);
+      env+=vec3(.17,.13,.09)*max(-r.x,0.);
+      env+=vec3(2.95,2.47,1.84)*boxLight(r,vec3(-.56+lamp,.5,.92),vec2(.255,.62),spread);
+      env+=vec3(.99,1.09,1.19)*boxLight(r,vec3(.66,.01,1),vec2(.135,.88),spread);
+      env+=vec3(1.47,1.0,.61)*boxLight(r,vec3(.15,-.94,.42),vec2(.84,.17),spread);
+      env+=vec3(.52,.53,.5)*boxLight(r,vec3(.05,1.,-.24),vec2(.66,.27),spread);
+      return env;
+    }
+    float visibility(vec3 n){
+      float bias=.00043+.00080*(1.-max(dot(n,key),0.));
+      vec2 e=vec2(1./1536.);
+      float sum=0.;
+      for(int i=0;i<8;i++){
+        float a=float(i)*2.399963;
+        vec2 off=vec2(cos(a),sin(a))*sqrt((float(i)+.5)/8.)*2.55*e;
+        sum+=texture(shadows,vec3(shadowPos.xy+off,shadowPos.z-bias));
+      }
+      return sum*.125;
+    }
+    void main(){
+      int m=material;
+      vec3 base=vec3(.75,.292,.097); float rough=.27;
+      if(m==1){base=vec3(.91,.48,.183);rough=.21;}
+      if(m==2){base=vec3(.31,.136,.061);rough=.43;}
+      if(m==3){base=vec3(.8,.494,.204);rough=.32;}
+      if(m==4){base=vec3(.73,.76,.79);rough=.18;}
+      if(m==5){base=vec3(.065,.115,.166);rough=.22;}
+      if(m==6 || m==14){base=vec3(.78,.767,.674);rough=.38;}
+      if(m==7){base=vec3(.37,.014,.071);rough=.14;}
+      if(m==8 || m==15){base=vec3(.041,.033,.031);rough=.39;}
+      if(m==9 || m==10 || m==12){base=vec3(.97,.634,.292);rough=m==9?.28:.21;}
+      if(m==11){base=vec3(.89,.85,.755);rough=.32;}
+      if(m==13){base=vec3(.46,.482,.508);rough=.29;}
+      vec3 n=normalize(N),v=normalize(eye-P);
+      vec2 p=local.xy+.16*local.z;
+      float grains=texture(wear,p*.055).r-.50;
+      float hairs=texture(wear,vec2(p.x*.024+p.y*.016,p.y*.58-p.x*.31)).g-.50;
+      float scuff=texture(wear,p*.022+vec2(.131,.321)).b;
+      float tarnish=noise(p*.068)*.67+noise(p*.48)*.33;
+      vec2 tangent=vec2(.67,.74);
+      vec2 slopes=vec2(grains*.104)+hairs*tangent*.15;
+      base*=.94+.12*tarnish+.24*grains+.19*hairs;
+      base*=1.-.085*smoothstep(.71,.88,tarnish);
+      rough+=grains*.09+.033*tarnish;
+      if(m!=7 && m!=11) {
+        base*=mix(.82,1.,scuff);
+        slopes+=vec2(.43,-.30)*(1.-scuff);
+      }
+      float r=max(.01,length(local.xy)),ang=atan(local.y,local.x);
+      vec2 er=local.xy/r, et=vec2(-er.y,er.x);
+      if(m==9){
+        float u=176.*ang+.37*sin(r*.91), w=(r-58.)*2.16+.0028*(r-74.)*(r-74.);
+        float a=u+w,b=u-w;
+        float aa=clamp(1.25-.12*max(fwidth(a),fwidth(b)),.13,1.);
+        vec2 grooves=vec2(sin(a),sin(b));
+        slopes+=aa*(.40*(grooves.x-grooves.y)*er+.44*(grooves.x+grooves.y)*et);
+        float valley=(1.-cos(a))*(1.-cos(b))*.25;
+        base*=1.-.24*valley*aa;
+      }
+      if(m==13 || m==12){
+        float snail=texture(wear,vec2(r*.79,ang*.19)).g-.5;
+        slopes+=er*(snail*.22+.043*sin(r*10.5)*clamp(1.-.2*fwidth(r*10.5),0.,1.));
+        base*=.93+.2*snail;
+      }
+      if(m==6){
+        vec2 pv=local.xy/7.;
+        pv.x+=.5*mod(floor(pv.y),2.);
+        vec2 cell=fract(pv)-.5;
+        slopes+=.039*normalize(cell+.0001)*sin(length(cell)*37.);
+      }
+      if(m==14 || m==11 || m==12){
+        vec2 uv=m==14?vec2(local.x,-local.y)/200.+.5:vec2(local.x,-local.y)/120.+.5;
+        float ink=m==14?texture(marks,uv).r:texture(dial,uv).r;
+        float relief=m==14?texture(marks,uv+vec2(.00065,-.00048)).r:ink;
+        base=mix(base,base*vec3(.039,.032,.033),ink*.96);
+        slopes+=vec2(1.,-.6)*(ink-relief)*.48;
+        rough+=ink*.15;
+      }
+      n=normalize(n+vec3(slopes,0)*(.38+.62*abs(n.z)));
+      float shade=visibility(normalize(N));
+      float ndl=max(0.,dot(n,key));
+      vec3 ref=reflection(reflect(-v,n),rough,P);
+      float f=pow(1.-max(0.,dot(v,n)),4.);
+      vec3 light=vec3(.12,.113,.105)+vec3(.265,.244,.216)*ndl;
+      vec3 color=base*(light*.56+ref*(.93-.41*rough)) + f*.14*ref;
+      if(m==11){
+        color=base*(vec3(.50,.48,.45)+vec3(.49,.46,.41)*ndl)+.04*ref;
+      }
+      if(m==7) {
+        float deep=pow(max(0.,dot(reflect(-v,n),normalize(vec3(.25,-.62,.8)))),8.);
+        color=vec3(.084,.0025,.033)+base*(.12+.48*ndl+1.4*deep)+ref*.097;
+      }
+      color*=mix(.39,1.,shade)*occlusion;
+      color*=mix(.84,1.02,smoothstep(-20.,8.,P.z));
+      if(shot<.5) color*=vec3(1.07,.843,.66);
+      // Store exposed linear light in a compact bounded form for the lens pass.
+      pixel=vec4(color/(1.+color),1);
+    }`);
+  const depthProgram=program(vertex,`#version 300 es
+    precision highp float;
+    void main(){}`);
+  const fullscreen=`#version 300 es
+    out vec2 uv;
+    void main(){
+      vec2 p=vec2((gl_VertexID<<1)&2,gl_VertexID&2);
+      uv=p;gl_Position=vec4(p*2.-1.,0.,1.);
+    }`;
+  const filmProgram=program(fullscreen,`#version 300 es
+    precision highp float;
+    in vec2 uv;
+    out vec4 pixel;
+    uniform sampler2D imageA,depthA,imageB,depthB;
+    uniform vec2 resolution;
+    uniform vec4 infoA,infoB;
+    uniform float dissolve,time;
+    float hash(vec2 p) {
+      vec3 q=fract(vec3(p.xyx)*vec3(.1031,.103,.0973));
+      q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);
+    }
+    vec3 backdrop(vec2 pos,vec4 info) {
+      vec2 q=pos+vec2(info.w*.008,0.);
+      if(info.x<.5) {
+        float cool=exp(-dot((q-vec2(.7,.58))*vec2(2.,2.3),(q-vec2(.7,.58))*vec2(2.,2.3))*1.9);
+        float amber=exp(-length((q-vec2(-.15,.94))*vec2(1.6,1.)));
+        return vec3(.013,.009,.007)+amber*vec3(.049,.028,.013)+cool*vec3(.062,.121,.147);
+      }
+      float pool=exp(-2.8*length((q-vec2(.24,.81))*vec2(1.,1.38)));
+      return vec3(.0025,.0024,.0026)+pool*vec3(.007,.0065,.006);
+    }
+    vec3 energy(sampler2D img,vec2 p,vec4 info){
+      vec4 c=texture(img,p);
+      vec3 light=c.rgb/max(vec3(.006),1.-c.rgb);
+      return mix(backdrop(p,info),light,c.a);
+    }
+    vec3 develop(sampler2D img,sampler2D depth,vec4 info){
+      float d=texture(depth,uv).r;
+      float dist=104000./(1300.-d*1220.);
+      float blur=clamp(abs(dist-info.y)*info.z,.28,3.2);
+      blur+=sin(dissolve*3.14159)*1.3;
+      vec2 texel=vec2(blur/resolution.y)*vec2(16./9.,1.)*(resolution.y/960.);
+      vec3 sum=energy(img,uv,info)*2.;
+      for(int i=0;i<8;i++){
+        float a=2.39996*float(i)+.67;
+        vec2 p=uv+vec2(cos(a),sin(a))*sqrt((.5+float(i))/8.)*texel;
+        sum+=energy(img,p,info);
+      }
+      return sum*.1;
+    }
+    vec3 filmic(vec3 x) {return clamp(x*(2.51*x+.03)/(x*(2.43*x+.59)+.14),0.,1.);}
+    void main(){
+      vec3 col=develop(imageA,depthA,infoA);
+      if(dissolve>0.) col=mix(col,develop(imageB,depthB,infoB),dissolve);
+      vec2 q=(uv-.5)*vec2(1.2,1.6);
+      col*=1.-.27*dot(q,q);
+      col=pow(filmic(col*.95),vec3(1./2.2));
+      float grain=hash(floor(uv*resolution)+mod(floor(time*24.),23.))-.5;
+      col+=grain*(.009+.012*sqrt(max(col.g,0.)));
+      pixel=vec4(col,1);
+    }`);
+
+  function paper(size) {
+    const c=document.createElement('canvas');
+    c.width=c.height=size;
+    return [c,c.getContext('2d')];
+  }
+  function textureFrom(canvas,repeat=false) {
+    const tex=gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D,tex);
+    gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA8,gl.RGBA,gl.UNSIGNED_BYTE,canvas);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
+    for(const p of [gl.TEXTURE_WRAP_S,gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D,p,repeat?gl.REPEAT:gl.CLAMP_TO_EDGE);
+    gl.generateMipmap(gl.TEXTURE_2D); return tex;
+  }
+  function wearMap() {
+    let seed=0x7a54b83;
+    const rand=()=>{seed=(Math.imul(1664525,seed)+1013904223)>>>0;return seed/4294967296;};
+    const [tile,c]=paper(512);
+    c.fillStyle='#fff';c.fillRect(0,0,512,512);
+    for(let i=0;i<1700;i++){
+      const a=(i%5===0?rand()*TAU:.56+(rand()-.5)*.32);
+      const x=rand()*512,y=rand()*512,len=1+rand()**3*49;
+      c.strokeStyle='rgba(20,20,20,'+(.11+rand()*.7)+')';
+      c.lineWidth=.31+rand()*.76;
+      c.beginPath();c.moveTo(x,y);c.quadraticCurveTo(x+Math.cos(a+.08)*len*.5,y+Math.sin(a+.08)*len*.5,x+Math.cos(a)*len,y+Math.sin(a)*len);c.stroke();
+    }
+    const im=c.getImageData(0,0,512,512);
+    for(let i=0;i<im.data.length;i+=4){
+      const score=im.data[i],r=rand(),g=rand();
+      im.data[i]=80+96*r;im.data[i+1]=42+172*g;im.data[i+2]=score;
+    }
+    c.putImageData(im,0,0); return textureFrom(tile,true);
+  }
+  function dialMap() {
+    const [tile,c]=paper(1536),k=tile.width/120;
+    c.fillStyle='black';c.fillRect(0,0,tile.width,tile.height);
+    c.setTransform(k,0,0,k,tile.width/2,tile.height/2);
+    c.strokeStyle=c.fillStyle='white';
+    const ring=(r,w,x=0,y=0)=>{
+      c.lineWidth=w;c.beginPath();c.arc(x,y,r,0,TAU);c.stroke();
+    };
+    ring(55.55,.45);ring(54.93,.12);ring(41.83,.47);ring(39.28,.44);
+    const divisions=(r,long,short,count)=>{
+      for(let i=0;i<count;i++){
+        c.save();c.rotate(TAU*i/count);c.fillRect(i%5===0?-.31:-.14,-r,i%5===0?.62:.28,i%5===0?long:short);c.restore();
+      }
+    };
+    divisions(41.8,2.5,2.5,60);
+    const roman=['XII','I','II','III','IIII','V','VI','VII','VIII','IX','X','XI'];
+    c.font='bold 12.5px "Times New Roman", Georgia, serif';c.textAlign='center';c.textBaseline='middle';
+    roman.forEach((label,i)=>{
+      c.save();c.rotate(TAU*i/12);c.translate(0,-48.33);c.scale(.87,1);c.fillText(label,0,0);c.restore();
+    });
+    c.fillStyle=c.strokeStyle='#b7b7b7';
+    divisions(35.55,1.72,.76,60);
+    c.font='italic 2.7px Georgia, serif';c.fillText('Nº 000',0,-11.8);
+    c.save();c.translate(0,18.8);
+    ring(8.62,.105);divisions(8.46,1.23,.59,60);
+    c.font='2.38px Georgia, serif';
+    for(let i=0;i<6;i++){
+      const a=TAU*i/6;
+      c.fillText(i===0?'60':String(i*10),6.1*Math.sin(a),-6.1*Math.cos(a));
+    }
+    c.restore();return textureFrom(tile);
+  }
+  function engravedMap() {
+    const [tile,c]=paper(1536),k=tile.width/200;
+    c.fillStyle='black';c.fillRect(0,0,tile.width,tile.height);
+    c.setTransform(k,0,0,k,tile.width/2,tile.height/2);
+    c.fillStyle='white';c.strokeStyle='#d9d9d9';c.textAlign='center';c.textBaseline='middle';
+    function lettering(txt,x,y,size,a=0) {
+      c.save();c.translate(x,-y);c.rotate(-a);c.font='italic '+size+'px "Times New Roman", serif';
+      c.fillText(txt,0,0);c.restore();
+    }
+    lettering('Nº 000',17.2,4.6,4.55,.116);
+    lettering('00 / 00',51.1,40.3,3.9,.14);
+    lettering('A  ·  B',60.5,-17.2,3.05,.062);
+    function flourish(x,y,length,width,a) {
+      c.save();c.translate(x,-y);c.rotate(a);
+      c.lineWidth=.15;
+      for(const sign of [-1,1]) {
+        c.beginPath();c.moveTo(0,0);
+        c.bezierCurveTo(length*.22,sign*width,length*.58,-sign*width,length,0);c.stroke();
+        c.beginPath();c.moveTo(length*.27,0);
+        c.bezierCurveTo(length*.38,sign*width*1.25,length*.53,sign*width*.6,length*.47,sign*width*.26);
+        c.bezierCurveTo(length*.43,0,length*.43,sign*width*.66,length*.49,sign*width*.65);c.stroke();
+      }
+      c.restore();
+    }
+    flourish(-69,34.8,29,5.8,.078);
+    flourish(42,7.4,29,4.15,-.1);
+    flourish(37,38.9,5,2,-.14);
+    return textureFrom(tile);
+  }
+  const wear=wearMap(),dial=dialMap(),marks=engravedMap();
+  function upload(s) {
+    s.parts.forEach(m=>{
+      m.vao=gl.createVertexArray();gl.bindVertexArray(m.vao);
+      gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());
+      gl.bufferData(gl.ARRAY_BUFFER,m.data.subarray(0,m.length),gl.STATIC_DRAW);
+      [[0,3,0],[1,3,12],[2,2,24]].forEach(([i,n,off])=>{
+        gl.enableVertexAttribArray(i);gl.vertexAttribPointer(i,n,gl.FLOAT,false,32,off);
+      });
+      m.count=m.length/8;m.data=null;
+    });
+    gl.bindVertexArray(null);return s;
+  }
+  const scenes=[Horology.copperScene,Horology.silverScene,Horology.pocketScene].map(build=>upload(build()));
+  function attachTexture(w,h,depth,compare=false) {
+    const t=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,t);
+    gl.texImage2D(gl.TEXTURE_2D,0,depth?gl.DEPTH_COMPONENT24:gl.RGBA8,w,h,0,
+      depth?gl.DEPTH_COMPONENT:gl.RGBA,depth?gl.UNSIGNED_INT:gl.UNSIGNED_BYTE,null);
+    const filter=depth&&!compare?gl.NEAREST:gl.LINEAR;
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,filter);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,filter);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+    if(compare) gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_COMPARE_MODE,gl.COMPARE_REF_TO_TEXTURE);
+    return t;
+  }
+  function target(w,h,shadowOnly=false) {
+    const fb=gl.createFramebuffer();gl.bindFramebuffer(gl.FRAMEBUFFER,fb);
+    const depth=attachTexture(w,h,true,shadowOnly);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.DEPTH_ATTACHMENT,gl.TEXTURE_2D,depth,0);
+    let image;
+    if(shadowOnly){
+      gl.drawBuffers([gl.NONE]);gl.readBuffer(gl.NONE);
+    } else {
+      image=attachTexture(w,h,false);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,image,0);
+    }
+    if(gl.checkFramebufferStatus(gl.FRAMEBUFFER)!==gl.FRAMEBUFFER_COMPLETE) throw Error('Incomplete lens framebuffer');
+    return {fb,depth,image};
+  }
+  const shadow=target(1536,1536,true);
+  let frames=[],needsFrame=true;
+  function resize(){
+    const rect=canvas.getBoundingClientRect(),w=Math.max(9,Math.min(945,Math.round(rect.width*Math.min(devicePixelRatio*1.15,2.3))));
+    const h=Math.round(w*16/9);
+    if(w===canvas.width&&h===canvas.height&&frames.length) return;
+    canvas.width=w;canvas.height=h;
+    for(const f of frames){
+      gl.deleteFramebuffer(f.fb);gl.deleteTexture(f.image);gl.deleteTexture(f.depth);
+    }
+    frames=[target(w,h),target(w,h)];
+    needsFrame=true;
+  }
+  function bind(unit,texture) {
+    gl.activeTexture(gl.TEXTURE0+unit);gl.bindTexture(gl.TEXTURE_2D,texture);
+  }
+  function drawParts(s,pg,t) {
+    for(const part of s.parts){
+      const [x,y,z,a,scale=1]=part.pose?part.pose(t):[0,0,0,0];
+      gl.uniform4f(pg.u.pose,x,y,z,a);gl.uniform1f(pg.u.dilation,scale);
+      gl.bindVertexArray(part.vao);gl.drawArrays(gl.TRIANGLES,0,part.count);
+    }
+  }
+  function lens(index,t){
+    let at,axis,height,roll,aperture,fov;
+    if(index===0){
+      const u=smooth((t+.55)/5.3);
+      at=[mix(-38,-24,u),mix(26,16,u),5.4];
+      axis=[mix(-.39,-.21,u),mix(.25,.18,u),1];
+      height=mix(181,155,u);roll=mix(-.118,-.065,u);aperture=.077;fov=.477;
+    }else if(index===1){
+      const u=smooth((t-4)/4.9);
+      at=[mix(-15.5,8.5,u),mix(12,-8.4,u),4.45];
+      axis=[mix(-.25,.06,u),mix(.28,.15,u),1];
+      height=mix(157,184,u);roll=mix(-.068,.049,u);aperture=.083;fov=.445;
+    }else{
+      const u=smooth((t-8.06)/3.43);
+      at=[mix(-4,.3,u),mix(13,32,u),6];
+      axis=[mix(.26,.046,u),mix(.19,.06,u),1];
+      height=mix(290,414,u);roll=mix(.096,.008,u);aperture=.025;fov=.435;
+    }
+    const dist=height/(2*Math.tan(fov*.5));
+    axis=norm(axis);
+    const eye=at.map((v,i)=>v+axis[i]*dist);
+    return {eye,matrix:mult(perspective(fov),lookAt(eye,at,roll)),info:[index,dist,aperture,Math.sin(TAU*t/12)]};
+  }
+  function photograph(index,t,f) {
+    const pg=geometryProgram,cam=lens(index,t),phase=t*TAU/12;
+    const lamp=.144*Math.sin(phase-.25);
+    const light=norm([-.66+lamp,.72+.06*Math.cos(phase),.97]);
+    const center=[0,index===2?30:0,-2],lightEye=center.map((v,i)=>v+light[i]*270);
+    const ls=mult(ortho(126,index===2?151:123,110,425),lookAt(lightEye,center));
+    gl.enable(gl.DEPTH_TEST);gl.depthFunc(gl.LEQUAL);
+    gl.bindFramebuffer(gl.FRAMEBUFFER,shadow.fb);gl.viewport(0,0,1536,1536);
+    gl.clear(gl.DEPTH_BUFFER_BIT);gl.useProgram(depthProgram.p);
+    gl.uniformMatrix4fv(depthProgram.u.camera,false,ls);drawParts(scenes[index],depthProgram,t);
+    gl.bindFramebuffer(gl.FRAMEBUFFER,f.fb);gl.viewport(0,0,canvas.width,canvas.height);
+    gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
+    gl.useProgram(pg.p);gl.uniformMatrix4fv(pg.u.camera,false,cam.matrix);
+    gl.uniformMatrix4fv(pg.u.lightSpace,false,ls);
+    gl.uniform3fv(pg.u.eye,cam.eye);gl.uniform3fv(pg.u.key,light);
+    gl.uniform1f(pg.u.lamp,lamp);gl.uniform1f(pg.u.shot,index);
+    bind(0,marks);gl.uniform1i(pg.u.marks,0);bind(1,wear);gl.uniform1i(pg.u.wear,1);
+    bind(2,dial);gl.uniform1i(pg.u.dial,2);bind(3,shadow.depth);gl.uniform1i(pg.u.shadows,3);
+    drawParts(scenes[index],pg,t);return cam.info;
+  }
+  function expose(t) {
+    resize();
+    let a=0,b=0,fade=0;
+    if(t>=11.54){a=2;b=0;fade=smooth((t-11.54)/.46);}
+    else if(t>=8.82){a=2;}
+    else if(t>=8.06){a=1;b=2;fade=smooth((t-8.06)/.76);}
+    else if(t>=4.72){a=1;}
+    else if(t>=4.04){a=0;b=1;fade=smooth((t-4.04)/.68);}
+    const primary=photograph(a,t,frames[0]);
+    const secondary=fade>0?photograph(b,b===0?t-12:t,frames[1]):primary;
+    const second=frames[fade>0?1:0],pg=filmProgram;
+    gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.disable(gl.DEPTH_TEST);gl.bindVertexArray(null);
+    gl.useProgram(pg.p);
+    for(const [unit,tex,name] of [[0,frames[0].image,'imageA'],[1,frames[0].depth,'depthA'],[2,second.image,'imageB'],[3,second.depth,'depthB']]){
+      bind(unit,tex);gl.uniform1i(pg.u[name],unit);
+    }
+    gl.uniform4fv(pg.u.infoA,primary);gl.uniform4fv(pg.u.infoB,secondary);
+    gl.uniform2f(pg.u.resolution,canvas.width,canvas.height);
+    gl.uniform1f(pg.u.dissolve,fade);gl.uniform1f(pg.u.time,t);
+    gl.drawArrays(gl.TRIANGLES,0,3); needsFrame=false;
+  }
+  // All part poses are analytic. Present the settled exposure immediately while
+  // the supplied clock advances through its intermediate virtual timestamps.
+  const raw=new URLSearchParams(location.search).get('t')?.trim();
+  const requested=raw?parseFloat(raw):NaN;
+  const poster=raw?(Number.isFinite(requested)&&requested>=0?requested:null):
+    (matchMedia('(prefers-reduced-motion: reduce)').matches?Number(document.documentElement.dataset.reducedMotionT):null);
+  const origin=performance.now(); let previous=-1;
+  function frame(stamp) {
+    const elapsed=Math.max(0,(stamp-origin)/1000);
+    const t=(poster===null?elapsed:Math.max(poster,elapsed))%12;
+    if(needsFrame || t!==previous) {expose(t);previous=t;}
+    requestAnimationFrame(frame);
+  }
+  window.addEventListener('resize',()=>{needsFrame=true; if(previous>=0) expose(previous);});
+  requestAnimationFrame(frame);
+})();
+
+</script>
+</body>
+</html>
