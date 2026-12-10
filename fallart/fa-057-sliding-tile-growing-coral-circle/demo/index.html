@@ -1,0 +1,651 @@
+<!doctype html>
+<html lang="en" data-reduced-motion-t="6">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f0efed">
+  <title>Workflow study</title>
+  <style>
+:root {
+  color-scheme: light;
+  --paper: #f0efed;
+  --ink: #10110e;
+  font-family: "Helvetica Neue", Helvetica, Arial, sans-serif;
+  color: var(--ink);
+  background: #e2e1dd;
+  font-synthesis: none;
+  -webkit-font-smoothing: antialiased;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  width: 100%;
+  height: 100vh;
+  height: 100dvh;
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+}
+.frame {
+  width: min(100vw, 56.25vh);
+  width: min(100vw, 56.25dvh);
+  aspect-ratio: 9 / 16;
+  overflow: hidden;
+  position: relative;
+  background: var(--paper);
+}
+.stage {
+  width: 720px;
+  height: 1280px;
+  position: absolute;
+  top: 0;
+  left: 0;
+  overflow: hidden;
+  transform-origin: top left;
+  isolation: isolate;
+}
+canvas { display: block; width: 720px; height: 1280px; }
+.intro, .cycle {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+h1, h2, p { margin: 0; }
+h1, h2, .intro p, .cycle-caption { font-weight: 500; }
+h1 {
+  position: absolute;
+  top: 129px;
+  left: 27px;
+  font-size: 126px;
+  line-height: .865;
+  letter-spacing: -.078em;
+}
+.intro p, .cycle-caption {
+  position: absolute;
+  left: 376px;
+  font-size: 29px;
+  line-height: 1.14;
+  letter-spacing: -.052em;
+}
+.intro p { top: 371px; }
+.cycle, .cycle-caption { opacity: 0; }
+.cycle .margin-note {
+  position: absolute;
+  left: 32px;
+  top: 173px;
+  font: italic 27px/1.2 "Bradley Hand", "Palatino Linotype", Palatino, Georgia, serif;
+  transform: rotate(-4deg);
+}
+h2 {
+  position: absolute;
+  top: 158px;
+  left: 208px;
+  font-size: 77px;
+  line-height: .98;
+  letter-spacing: -.069em;
+}
+.cycle-caption { top: 1062px; pointer-events: none; }
+nav {
+  position: absolute;
+  top: 23px;
+  left: var(--inset, 26px);
+  right: var(--inset, 26px);
+  height: var(--bar-height, 55px);
+  padding: 4px 5px 4px 20px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border: 1px solid #969591;
+  border-radius: 40px;
+  background: rgba(240, 239, 237, .84);
+  -webkit-backdrop-filter: blur(9px);
+  backdrop-filter: blur(9px);
+}
+.nav-title {
+  font-size: 28px;
+  font-weight: 650;
+  letter-spacing: -.07em;
+}
+.chapters { display: flex; gap: 13px; }
+button {
+  appearance: none;
+  border: 0;
+  padding: 6px 9px;
+  color: inherit;
+  background: transparent;
+  font: 500 16px/1 "Helvetica Neue", Helvetica, Arial, sans-serif;
+  letter-spacing: -.035em;
+  cursor: pointer;
+}
+button:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+.chapters button:hover { text-decoration: underline; text-underline-offset: 4px; }
+.replay { display: flex; align-items: stretch; height: 100%; padding: 0; }
+.arrow, .replay-label {
+  display: grid;
+  place-items: center;
+  color: var(--paper);
+  background: var(--ink);
+  border-radius: 40px;
+}
+.arrow { aspect-ratio: 1; font-size: 21px; }
+.replay-label { padding: 0 21px; margin-left: -1px; }
+</style>
+</head>
+<body>
+  <main class="frame" aria-label="Animated workflow study">
+    <div class="stage">
+      <canvas id="art" width="720" height="1280" role="img" aria-label="A sliding geometric puzzle opens into a grid. Its coral circle grows and eight colored shapes orbit it."></canvas>
+
+      <section class="intro">
+        <h1>Plan, edit,<br>repeat.</h1>
+        <p>Tasks, notes and time<br>in one place.</p>
+      </section>
+
+      <section class="cycle" aria-hidden="true">
+        <span class="margin-note">The cycle</span>
+        <h2>One task<br>after another.</h2>
+      </section>
+      <p class="cycle-caption" aria-hidden="true">Capture, review,<br>then repeat.</p>
+
+      <nav aria-label="Animation sections">
+        <span class="nav-title">Overview</span>
+        <div class="chapters">
+          <button type="button" id="layout">Layout</button>
+          <button type="button" id="cycle">Cycle</button>
+        </div>
+        <button class="replay" id="replay" type="button">
+          <span class="arrow" aria-hidden="true">↗</span>
+          <span class="replay-label">Replay</span>
+        </button>
+      </nav>
+    </div>
+  </main>
+  <script>
+/* FallArt 约定：URL 参数 ?t=<秒> 跳到该时间点并暂停；?t= 不带值或没有该参数时正常播放。
+   做法：接管 performance.now 与 requestAnimationFrame，用虚拟时钟从 0 快进到 t（不改 demo 自身逻辑）。 */
+(function () {
+  var q = new URLSearchParams(location.search);
+  if (!q.has('t')) return;
+  var raw = (q.get('t') || '').trim();
+  if (raw === '') return;
+  var target = parseFloat(raw);
+  if (!isFinite(target) || target < 0) return;
+  var STEP = 1000 / 30, targetMs = target * 1000;
+  var vnow = 0, frozen = false, cbs = new Map(), nextId = 1;
+  var nativeRAF = window.requestAnimationFrame.bind(window);
+  performance.now = function () { return vnow; };
+  if (window.Date) { var base = Date.now(); Date.now = function () { return base + vnow; }; }
+  window.requestAnimationFrame = function (cb) { var id = nextId++; cbs.set(id, cb); return id; };
+  window.cancelAnimationFrame = function (id) { cbs.delete(id); };
+  function runFrame() { var list = Array.from(cbs.values()); cbs.clear(); list.forEach(function (cb) { try { cb(vnow); } catch (e) { console.error(e); } }); }
+  function advance() {
+    if (vnow >= targetMs) { frozen = true; runFrame(); return; }
+    vnow = Math.min(targetMs, vnow + STEP);
+    runFrame();
+    setTimeout(advance, 0);
+  }
+  function start() { setTimeout(advance, 0); }
+  if (document.readyState === 'complete') start(); else window.addEventListener('load', start);
+})();
+</script>
+  <script>
+/* FallArt 约定：响应 prefers-reduced-motion。
+   系统开启「减弱动效」时：demo 停在代表帧（data-reduced-motion-t，默认 6 秒）并暂停；未开启时不改变 demo 行为。
+   做法与 seek.js 相同：接管 performance.now / requestAnimationFrame，用虚拟时钟从 0 快进到代表帧后冻结。
+   若 URL 带 ?t=<秒>（seek.js 接管），本脚本不介入。 */
+(function () {
+  var q = new URLSearchParams(location.search);
+  if (q.has('t') && (q.get('t') || '').trim() !== '') return;
+  var mq = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+  if (!mq || !mq.matches) return;
+  var attr = document.documentElement.getAttribute('data-reduced-motion-t');
+  var target = parseFloat(attr);
+  if (!isFinite(target) || target < 0) target = 6;
+  var STEP = 1000 / 30, targetMs = target * 1000;
+  var vnow = 0, cbs = new Map(), nextId = 1;
+  performance.now = function () { return vnow; };
+  window.requestAnimationFrame = function (cb) { var id = nextId++; cbs.set(id, cb); return id; };
+  window.cancelAnimationFrame = function (id) { cbs.delete(id); };
+  function runFrame() { var list = Array.from(cbs.values()); cbs.clear(); list.forEach(function (cb) { try { cb(vnow); } catch (e) { console.error(e); } }); }
+  function markPausedUI() {
+    // 统一把播放控件显示成暂停态（各 demo 的控件写法不同，这里按常见约定逐一设置）
+    try {
+      document.body.classList.add('paused');
+      var btns = document.querySelectorAll('#play, #playback, .play-toggle');
+      btns.forEach(function (b) {
+        b.classList.add('paused');
+        b.setAttribute('data-paused', 'true');
+        var zh = /[\u4e00-\u9fff]/.test(b.getAttribute('aria-label') || '');
+        var lab = zh ? '继续播放' : 'Play';
+        b.setAttribute('aria-label', lab); b.title = lab;
+      });
+      document.querySelectorAll('#status, .status, #live-label, #play-label').forEach(function (el) {
+        el.setAttribute('data-paused', '');
+        var leaf = el.children.length ? el.lastElementChild : el;
+        var t = (leaf.textContent || '').trim();
+        if (/^(Playing|Live|PLAYING)$/i.test(t)) leaf.textContent = 'Paused';
+        else if (/^(Pause|PAUSE)$/.test(t)) leaf.textContent = 'Still';
+      });
+    } catch (e) { console.error(e); }
+  }
+  function advance() {
+    if (vnow >= targetMs) { runFrame(); document.documentElement.setAttribute('data-reduced-motion', 'frozen'); markPausedUI(); return; }
+    vnow = Math.min(targetMs, vnow + STEP);
+    runFrame();
+    setTimeout(advance, 0);
+  }
+  function start() { setTimeout(advance, 0); }
+  if (document.readyState === 'complete') start(); else window.addEventListener('load', start);
+})();
+</script>
+  <script>
+(() => {
+  'use strict';
+
+  const W = 720, H = 1280, PERIOD = 12;
+  const CELL = 92, COLS = 7, ROWS = 5;
+  const CX = W / 2, BOARD_TOP = 607, CY = BOARD_TOP + ROWS * CELL / 2;
+  const SCROLL = 1260, GRID = 32;
+  const TAU = Math.PI * 2;
+  const palette = {
+    paper: '#f0efed', ink: '#10110e', rule: '#afaea9', grid: '#e5dddc',
+    coral: '#fa9067', lime: '#c7ee45', sage: '#adc3ab', sky: '#bce5f6',
+    apricot: '#f4bc74', citron: '#e3f565', blue: '#a0c3d3'
+  };
+  const frame = document.querySelector('.frame');
+  const stage = document.querySelector('.stage');
+  const canvas = document.querySelector('#art');
+  const ctx = canvas.getContext('2d', { alpha: false });
+  const intro = document.querySelector('.intro');
+  const cycle = document.querySelector('.cycle');
+  const caption = document.querySelector('.cycle-caption');
+  const nav = document.querySelector('nav');
+
+  const clamp = (v, lo = 0, hi = 1) => Math.max(lo, Math.min(hi, v));
+  const mix = (a, b, k) => a + (b - a) * k;
+  function ease(a, b, value) {
+    const x = clamp((value - a) / (b - a));
+    return x * x * x * (10 + x * (6 * x - 15));
+  }
+
+  // In each cell the outline lives in [0,1] x [0,1]. The radial contours
+  // share rays, so morphs keep straight edges and never cross themselves.
+  const radial = {};
+  const paths = {};
+  for (const kind of ['square', 'disc', 'diamond', 'arch']) {
+    const points = [];
+    for (let n = 0; n < 96; n++) {
+      const a = TAU * n / 96 - 3 * Math.PI / 4;
+      const x = Math.cos(a), y = Math.sin(a);
+      let radius = .5 / Math.max(Math.abs(x), Math.abs(y));
+      if (kind === 'disc' || (kind === 'arch' && y < 0)) radius = .5;
+      if (kind === 'diamond') radius = .5 / (Math.abs(x) + Math.abs(y));
+      points.push([.5 + x * radius, .5 + y * radius]);
+    }
+    radial[kind] = points;
+    const path = new Path2D();
+    points.forEach(([x, y], i) => i ? path.lineTo(x, y) : path.moveTo(x, y));
+    path.closePath();
+    paths[kind] = path;
+  }
+  paths.tri = new Path2D('M1 0 V1 H0 Z');
+  paths.notch = new Path2D();
+  paths.notch.moveTo(0, 0);
+  paths.notch.lineTo(1, 0);
+  paths.notch.lineTo(1, .5);
+  paths.notch.arc(1, 1, .5, -Math.PI / 2, -Math.PI, true);
+  paths.notch.lineTo(0, 1);
+  paths.notch.closePath();
+  paths.leaf = new Path2D();
+  paths.leaf.moveTo(0, 1);
+  paths.leaf.arc(0, 0, 1, Math.PI / 2, 0, true);
+  paths.leaf.arc(1, 1, 1, -Math.PI / 2, -Math.PI, true);
+  paths.leaf.closePath();
+
+  // Rows are read like a typesetter's form. The two vacancies travel
+  // independently. The central cell belongs to the continuous foreground disc.
+  const layout = [
+    ['sky disc', 'sage', 'coral tri', 'lime', 'sage', 'apricot leaf', 'lime notch 2'],
+    ['sage notch', '', 'apricot', 'sky', 'lime arch', 'coral diamond', 'apricot'],
+    ['lime', 'sky', 'sage', '', 'sky notch', 'sage arch', 'blue'],
+    ['sky tri 2', 'sage', 'coral', 'citron', 'sage tri 3', '', 'lime'],
+    ['apricot', 'citron diamond', 'sky', 'sage notch 1', 'blue', 'apricot', 'citron tri 3']
+  ];
+  const tiles = [];
+  layout.forEach((row, y) => row.forEach((entry, x) => {
+    if (!entry) return;
+    const [color, kind = 'square', rotation = '0'] = entry.split(' ');
+    tiles.push({ x, y, color: palette[color], kind, turns: Number(rotation) });
+  }));
+
+  const moves = [
+    [[1, 2, 0, -1], [5, 2, 0, 1]],
+    [[0, 2, 1, 0], [5, 1, 0, 1]],
+    [[0, 3, 0, -1], [5, 0, 0, 1]]
+  ];
+  moves.forEach((pair, step) => pair.forEach(([x, y, dx, dy]) => {
+    Object.assign(tiles.find(tile => tile.x === x && tile.y === y), { step, dx, dy });
+  }));
+
+  // Choose two silhouettes per beat once. Reverse playback uses the same pairs.
+  let seed = 57;
+  function pick(pool) {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return pool.splice(Math.floor(seed / 4294967296 * pool.length), 1)[0];
+  }
+  const squares = tiles.filter(t => t.kind === 'square');
+  const cutTiles = tiles.filter(t => t.kind !== 'square' && radial[t.kind]);
+  for (let beat = 0; beat < 3; beat++) {
+    const square = pick(squares), cut = pick(cutTiles);
+    Object.assign(square, { morph: cut.kind, beat });
+    Object.assign(cut, { morph: 'square', beat });
+  }
+
+  function tileFill(tile, fraction) {
+    if (!tile.morph || fraction <= 0) {
+      ctx.fill(paths[tile.kind]);
+    } else if (fraction >= 1) {
+      ctx.fill(paths[tile.morph]);
+    } else {
+      const from = radial[tile.kind], to = radial[tile.morph];
+      ctx.beginPath();
+      for (let i = 0; i < from.length; i++) {
+        const x = mix(from[i][0], to[i][0], fraction);
+        const y = mix(from[i][1], to[i][1], fraction);
+        if (i === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+      ctx.closePath();
+      ctx.fill();
+    }
+  }
+
+  function puzzleSteps(t) {
+    const beat = clamp((t - .66) / .46, 0, 6);
+    const position = Math.min(beat, 6 - beat);
+    return [0, 1, 2].map(i => ease(i, i + 1, position));
+  }
+
+  function drawPuzzle(s, t) {
+    const progress = puzzleSteps(t);
+    const cell = CELL * s.boardScale;
+    const left = CX - cell * COLS / 2;
+    const top = s.boardBottom - cell * ROWS;
+    const right = W - left;
+    const horizon = 470 - s.scroll;
+    ctx.strokeStyle = palette.rule;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    for (const y of [horizon, top, s.boardBottom]) {
+      ctx.moveTo(0, y);
+      ctx.lineTo(W, y);
+    }
+    for (const x of [left, right]) {
+      ctx.moveTo(x, horizon);
+      ctx.lineTo(x, H);
+    }
+    ctx.stroke();
+
+    for (const tile of tiles) {
+      const amount = progress[tile.step] || 0;
+      const x = left + cell * (tile.x + .5 + (tile.dx || 0) * amount);
+      const y = top + cell * (tile.y + .5 + (tile.dy || 0) * amount);
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(tile.turns * Math.PI / 2);
+      ctx.scale(cell + .18, cell + .18);
+      ctx.translate(-.5, -.5);
+      ctx.fillStyle = tile.color;
+      tileFill(tile, progress[tile.beat] || 0);
+      ctx.restore();
+    }
+
+    ctx.fillStyle = palette.ink;
+    ctx.font = '500 15px "Helvetica Neue", Helvetica, Arial, sans-serif';
+    ctx.textAlign = 'left';
+    ctx.fillText('EDITS', Math.max(12, left), top - 11);
+    ctx.textAlign = 'right';
+    const labelRight = Math.min(W - 12, right);
+    ctx.fillText('TIME MANAGEMENT', labelRight, top - 11);
+    ctx.fillText('COMMUNICATION', labelRight, s.boardBottom + 23);
+    for (const x of [left, right]) {
+      for (const y of [top, s.boardBottom]) ctx.fillRect(x - 3, y - 3, 6, 6);
+    }
+  }
+
+  // A damped height field responds to the pointer on the graph paper.
+  const nx = Math.ceil(W / GRID) + 2, ny = Math.ceil(H / GRID) + 2;
+  const heights = new Float32Array(nx * ny);
+  const velocities = new Float32Array(nx * ny);
+  const pointer = { x: 0, y: 0, inside: false };
+  let disturbed = false, gridEdge = H, gridMargin = 0, accumulator = 0;
+  function pointAt(event) {
+    const r = canvas.getBoundingClientRect();
+    pointer.x = (event.clientX - r.left) * W / r.width;
+    pointer.y = (event.clientY - r.top) * H / r.height;
+    pointer.inside = true;
+  }
+  canvas.addEventListener('pointermove', pointAt);
+  canvas.addEventListener('pointerdown', pointAt);
+  canvas.addEventListener('pointerleave', () => { pointer.inside = false; });
+  canvas.addEventListener('pointerup', e => { if (e.pointerType !== 'mouse') pointer.inside = false; });
+  canvas.addEventListener('pointercancel', () => { pointer.inside = false; });
+
+  function tickWater() {
+    const hover = pointer.inside && pointer.y >= gridEdge &&
+      pointer.x > gridMargin && pointer.x < W - gridMargin;
+    if (!disturbed && !hover) return;
+    let activity = 0;
+    for (let y = 1; y < ny - 1; y++) {
+      for (let x = 1; x < nx - 1; x++) {
+        const i = x + y * nx, h = heights[i];
+        const laplace = heights[i - 1] + heights[i + 1] + heights[i - nx] + heights[i + nx] - 4 * h;
+        const dx = x - 1 - pointer.x / GRID, dy = y - 1 - pointer.y / GRID;
+        const d2 = dx * dx + dy * dy;
+        const pressure = hover && d2 < 16 ? .095 * Math.exp(-d2 * .48) : 0;
+        velocities[i] = .905 * (velocities[i] + .17 * laplace - .045 * h + pressure);
+        activity = Math.max(activity, Math.abs(h), Math.abs(velocities[i]));
+      }
+    }
+    for (let i = 0; i < heights.length; i++) heights[i] += velocities[i];
+    disturbed = hover || activity > .003;
+    if (!disturbed) { heights.fill(0); velocities.fill(0); }
+  }
+
+  function heightAt(x, y) {
+    const u = clamp(x / GRID + 1, 0, nx - 1.001);
+    const v = clamp(y / GRID + 1, 0, ny - 1.001);
+    const ix = Math.floor(u), iy = Math.floor(v), i = ix + iy * nx;
+    return mix(mix(heights[i], heights[i + 1], u - ix),
+      mix(heights[i + nx], heights[i + nx + 1], u - ix), v - iy);
+  }
+
+  function drawGrid(s) {
+    gridEdge = Math.max(0, s.boardBottom);
+    gridMargin = Math.max(0, CX - CELL * COLS * s.boardScale / 2);
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(gridMargin, gridEdge, W - 2 * gridMargin, H - gridEdge);
+    ctx.clip();
+    const x0 = CX % GRID - GRID;
+    const y0 = ((s.boardBottom % GRID) + GRID) % GRID - GRID;
+    ctx.strokeStyle = palette.grid;
+    ctx.lineWidth = 1.1;
+    if (!disturbed) {
+      ctx.beginPath();
+      for (let x = x0; x <= W; x += GRID) { ctx.moveTo(x, gridEdge); ctx.lineTo(x, H); }
+      for (let y = y0; y <= H; y += GRID) { ctx.moveTo(0, y); ctx.lineTo(W, y); }
+      ctx.stroke();
+    } else {
+      // Neighbours share displaced endpoints even where line weights differ.
+      const node = (x, y) => {
+        const h = heightAt(x, y);
+        return [x + 5 * (heightAt(x - 12, y) - heightAt(x + 12, y)),
+          y + 5 * (heightAt(x, y - 12) - heightAt(x, y + 12)), h];
+      };
+      const edge = (a, b) => {
+        const k = clamp((a[2] + b[2]) * .6);
+        ctx.strokeStyle = 'rgb(' + Math.round(229 + 26 * k) + ',' +
+          Math.round(221 + 34 * k) + ',' + Math.round(220 + 35 * k) + ')';
+        ctx.lineWidth = 1.1 + 2.4 * k;
+        ctx.beginPath();
+        ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]);
+        ctx.stroke();
+      };
+      for (let y = y0; y < H; y += GRID) {
+        if (y + GRID < gridEdge) continue;
+        for (let x = x0; x < W; x += GRID) {
+          const a = node(x, y);
+          edge(a, node(x + GRID, y));
+          edge(a, node(x, y + GRID));
+        }
+      }
+    }
+    ctx.restore();
+  }
+
+  // The satellites have their own cutting angles. Their small functional
+  // pictograms stay upright, independent of orbital and cutting angles.
+  const satellites = [
+    ['apricot', 'square', -.64, 'send'],
+    ['lime', 'disc', 0, 'chat'],
+    ['sage', 'square', .23, 'time'],
+    ['sky', 'square', 0, 'chart'],
+    ['apricot', 'square', -.64, 'date'],
+    ['citron', 'disc', 0, 'filter'],
+    ['blue', 'disc', 0, 'file'],
+    ['sky', 'square', 0, 'card']
+  ];
+  const glyphs = {
+    send: 'M-10 -1 L10 -9 L4 10 L0 3 L6 -4 L-2 1 Z',
+    chat: 'M0 -9 C6 -9 10 -5 10 0 C10 6 4 9 -2 8 L-9 10 L-8 4 C-13 -3 -7 -9 0 -9 Z M-4 -2 h2 v2 h-2 Z M1 -2 h2 v2 h-2 Z',
+    time: 'M-7 -10 H7 V-7 Q7 -4 2 0 Q7 4 7 7 V10 H-7 V7 Q-7 4 -2 0 Q-7 -4 -7 -7 Z M-5 7 v1 h10 V7 L0 2 Z',
+    chart: 'M1 -10 A10 10 0 1 1 -10 1 H1 Z',
+    date: 'M-9 -7 H-5 V-10 H-2 V-7 H3 V-10 H6 V-7 H9 V9 H-9 Z M-6 -1 V6 H6 V-1 Z M-2 1 H1 V4 H-2 Z',
+    filter: 'M-9 -8 H9 V-5 H-9 Z M-9 -2 H9 L2 5 V10 L-2 8 V5 Z',
+    file: 'M-7 -10 H2 L8 -4 V10 H-7 Z M1 -8 V-3 H6 Z M-4 0 V2 H4 V0 Z M-4 4 V6 H2 V4 Z',
+    card: 'M-10 -7 H10 V7 H-10 Z M-7 -3 V3 H-2 V-3 Z M1 -2 V0 H7 V-2 Z M1 2 V3 H5 V2 Z'
+  };
+  for (const name of Object.keys(glyphs)) glyphs[name] = new Path2D(glyphs[name]);
+
+  function drawSatellites(t, s) {
+    for (let i = 0; i < satellites.length; i++) {
+      const delay = i * .045;
+      const opening = ease(7.40 + delay, 8.90 + delay, t);
+      const spread = opening * (1 - ease(10.84, 11.36, t));
+      if (spread <= 0) continue;
+      const [color, shape, cutAngle, glyph] = satellites[i];
+      const angle = -1.76 + i * TAU / 8 + .29 * (t - 10.8) - .24 * (1 - spread);
+      const radius = 196 * spread;
+      const x = CX + radius * Math.cos(angle), y = s.coreY + radius * Math.sin(angle);
+      const size = mix(.32, 1, spread);
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.scale(size, size);
+      ctx.fillStyle = palette[color];
+      if (shape === 'disc') {
+        ctx.beginPath(); ctx.arc(0, 0, 65, 0, TAU); ctx.fill();
+      } else {
+        ctx.save();
+        ctx.rotate(cutAngle + .055 * Math.sin(.95 * (t - 10.8)));
+        ctx.fillRect(-55, -55, 110, 110);
+        ctx.restore();
+      }
+      ctx.scale(.92, .92);
+      ctx.fillStyle = palette.ink;
+      ctx.fill(glyphs[glyph], 'evenodd');
+      ctx.restore();
+    }
+  }
+
+  function drawCore(s) {
+    ctx.save();
+    ctx.translate(CX, s.coreY);
+    ctx.scale(s.coreR, s.coreR);
+    ctx.fillStyle = palette.coral;
+    ctx.beginPath(); ctx.arc(0, 0, 1, 0, TAU); ctx.fill();
+
+    // Two offset semicircles with a slit of the underlying coral between them.
+    ctx.rotate(-.46 + .30 * s.travel);
+    ctx.fillStyle = palette.ink;
+    ctx.beginPath();
+    ctx.arc(-.115, -.034, .315, Math.PI, TAU);
+    ctx.closePath(); ctx.fill();
+    ctx.beginPath();
+    ctx.arc(.115, .034, .315, 0, Math.PI);
+    ctx.closePath(); ctx.fill();
+    ctx.restore();
+  }
+
+  function sceneAt(t) {
+    const travel = ease(4.40, 7.20, t) * (1 - ease(10.96, 12, t));
+    const scroll = SCROLL * travel;
+    const breath = Math.sin(Math.PI * clamp((t - 3.42) / .98)) ** 2;
+    const boardScale = 1 - .14 * breath + .34 * ease(0, .60, travel);
+    const boardBottom = CY - scroll + ROWS * CELL * boardScale / 2;
+    const coreY = mix(CY, 713, travel) - 80 * Math.sin(Math.PI * travel);
+    const coreR = mix(CELL / 2 * (1 - .14 * breath), 104, travel);
+    return { travel, scroll, boardScale, boardBottom, coreY, coreR };
+  }
+
+  function draw(t) {
+    const s = sceneAt(t);
+    ctx.setTransform(canvas.width / W, 0, 0, canvas.height / H, 0, 0);
+    ctx.fillStyle = palette.paper;
+    ctx.fillRect(0, 0, W, H);
+    drawGrid(s);
+    if (s.boardBottom > -26) drawPuzzle(s, t);
+    drawSatellites(t, s);
+    drawCore(s);
+
+    intro.style.transform = 'translateY(' + (-s.scroll) + 'px)';
+    intro.setAttribute('aria-hidden', String(s.scroll > 450));
+    const titleFade = ease(6.85, 7.65, t) * (1 - ease(10.94, 11.24, t));
+    cycle.style.opacity = titleFade;
+    cycle.style.transform = 'translateY(' + (80 * (1 - titleFade)) + 'px)';
+    cycle.setAttribute('aria-hidden', String(titleFade < .5));
+    const captionFade = ease(8.15, 9.14, t) * (1 - ease(10.84, 11.18, t));
+    caption.style.opacity = captionFade;
+    caption.style.transform = 'translateY(' + (26 * (1 - captionFade)) + 'px)';
+    caption.setAttribute('aria-hidden', String(captionFade < .5));
+    nav.style.setProperty('--inset', (26 + 59 * s.travel) + 'px');
+    nav.style.setProperty('--bar-height', (55 - 8 * s.travel) + 'px');
+  }
+
+  let origin = performance.now(), lastStamp = origin, shown = 0;
+  function fit() {
+    const width = frame.getBoundingClientRect().width;
+    const density = Math.min(window.devicePixelRatio || 1, 3);
+    canvas.width = Math.max(1, Math.round(width * density));
+    canvas.height = Math.max(1, Math.round(width * H / W * density));
+    stage.style.transform = 'scale(' + (width / W) + ')';
+    draw(shown);
+  }
+
+  function jump(seconds) {
+    origin = performance.now() - 1000 * seconds;
+    shown = seconds;
+    draw(shown);
+  }
+  document.querySelector('#layout').addEventListener('click', () => jump(.60));
+  document.querySelector('#cycle').addEventListener('click', () => jump(9.24));
+  document.querySelector('#replay').addEventListener('click', () => jump(0));
+
+  function animate(stamp) {
+    accumulator += clamp((stamp - lastStamp) / 1000, 0, .1);
+    while (accumulator >= 1 / 60) {
+      tickWater();
+      accumulator -= 1 / 60;
+    }
+    lastStamp = stamp;
+    shown = (Math.max(0, stamp - origin) / 1000) % PERIOD;
+    draw(shown);
+    requestAnimationFrame(animate);
+  }
+  fit();
+  window.addEventListener('resize', fit);
+  requestAnimationFrame(animate);
+})();
+</script>
+</body>
+</html>

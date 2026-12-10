@@ -1,0 +1,735 @@
+<!doctype html>
+<html lang="zh-CN" data-reduced-motion-t="6">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#191918">
+  <title>磁屑习作 · FA-060</title>
+  <style>
+* { box-sizing: border-box; }
+html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; }
+body { background: #191918; }
+main {
+  width: 100%;
+  height: 100%;
+  height: 100dvh;
+  display: grid;
+  place-items: center;
+}
+canvas {
+  display: block;
+  width: min(100vw, 56.25vh);
+  width: min(100vw, 56.25dvh);
+  height: auto;
+  aspect-ratio: 9 / 16;
+  background: #f4f0ea;
+}
+</style>
+</head>
+<body>
+  <main>
+    <canvas width="720" height="1280" role="img"
+      aria-label="铁屑尖簇在侧光中倾斜，聚成两行字，末笔逐粒滑落。十二秒循环微距习作。">
+      磁屑微距习作
+    </canvas>
+  </main>
+  <script>
+/* FallArt 约定：URL 参数 ?t=<秒> 跳到该时间点并暂停；?t= 不带值或没有该参数时正常播放。
+   做法：接管 performance.now 与 requestAnimationFrame，用虚拟时钟从 0 快进到 t（不改 demo 自身逻辑）。 */
+(function () {
+  var q = new URLSearchParams(location.search);
+  if (!q.has('t')) return;
+  var raw = (q.get('t') || '').trim();
+  if (raw === '') return;
+  var target = parseFloat(raw);
+  if (!isFinite(target) || target < 0) return;
+  var STEP = 1000 / 30, targetMs = target * 1000;
+  var vnow = 0, frozen = false, cbs = new Map(), nextId = 1;
+  var nativeRAF = window.requestAnimationFrame.bind(window);
+  performance.now = function () { return vnow; };
+  if (window.Date) { var base = Date.now(); Date.now = function () { return base + vnow; }; }
+  window.requestAnimationFrame = function (cb) { var id = nextId++; cbs.set(id, cb); return id; };
+  window.cancelAnimationFrame = function (id) { cbs.delete(id); };
+  function runFrame() { var list = Array.from(cbs.values()); cbs.clear(); list.forEach(function (cb) { try { cb(vnow); } catch (e) { console.error(e); } }); }
+  function advance() {
+    if (vnow >= targetMs) { frozen = true; runFrame(); return; }
+    vnow = Math.min(targetMs, vnow + STEP);
+    runFrame();
+    setTimeout(advance, 0);
+  }
+  function start() { setTimeout(advance, 0); }
+  if (document.readyState === 'complete') start(); else window.addEventListener('load', start);
+})();
+</script>
+  <script>
+/* FallArt 约定：响应 prefers-reduced-motion。
+   系统开启「减弱动效」时：demo 停在代表帧（data-reduced-motion-t，默认 6 秒）并暂停；未开启时不改变 demo 行为。
+   做法与 seek.js 相同：接管 performance.now / requestAnimationFrame，用虚拟时钟从 0 快进到代表帧后冻结。
+   若 URL 带 ?t=<秒>（seek.js 接管），本脚本不介入。 */
+(function () {
+  var q = new URLSearchParams(location.search);
+  if (q.has('t') && (q.get('t') || '').trim() !== '') return;
+  var mq = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+  if (!mq || !mq.matches) return;
+  var attr = document.documentElement.getAttribute('data-reduced-motion-t');
+  var target = parseFloat(attr);
+  if (!isFinite(target) || target < 0) target = 6;
+  var STEP = 1000 / 30, targetMs = target * 1000;
+  var vnow = 0, cbs = new Map(), nextId = 1;
+  performance.now = function () { return vnow; };
+  window.requestAnimationFrame = function (cb) { var id = nextId++; cbs.set(id, cb); return id; };
+  window.cancelAnimationFrame = function (id) { cbs.delete(id); };
+  function runFrame() { var list = Array.from(cbs.values()); cbs.clear(); list.forEach(function (cb) { try { cb(vnow); } catch (e) { console.error(e); } }); }
+  function markPausedUI() {
+    // 统一把播放控件显示成暂停态（各 demo 的控件写法不同，这里按常见约定逐一设置）
+    try {
+      document.body.classList.add('paused');
+      var btns = document.querySelectorAll('#play, #playback, .play-toggle');
+      btns.forEach(function (b) {
+        b.classList.add('paused');
+        b.setAttribute('data-paused', 'true');
+        var zh = /[\u4e00-\u9fff]/.test(b.getAttribute('aria-label') || '');
+        var lab = zh ? '继续播放' : 'Play';
+        b.setAttribute('aria-label', lab); b.title = lab;
+      });
+      document.querySelectorAll('#status, .status, #live-label, #play-label').forEach(function (el) {
+        el.setAttribute('data-paused', '');
+        var leaf = el.children.length ? el.lastElementChild : el;
+        var t = (leaf.textContent || '').trim();
+        if (/^(Playing|Live|PLAYING)$/i.test(t)) leaf.textContent = 'Paused';
+        else if (/^(Pause|PAUSE)$/.test(t)) leaf.textContent = 'Still';
+      });
+    } catch (e) { console.error(e); }
+  }
+  function advance() {
+    if (vnow >= targetMs) { runFrame(); document.documentElement.setAttribute('data-reduced-motion', 'frozen'); markPausedUI(); return; }
+    vnow = Math.min(targetMs, vnow + STEP);
+    runFrame();
+    setTimeout(advance, 0);
+  }
+  function start() { setTimeout(advance, 0); }
+  if (document.readyState === 'complete') start(); else window.addEventListener('load', start);
+})();
+</script>
+  <script>
+(() => {
+  'use strict';
+
+  const W = 720, H = 1280;
+  const PERIOD = 12, CUT = 4.12;
+  const TAU = Math.PI * 2;
+  const film = document.querySelector('canvas');
+  const ctx = film.getContext('2d', { alpha: false });
+  const clamp = (n, lo = 0, hi = 1) => Math.max(lo, Math.min(hi, n));
+  const mix = (a, b, k) => a + (b - a) * k;
+  function ease(a, b, t) {
+    const k = clamp((t - a) / (b - a));
+    return k * k * (3 - 2 * k);
+  }
+
+  // The negative, the grain beds and the particle destinations are repeatable.
+  function randomSource(seed) {
+    return () => {
+      seed ^= seed << 13;
+      seed ^= seed >>> 17;
+      seed ^= seed << 5;
+      return (seed >>> 0) / 4294967296;
+    };
+  }
+  const noiseTable = new Float32Array(16384);
+  const noiseRandom = randomSource(19061);
+  for (let i = 0; i < noiseTable.length; i++) noiseTable[i] = noiseRandom();
+  function noise(x, y) {
+    const ix = Math.floor(x), iy = Math.floor(y);
+    const fx = ease(0, 1, x - ix), fy = ease(0, 1, y - iy);
+    const a = (ix + 127 * iy) & 16383;
+    return mix(mix(noiseTable[a], noiseTable[(a + 1) & 16383], fx),
+      mix(noiseTable[(a + 127) & 16383], noiseTable[(a + 128) & 16383], fx), fy);
+  }
+  function surface(w, h) {
+    const c = document.createElement('canvas');
+    c.width = w;
+    c.height = h;
+    return c;
+  }
+
+  function paper() {
+    const c = surface(W, H), g = c.getContext('2d');
+    const im = g.createImageData(W, H), p = im.data;
+    const rand = randomSource(35200);
+    for (let y = 0, i = 0; y < H; y++) {
+      const v = (y - H * 0.43) / (H * 0.66);
+      for (let x = 0; x < W; x++, i += 4) {
+        const u = (x - W * 0.48) / (W * 0.81);
+        const shade = Math.min(1.5, u * u + v * v) * 8.8;
+        const tooth = (rand() + rand() - 1) * 2.1 + 1.6 * noise(x / 69, y / 103);
+        p[i] = 251 - shade + tooth;
+        p[i + 1] = 249 - shade * 1.23 + tooth;
+        p[i + 2] = 246 - shade * 1.39 + tooth;
+        p[i + 3] = 255;
+      }
+    }
+    g.putImageData(im, 0, 0);
+    return c;
+  }
+
+  function filmGrain() {
+    const c = surface(257, 251), g = c.getContext('2d');
+    const im = g.createImageData(c.width, c.height);
+    const rand = randomSource(831305);
+    for (let i = 0; i < im.data.length; i += 4) {
+      const tone = rand() < 0.48 ? 8 : 249;
+      im.data[i] = im.data[i + 1] = im.data[i + 2] = tone;
+      im.data[i + 3] = 2 + rand() * 9;
+    }
+    g.putImageData(im, 0, 0);
+    return ctx.createPattern(c, 'repeat');
+  }
+
+  const stock = paper();
+  const emulsion = filmGrain();
+
+  function polygon(g, coords) {
+    g.beginPath();
+    g.moveTo(coords[0], coords[1]);
+    for (let i = 2; i < coords.length; i += 2) g.lineTo(coords[i], coords[i + 1]);
+    g.closePath();
+    g.fill();
+  }
+
+  // A spike is a small volume of touching, fractured metal slivers. Its filaments
+  // share a bent centreline, but split at different heights and have their own tips.
+  const spikeWidth = 248, spikeHeight = 606, rootX = 124, rootY = 543, shaft = 480;
+  function makeSpike(seed) {
+    const rand = randomSource(seed);
+    const c = surface(spikeWidth, spikeHeight), g = c.getContext('2d');
+    const pieces = [];
+    const bend = rand() * 26 - 13, phase = TAU * rand();
+    const girth = 0.82 + 0.52 * rand();
+    const axis = s => bend * s * s + 6.3 * Math.sin(7.5 * s + phase) * s
+      + 7 * (noise(s * 8.3, phase) - 0.5);
+    for (let b = 0; b < 19; b++) {
+      const trunk = b === 0, start = trunk ? 0 : rand() ** 1.6 * 0.68;
+      const end = trunk ? 1 : mix(start + 0.12, 1.01, rand());
+      const spread = (trunk ? 0 : (rand() - 0.5) * 89) * girth;
+      const deep = trunk ? 0 : (rand() - 0.5) * 32;
+      const rad = (trunk ? 15 : 4 + rand() * 8.8) * girth;
+      const fPhase = rand() * 21, count = Math.ceil((end - start) * rad * 18);
+      for (let j = 0; j < count; j++) {
+        const u = rand(), s = mix(start, end, u);
+        const a = rand() * TAU, nx = Math.cos(a), nz = Math.sin(a);
+        const waist = (0.12 + 0.88 * Math.sin(Math.PI * u ** 0.8) ** 0.64);
+        const localRad = rad * waist * (0.58 + 0.83 * noise(s * 36, fPhase));
+        const x = rootX + axis(s) + spread * (0.17 + 0.83 * u)
+          + Math.sin(u * 8 + fPhase) * 4 * u + nx * localRad;
+        const y = rootY - shaft * s + (rand() - 0.5) * 2.2;
+        const z = nz * localRad + deep * u;
+        const rough = rand(), light = clamp(-nx * 0.85 + 0.42 * nz + (rough - 0.65) * 0.68);
+        const spec = light ** 8 * rand() ** 3;
+        const value = Math.round(8 + 23 * rough ** 2 + 14 * light + 115 * spec);
+        const long = (1.25 + rand() ** 1.3 * 4.1) * (1.12 - 0.37 * u);
+        const short = long * (0.26 + 0.6 * rand());
+        const tilt = (rand() - 0.5) * 1.75 + spread / shaft;
+        pieces.push({ x, y, z, long, short, tilt, value, shine: spec * (0.6 + rand()) });
+      }
+    }
+    pieces.sort((a, b) => a.z - b.z);
+    const tones = Array.from({ length: 256 }, (_, n) =>
+      'rgb(' + Math.min(255, n + 2) + ',' + n + ',' + Math.max(0, n - 2) + ')');
+    for (const p of pieces) {
+      const dx = Math.sin(p.tilt) * p.long, dy = -Math.cos(p.tilt) * p.long;
+      const bx = -dy * p.short / p.long, by = dx * p.short / p.long;
+      const { x, y } = p;
+      g.fillStyle = tones[p.value];
+      polygon(g, [x - dx, y - dy, x - bx - dx * 0.24, y - by - dy * 0.24,
+        x + dx - bx * 0.28, y + dy - by * 0.28, x + bx + dx * 0.36, y + by + dy * 0.36,
+        x + bx * 0.55 - dx * 0.61, y + by * 0.55 - dy * 0.61]);
+      if (p.shine > 0.012) {
+        g.fillStyle = tones[Math.min(245, Math.round(p.value + 21 + 145 * p.shine))];
+        polygon(g, [x - bx - dx * 0.24, y - by - dy * 0.24, x + dx - bx * 0.28,
+          y + dy - by * 0.28, x - bx * 0.25 + 0.18 * dx, y - by * 0.25 + 0.18 * dy]);
+      }
+    }
+    // Chips lying flat beside the foot are optically in the same focal plane.
+    for (let i = 0; i < 82; i++) {
+      const a = rand() * TAU, r = rand() ** 1.7 * 38;
+      const x = rootX + Math.cos(a) * r, y = rootY + Math.sin(a) * r * 0.24;
+      const size = 0.4 + 2.4 * rand();
+      g.fillStyle = tones[Math.floor(20 + rand() * 86)];
+      polygon(g, [x - size, y, x + 0.3 * size, y - size * 0.4, x + size, y + size * 0.2]);
+    }
+    return c;
+  }
+
+  function soften(source, radius) {
+    if (radius < 0.35) return source;
+    const c = surface(source.width, source.height), g = c.getContext('2d');
+    if ('filter' in g) {
+      g.filter = 'blur(' + radius + 'px)';
+      g.drawImage(source, 0, 0);
+    } else {
+      const k = Math.max(0.045, 1 / (1 + radius * 1.7));
+      const small = surface(Math.max(1, c.width * k), Math.max(1, c.height * k));
+      small.getContext('2d').drawImage(source, 0, 0, small.width, small.height);
+      g.drawImage(small, 0, 0, c.width, c.height);
+    }
+    return c;
+  }
+
+  function makeField() {
+    const rand = randomSource(614528);
+    const negatives = Array.from({ length: 12 }, (_, i) => makeSpike(19797 + i * 61331));
+    const cache = new Map();
+    function print(id, blur) {
+      const focalStops = [0, 0.9, 2.2, 5, 8, 13, 18, 21];
+      const radius = focalStops.reduce((a, b) => Math.abs(a - blur) < Math.abs(b - blur) ? a : b);
+      const key = id + '/' + radius;
+      if (!cache.has(key)) cache.set(key, soften(negatives[id], radius));
+      return cache.get(key);
+    }
+    // Lens depth follows the feet on the plate. A narrow oblique band is sharp.
+    // Each entry sets the foot, exposed height, lean, focus blur and lateral width.
+    const beds = [
+      [-157, 472, 598, 0.31, 15, 1.75], [-70, 446, 650, 0.39, 16, 1.9],
+      [-8, 490, 642, 0.36, 13, 1.82], [69, 478, 570, 0.43, 15, 1.88],
+      [142, 454, 596, 0.55, 17, 2.0], [208, 487, 416, 0.52, 13, 1.7],
+      [268, 476, 402, 0.66, 14, 1.74], [378, 498, 259, 0.79, 12, 1.43],
+      [453, 510, 183, 0.87, 12, 1.47], [609, 538, 274, 0.99, 13, 1.74],
+      [-104, 650, 543, 0.31, 6, 1.33], [-22, 639, 406, 0.37, 5, 1.5],
+      [77, 618, 361, 0.45, 4, 1.37], [184, 602, 258, 0.47, 5, 1.61],
+      [310, 638, 270, 0.71, 4, 1.33], [487, 625, 158, 0.95, 7, 1.6],
+      [579, 658, 265, 1.05, 6, 1.7], [652, 674, 329, 1.13, 7, 1.8],
+      [-60, 788, 508, 0.34, 1.1, 1.46], [44, 762, 369, 0.48, 0.7, 1.22],
+      [166, 838, 492, 0.51, 0, 1.48], [266, 789, 259, 0.63, 0.6, 1.41],
+      [333, 825, 201, 0.78, 1.3, 1.37], [444, 802, 324, 0.85, 1, 1.62],
+      [547, 830, 227, 1.06, 2.2, 1.37], [678, 785, 348, 1.13, 1.8, 1.44],
+      [-103, 936, 287, 0.42, 6, 1.62], [65, 979, 229, 0.56, 6, 1.61],
+      [226, 1002, 313, 0.62, 7, 1.64], [405, 994, 206, 0.84, 6, 1.68],
+      [539, 966, 365, 1.02, 8, 1.75], [697, 1024, 371, 1.12, 8, 1.8],
+      [-214, 1225, 470, 0.48, 17, 2.1], [-41, 1191, 357, 0.60, 14, 1.87],
+      [130, 1256, 316, 0.63, 15, 1.96], [299, 1205, 337, 0.75, 18, 2.1],
+      [460, 1283, 445, 0.91, 18, 2.55], [568, 1340, 503, 1.02, 19, 2.59],
+      [-73, 1371, 325, 0.63, 19, 2.22], [220, 1432, 364, 0.84, 19, 2.31],
+      [545, 1452, 458, 0.99, 21, 2.54]
+    ];
+    const stalks = [];
+    function place(x, y, height, tilt, blur, width) {
+      const id = Math.floor(rand() * negatives.length);
+      stalks.push({ x, y, height, tilt, width, inFocus: blur < 2.5, texture: print(id, blur),
+        shade: print(id, blur > 7 ? 12 : 4), phase: rand() * TAU, depth: y / H });
+    }
+    for (const [x, y, h, tilt, blur, width] of beds) {
+      place(x, y, h, tilt, blur, width);
+      const companions = h > 300 ? 2 : 1;
+      for (let j = 0; j < companions; j++) {
+        place(x + mix(-57, 48, rand()), y + mix(-16, 21, rand()), h * mix(0.27, 0.65, rand()),
+          tilt + mix(-0.19, 0.29, rand()), blur, width * mix(0.77, 1.03, rand()));
+      }
+    }
+    return stalks.sort((a, b) => a.y - b.y);
+  }
+
+  const field = makeField();
+  const contact = surface(144, 48);
+  const cg = contact.getContext('2d');
+  cg.scale(1, 1 / 3);
+  const cgWash = cg.createRadialGradient(72, 72, 1, 72, 72, 71);
+  cgWash.addColorStop(0, 'rgba(24,21,18,.54)');
+  cgWash.addColorStop(0.24, 'rgba(36,32,28,.33)');
+  cgWash.addColorStop(0.63, 'rgba(40,35,29,.1)');
+  cgWash.addColorStop(1, 'rgba(40,35,29,0)');
+  cg.fillStyle = cgWash;
+  cg.fillRect(0, 0, 144, 144);
+
+  // A short elastic wave travels up the in-focus bundles. Adjacent sections
+  // meet on the same displaced row, with the foot pinned to its contact shadow.
+  function bendTip(p, t, pull, ring) {
+    const bands = 7, stride = spikeHeight / bands;
+    function shift(y) {
+      const h = clamp((rootY - y) / shaft, 0, 1.1);
+      return h * h * (20 * pull + 8.4 * Math.sin(4 * h - t * 3.3 + p.phase)
+        + 12 * ring * Math.sin(4.7 * h + p.phase));
+    }
+    let upper = shift(0);
+    for (let i = 0; i < bands; i++) {
+      const y = i * stride, lower = shift(y + stride);
+      const overlap = i === bands - 1 ? 0 : 0.65;
+      ctx.save();
+      ctx.translate(upper, y - rootY);
+      ctx.transform(1, 0, (lower - upper) / stride, 1, 0, 0);
+      ctx.drawImage(p.texture, 0, y, spikeWidth, stride + overlap,
+        -rootX, 0, spikeWidth, stride + overlap);
+      ctx.restore();
+      upper = lower;
+    }
+  }
+
+  function opening(t) {
+    const pull = ease(0.2, 2.62, t) - 0.79 * ease(2.73, 3.43, t);
+    const ring = t < 2.77 ? 0 : Math.sin((t - 2.77) * 14) * Math.exp(-(t - 2.77) * 3.9);
+    const zoom = 1.035 + 0.028 * ease(0, CUT, t);
+    ctx.save();
+    ctx.translate(W * 0.5, H * 0.54);
+    ctx.scale(zoom, zoom);
+    ctx.translate(-W * 0.5, -H * 0.54);
+    for (const p of field) {
+      const k = p.height / shaft, drift = (t - 1.2) * p.depth;
+      const x = p.x - 8.5 * drift, y = p.y + 3.3 * drift;
+      const sw = k * (58 + 33 * p.width);
+      ctx.globalAlpha = 0.86;
+      ctx.drawImage(contact, x - sw * 0.46, y - sw * 0.10, sw, sw * 0.24);
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.transform(k * p.width * 0.85, -0.015 * k, -k * (0.17 + 0.25 * p.tilt + 0.08 * pull),
+        -k * (0.15 + 0.17 * p.depth), 0, 0);
+      ctx.globalAlpha = 0.34 + 0.1 * (1 - p.depth);
+      ctx.drawImage(p.shade, -rootX, -rootY);
+      ctx.restore();
+    }
+    ctx.globalAlpha = 1;
+    for (const p of field) {
+      const k = p.height / shaft, drift = (t - 1.2) * p.depth;
+      const flex = 0.145 * pull + 0.024 * Math.sin(t * 2.8 + p.phase) + ring * 0.045;
+      const lift = 1 - pull * 0.044 + 0.012 * Math.sin(t * 2.2 + p.phase);
+      ctx.save();
+      ctx.translate(p.x - 8.5 * drift, p.y + 3.3 * drift);
+      ctx.transform(k * p.width, 0, -k * (p.tilt + flex), k * lift, 0, 0);
+      if (p.inFocus) bendTip(p, t, pull, ring);
+      else ctx.drawImage(p.texture, -rootX, -rootY);
+      ctx.restore();
+    }
+    ctx.restore();
+  }
+
+  // Hand-cut masters. The arm of the A stops short of the far stem; the R
+  // has a small open aperture and a long kicked leg. Units are cap-height/100.
+  const glyphs = {
+    E: [33, 'M0 100V17Q0 0 17 0H33V7H19Q8 7 8 18V26H31V33H8V93H33V100Z'],
+    U: [44, 'M0 0H8.5V81Q8.5 94 22 94Q36 94 36 81V0H44V80Q44 100 22 100Q0 100 0 80Z'],
+    L: [32, 'M0 0H8.3V92.6H32V100H0Z'],
+    V: [59, 'M0 0H9.5L30.6 78.5L52 0H59L30 100H27.7Z'],
+    O: [46, 'M23 0C38 0 46 9 46 24V75C46 91 38.5 100 23 100C7.5 100 0 91 0 75V24C0 9 8 0 23 0ZM23 7C13 7 8 13.5 8 24V76Q8 93 23 93Q38 93 38 76V24Q38 7 23 7Z'],
+    R: [45, 'M0 100V17Q0 10 4.7 5.4L8.8 11Q7.4 14 7.9 18.5Q8.6 27.4 18 27.4C25 27.4 30.8 23.9 30.8 16.6C30.8 9.8 25.2 7.1 17.5 7.1H14L11 1.6Q15 0 19.3 0C32 0 39 6.4 39 17C39 28.4 31.8 34.4 19.9 34.4L45 100H35.4L8 35.3V100Z'],
+    A: [71, 'M0 100L32.8 0H35L71 100H61.3L34 22.2L18.6 68.8H42L39.8 75.1H16.5L8.2 100Z'],
+    S: [48, 'M30.2 0V7.2H23.5C15.8 7.2 10 10.5 10 18.7C10 26.5 15.7 29.8 24.3 33.2C38.4 38.8 48 47.8 48 65.8C48 85.9 35.9 100 13.6 100H0V92.9H13.7C30.7 92.9 40 82.1 40 66.4C40 51.2 31.1 44.2 19.4 39.4C8.1 34.8 1.4 29.1 1.4 18.8C1.4 6.7 10.7 0 22.8 0Z'],
+    M: [60, 'M0 100V0H7.8L30.3 60.3L52.1 0H60V100H51.9V21.5L30.7 79.3H28.5L7.3 22.7V100Z']
+  };
+  const plateY = 389, plateH = 431, cap = 178;
+  function composeMask() {
+    const c = surface(W, plateH), g = c.getContext('2d');
+    const tracking = 3.8;
+    const length = word => [...word].reduce((sum, ch) => sum + glyphs[ch][0], 0)
+      + (word.length - 1) * tracking;
+    const scaleX = 620 / length('VORASUM');
+    function row(word, y) {
+      g.save();
+      g.translate((W - scaleX * length(word)) / 2, y);
+      g.scale(scaleX, cap / 100);
+      for (const ch of word) {
+        g.fill(new Path2D(glyphs[ch][1]), 'evenodd');
+        g.translate(glyphs[ch][0] + tracking, 0);
+      }
+      g.restore();
+    }
+    row('EUL', 16);
+    row('VORASUM', 211);
+    const pixels = g.getImageData(0, 0, W, plateH).data;
+    const inside = new Uint8Array(W * plateH), dist = new Float32Array(W * plateH);
+    const rim = [];
+    for (let i = 0; i < inside.length; i++) inside[i] = pixels[i * 4 + 3] > 127;
+    dist.fill(999);
+    for (let y = 1; y < plateH - 1; y++) {
+      for (let x = 1; x < W - 1; x++) {
+        const i = x + W * y, bit = inside[i];
+        if (bit !== inside[i - 1] || bit !== inside[i + 1] ||
+            bit !== inside[i - W] || bit !== inside[i + W]) {
+          dist[i] = 0.5;
+          if (bit) rim.push([x, y]);
+        }
+      }
+    }
+    // Two chamfer sweeps also provide outward directions for the whiskers.
+    for (let y = 1; y < plateH - 1; y++) {
+      for (let x = 1; x < W - 1; x++) {
+        const i = y * W + x;
+        dist[i] = Math.min(dist[i], dist[i - 1] + 1, dist[i - W] + 1,
+          dist[i - W - 1] + 1.4142, dist[i - W + 1] + 1.4142);
+      }
+    }
+    for (let y = plateH - 2; y > 0; y--) {
+      for (let x = W - 2; x > 0; x--) {
+        const i = y * W + x;
+        dist[i] = Math.min(dist[i], dist[i + 1] + 1, dist[i + W] + 1,
+          dist[i + W - 1] + 1.4142, dist[i + W + 1] + 1.4142);
+      }
+    }
+    for (let i = 0; i < dist.length; i++) if (!inside[i]) dist[i] *= -1;
+    function depth(x, y) {
+      if (x < 1 || y < 1 || x >= W - 2 || y >= plateH - 2) return -50;
+      const ix = Math.floor(x), iy = Math.floor(y), i = iy * W + ix;
+      return mix(mix(dist[i], dist[i + 1], x - ix),
+        mix(dist[i + W], dist[i + W + 1], x - ix), y - iy);
+    }
+    return { depth, rim };
+  }
+
+  const inks = ['#101414', '#171c1b', '#202524', '#2c302e', '#3e423e',
+    '#595c56', '#82867d', '#b4b5a8'];
+  function tone(rand, shadow) {
+    const p = rand() + shadow;
+    if (p < 0.20) return 0;
+    if (p < 0.57) return 1;
+    if (p < 0.81) return 2;
+    if (p < 0.93) return 3;
+    if (p < 0.985) return 4;
+    return rand() < 0.87 ? 5 : 6;
+  }
+  // One chip, with a sheared leading edge. ux,uy and vx,vy are its half axes.
+  function chip(path, x, y, ux, uy, vx, vy) {
+    path.moveTo(x - ux - vx * 0.31, y - uy - vy * 0.31);
+    path.lineTo(x + ux * 0.39 - vx, y + uy * 0.39 - vy);
+    path.lineTo(x + ux + vx * 0.16, y + uy + vy * 0.16);
+    path.lineTo(x - ux * 0.14 + vx, y - uy * 0.14 + vy);
+    path.closePath();
+  }
+
+  function makeLetters() {
+    const mask = composeMask(), rand = randomSource(271683);
+    const res = 3.5, packed = surface(W * res, Math.ceil(plateH * res));
+    const g = packed.getContext('2d');
+    g.scale(res, res);
+    const mobile = inks.map(() => []), staticPaths = inks.map(() => new Path2D());
+    const facets = new Path2D();
+    function mobileChip(x, y, radius, width, angle, shade, dx, dy, crumbles) {
+      const phase = rand() * TAU;
+      const cs = Math.cos(angle), sn = Math.sin(angle);
+      const drop = crumbles ? Math.max(5, 392 + 17 * noise(x / 11, y / 23) + rand() ** 2 * 29 - y) : 0;
+      const slide = crumbles ? 0.38 * drop + 42 * (rand() - 0.27) : 0;
+      mobile[shade].push({ x, y, ux: cs * radius, uy: sn * radius,
+        vx: -sn * width, vy: cs * width, dx, dy, wave: rand(),
+        sin: Math.sin(phase), cos: Math.cos(phase), drop, slide,
+        release: 10.18 + (668 - x) * 0.009 + rand() * 0.44 });
+    }
+    const step = 0.77;
+    for (let y0 = 4; y0 < plateH - 8; y0 += step) {
+      for (let x0 = 36; x0 < W - 35; x0 += step) {
+        const x = x0 + rand() * step, y = y0 + rand() * step;
+        const base = mask.depth(x, y);
+        if (base < -5) continue;
+        const rag = 2.3 * (noise(x * 0.37, y * 0.23) - 0.5)
+          + 2.9 * (noise(x * 0.085, y * 0.12) - 0.5);
+        const d = base + rag;
+        const patch = noise(x * 0.023 + 16, y * 0.033);
+        const pitting = ease(0.57, 0.87, patch) * (0.25 + 0.75 * ease(10, 0, d));
+        const wear = Math.max(0,
+          1 - ((x - 282) / 32) ** 2 - ((y - 24) / 47) ** 2,
+          1 - ((x - 323) / 24) ** 2 - ((y - 335) / 49) ** 2,
+          1 - ((x - 437) / 32) ** 2 - ((y - 381) / 23) ** 2);
+        const dense = ease(-2.4, 2.7, d) * (1 - 0.84 * pitting) * (1 - 0.89 * wear * wear);
+        if (rand() > dense) continue;
+        const mill = noise(x * 0.12, y * 0.17 + 23);
+        const angle = mix(-0.37, 1.85, mill) + (rand() - 0.5) * 1.75;
+        const size = (0.46 + rand() ** 1.2 * 1.51) * (0.83 + mill * 0.33);
+        const width = size * mix(0.32, 0.87, rand());
+        const shade = tone(rand, (mill - 0.56) * 0.14);
+        // Lower outside leg of the terminal M. The fault has a ragged boundary.
+        const fault = ((x - 663) / 48) ** 2 + ((y - 364) / 71) ** 2;
+        const crumbles = y > 210 && rand() < ease(1.22, 0.55, fault + rag * 0.17);
+        const weak = ease(0.48, 0.82, patch) * ease(0.32, 0.65, mill);
+        if (crumbles || rand() < 0.085 + weak * 0.87) {
+          const sign = noise(x * 0.045, y * 0.034) > 0.49 ? 1 : -1;
+          const dx = sign * (3 + rand() ** 1.55 * 43) * (0.35 + weak);
+          mobileChip(x, y, size, width, angle, shade, dx, (rand() - 0.6) * 13 + dx * 0.14, crumbles);
+          continue;
+        }
+        const cs = Math.cos(angle), sn = Math.sin(angle);
+        const ux = cs * size, uy = sn * size, vx = -sn * width, vy = cs * width;
+        chip(staticPaths[shade], x, y, ux, uy, vx, vy);
+        if (rand() < 0.037) {
+          facets.moveTo(x + ux * 0.4 - vx, y + uy * 0.4 - vy);
+          facets.lineTo(x + ux, y + uy);
+          facets.lineTo(x + ux * 0.45 - vx * 0.4, y + uy * 0.45 - vy * 0.4);
+          facets.closePath();
+        }
+      }
+    }
+    // Broken chains follow the magnetic field away from the stroke. Many tiny
+    // chips share a curved route, so the loose material has threads and clearings.
+    for (let c = 0; c < 1820; c++) {
+      const [bx, by] = mask.rim[Math.floor(rand() * mask.rim.length)];
+      let nx = mask.depth(bx - 1.6, by) - mask.depth(bx + 1.6, by);
+      let ny = mask.depth(bx, by - 1.6) - mask.depth(bx, by + 1.6);
+      const n = Math.hypot(nx, ny) || 1;
+      nx /= n; ny /= n;
+      const dir = Math.abs(nx) > 0.22 ? Math.sign(nx) : (rand() < 0.5 ? -1 : 1);
+      const length = 4 + rand() ** 1.65 * 64;
+      const bow = (rand() - 0.44) * 9, slope = 0.15 + 0.36 * (noise(bx / 26, by / 40) - 0.5);
+      const count = Math.ceil((0.32 + rand() * 0.28) * length);
+      for (let j = 0; j < count; j++) {
+        const s = rand(), scatter = (rand() - 0.5) * (0.8 + 1.2 * s);
+        const dx = dir * length * s, dy = ny * s * 2.6 + slope * dx
+          + bow * Math.sin(Math.PI * s) + scatter;
+        const snug = 0.2 + rand() * 1.7;
+        const x = bx - nx * snug + (rand() - 0.5) * 1.8;
+        const y = by - ny * snug + (rand() - 0.5) * 1.8;
+        const r = (0.37 + rand() ** 1.4 * 1.75) * (1.15 - 0.46 * s);
+        const angle = Math.atan(slope + bow * Math.PI * Math.cos(Math.PI * s) / (dir * length))
+          + (rand() - 0.5) * 0.77;
+        mobileChip(x, y, r, r * mix(0.23, 0.72, rand()), angle, tone(rand, 0.055), dx, dy,
+          x > 650 && y > 318 && rand() < 0.88);
+      }
+    }
+    // Mix tones spatially without painting light flecks over every dark overlap.
+    for (const shade of [1, 3, 0, 4, 5, 2, 6]) {
+      g.fillStyle = inks[shade];
+      g.fill(staticPaths[shade]);
+    }
+    g.fillStyle = 'rgba(193,194,184,0.69)';
+    g.fill(facets);
+    const small = surface(W, plateH);
+    small.getContext('2d').drawImage(packed, 0, 0, W, plateH);
+    // Once the field has closed, only the pieces along the fault need drawing.
+    const settled = surface(packed.width, packed.height), dry = settled.getContext('2d');
+    dry.drawImage(packed, 0, 0);
+    dry.scale(res, res);
+    const fault = mobile.map(group => group.filter(p => p.drop > 0));
+    for (let i = 0; i < mobile.length; i++) {
+      dry.fillStyle = inks[i];
+      dry.beginPath();
+      for (const p of mobile[i]) {
+        if (!p.drop) chip(dry, p.x + 0.018 * p.dx, p.y + 0.018 * p.dy, p.ux, p.uy, p.vx, p.vy);
+      }
+      dry.fill();
+    }
+    return { packed, settled, mobile, fault, pressedShadow: soften(small, 1.05) };
+  }
+  const letters = makeLetters();
+
+  function camera(t) {
+    const travel = ease(CUT, 7.43, t), retreat = ease(7.36, 9.27, t);
+    const zoom = Math.exp(Math.log(mix(5.22, 4.38, travel)) * (1 - retreat));
+    return {
+      x: mix(mix(381, 454, travel), W / 2, retreat),
+      y: mix(mix(608, 634, travel), H / 2, retreat),
+      angle: mix(-0.026, 0.013, travel) * (1 - retreat),
+      zoom
+    };
+  }
+
+  function filings(t, cam) {
+    const gather = 1 - ease(4.28, 8.47, t);
+    const impulse = Math.exp(-((t - 5.73) ** 2) / 0.055);
+    const sin = Math.sin(t * 2.9), cos = Math.cos(t * 2.9);
+    const halfW = W * 0.54 / cam.zoom + 5, halfH = H * 0.52 / cam.zoom + 5;
+    const localY = cam.y - plateY;
+    ctx.save();
+    ctx.translate(W / 2, H / 2);
+    ctx.rotate(cam.angle);
+    ctx.scale(cam.zoom, cam.zoom);
+    ctx.translate(-cam.x, -localY);
+    ctx.globalAlpha = 0.19;
+    ctx.drawImage(letters.pressedShadow, 0.7, 0.96, W, plateH);
+    ctx.globalAlpha = 1;
+    ctx.drawImage(gather ? letters.packed : letters.settled, 0, 0, W, plateH);
+    const free = gather ? letters.mobile : letters.fault;
+    for (let toneIndex = 0; toneIndex < free.length; toneIndex++) {
+      ctx.fillStyle = inks[toneIndex];
+      ctx.beginPath();
+      for (const p of free[toneIndex]) {
+        const beat = sin * p.cos + cos * p.sin;
+        const sway = gather * (0.72 + 3.8 * impulse) * beat;
+        const spread = 0.018 + gather * 1.10 * (0.93 + 0.09 * beat);
+        const fall = p.drop ? ease(p.release, p.release + 1.12, t) : 0;
+        const arc = fall * (1 - fall);
+        const x = p.x + p.dx * spread + sway * p.wave + p.slide * fall + 18 * p.sin * arc;
+        const y = p.y + p.dy * spread + sway * 0.37 + p.drop * fall * fall - 11 * arc;
+        if (Math.abs(x - cam.x) > halfW || Math.abs(y - localY) > halfH) continue;
+        const roll = arc * 2.9 * p.sin;
+        chip(ctx, x, y, p.ux + roll * p.uy, p.uy - roll * p.ux, p.vx, p.vy);
+      }
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  const caption = 'ESULEN   ORAVELLUM';
+  function colophon(t) {
+    const opacity = ease(8.97, 9.49, t);
+    if (!opacity) return;
+    ctx.save();
+    ctx.globalAlpha = opacity;
+    ctx.fillStyle = '#282b26';
+    ctx.font = '600 14px sans-serif';
+    ctx.textBaseline = 'alphabetic';
+    const track = 4.6;
+    let width = -track;
+    for (const ch of caption) width += ctx.measureText(ch).width + track;
+    let x = (W - width) / 2;
+    for (const ch of caption) {
+      ctx.fillText(ch, x, 835);
+      x += ctx.measureText(ch).width + track;
+    }
+    ctx.restore();
+  }
+
+  let px = 1;
+  function resize() {
+    const display = film.getBoundingClientRect();
+    const w = Math.max(1, Math.min(1440, Math.round(display.width * (window.devicePixelRatio || 1))));
+    film.width = w;
+    film.height = Math.round(w * H / W);
+    px = w / W;
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+  }
+  function expose(time) {
+    const t = (time % PERIOD + PERIOD) % PERIOD;
+    ctx.setTransform(px, 0, 0, film.height / H, 0, 0);
+    ctx.globalAlpha = 1;
+    ctx.drawImage(stock, 0, 0);
+    if (t < CUT) {
+      // The raking lamp bleaches a wedge between distant and focal planes.
+      const lamp = ctx.createRadialGradient(515, 365, 15, 451, 403, 900);
+      lamp.addColorStop(0, 'rgba(255,255,255,0.97)');
+      lamp.addColorStop(0.55, 'rgba(255,255,255,0.65)');
+      lamp.addColorStop(1, 'rgba(255,253,250,0.08)');
+      ctx.fillStyle = lamp;
+      ctx.fillRect(0, 0, W, H);
+      opening(t);
+    } else {
+      filings(t, camera(t));
+      colophon(t);
+    }
+    ctx.save();
+    const frame = Math.floor(t * 24);
+    const ox = (frame * 47) % 257, oy = (frame * 31) % 251;
+    ctx.translate(-ox, -oy);
+    ctx.fillStyle = emulsion;
+    ctx.fillRect(ox, oy, W, H);
+    ctx.restore();
+  }
+
+  resize();
+  const start = performance.now();
+  // Each exposure is a pure function of time, so a still needs only one draw.
+  const timeQuery = (new URLSearchParams(location.search).get('t') || '').trim();
+  const fixedTime = timeQuery ? parseFloat(timeQuery)
+    : matchMedia('(prefers-reduced-motion: reduce)').matches
+      ? Number(document.documentElement.dataset.reducedMotionT) : NaN;
+  const still = Number.isFinite(fixedTime) && fixedTime >= 0;
+  let lastTime = still ? fixedTime : 0;
+  function frame(ts) {
+    lastTime = Math.max(0, ts - start) / 1000;
+    expose(lastTime);
+    requestAnimationFrame(frame);
+  }
+  window.addEventListener('resize', () => {
+    resize();
+    expose(lastTime);
+  });
+  expose(lastTime);
+  if (!still) requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>

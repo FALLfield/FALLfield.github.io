@@ -1,0 +1,775 @@
+<!doctype html>
+<html lang="zh-CN" data-reduced-motion-t="6">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#171517">
+  <title>FA-061 · 版画习作</title>
+  <style>
+* { box-sizing: border-box; }
+html, body { width: 100%; height: 100%; margin: 0; }
+body { display: grid; place-items: center; overflow: hidden; background: #171517; }
+.sheet {
+  position: relative;
+  width: min(100vw, 56.25vh);
+  width: min(100vw, 56.25dvh);
+  aspect-ratio: 9 / 16;
+  overflow: hidden;
+  container-type: inline-size;
+  isolation: isolate;
+  background: #eb4b2c;
+  --small-ink: #501b20;
+}
+canvas { width: 100%; height: 100%; display: block; }
+#sound {
+  position: absolute; right: 3.9%; bottom: 1.35%;
+  display: flex; align-items: center; justify-content: end; gap: .7cqw;
+  padding: .9cqw 0 .9cqw .9cqw; border: 0; color: var(--small-ink);
+  background: transparent; font: bold 1.70cqw/1 Menlo, Consolas, monospace;
+  letter-spacing: .06em; cursor: pointer;
+}
+.speaker { font: bold 2.5cqw/0 Georgia, serif; }
+#sound:focus-visible { outline: 1px dashed currentColor; outline-offset: 2px; }
+#sound[hidden] { display: none; }
+</style>
+</head>
+<body>
+  <main class="sheet" aria-label="丝网印刷动态海报">
+    <canvas id="print" width="720" height="1280" role="img" aria-label="十二秒循环的三张印样。橙红色雕像、粉底黄字浮雕、黑白面具群像。">请使用支持 Canvas 2D 的浏览器。</canvas>
+    <button id="sound" type="button" aria-label="开启印刷节奏声音" aria-pressed="false" title="开启印刷节奏声音">
+      <span class="speaker" aria-hidden="true">◖</span><span class="sound-label">SND −</span>
+    </button>
+  </main>
+  <script>
+/* FallArt 约定：URL 参数 ?t=<秒> 跳到该时间点并暂停；?t= 不带值或没有该参数时正常播放。
+   做法：接管 performance.now 与 requestAnimationFrame，用虚拟时钟从 0 快进到 t（不改 demo 自身逻辑）。 */
+(function () {
+  var q = new URLSearchParams(location.search);
+  if (!q.has('t')) return;
+  var raw = (q.get('t') || '').trim();
+  if (raw === '') return;
+  var target = parseFloat(raw);
+  if (!isFinite(target) || target < 0) return;
+  var STEP = 1000 / 30, targetMs = target * 1000;
+  var vnow = 0, frozen = false, cbs = new Map(), nextId = 1;
+  var nativeRAF = window.requestAnimationFrame.bind(window);
+  performance.now = function () { return vnow; };
+  if (window.Date) { var base = Date.now(); Date.now = function () { return base + vnow; }; }
+  window.requestAnimationFrame = function (cb) { var id = nextId++; cbs.set(id, cb); return id; };
+  window.cancelAnimationFrame = function (id) { cbs.delete(id); };
+  function runFrame() { var list = Array.from(cbs.values()); cbs.clear(); list.forEach(function (cb) { try { cb(vnow); } catch (e) { console.error(e); } }); }
+  function advance() {
+    if (vnow >= targetMs) { frozen = true; runFrame(); return; }
+    vnow = Math.min(targetMs, vnow + STEP);
+    runFrame();
+    setTimeout(advance, 0);
+  }
+  function start() { setTimeout(advance, 0); }
+  if (document.readyState === 'complete') start(); else window.addEventListener('load', start);
+})();
+</script>
+  <script>
+/* FallArt 约定：响应 prefers-reduced-motion。
+   系统开启「减弱动效」时：demo 停在代表帧（data-reduced-motion-t，默认 6 秒）并暂停；未开启时不改变 demo 行为。
+   做法与 seek.js 相同：接管 performance.now / requestAnimationFrame，用虚拟时钟从 0 快进到代表帧后冻结。
+   若 URL 带 ?t=<秒>（seek.js 接管），本脚本不介入。 */
+(function () {
+  var q = new URLSearchParams(location.search);
+  if (q.has('t') && (q.get('t') || '').trim() !== '') return;
+  var mq = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+  if (!mq || !mq.matches) return;
+  var attr = document.documentElement.getAttribute('data-reduced-motion-t');
+  var target = parseFloat(attr);
+  if (!isFinite(target) || target < 0) target = 6;
+  var STEP = 1000 / 30, targetMs = target * 1000;
+  var vnow = 0, cbs = new Map(), nextId = 1;
+  performance.now = function () { return vnow; };
+  window.requestAnimationFrame = function (cb) { var id = nextId++; cbs.set(id, cb); return id; };
+  window.cancelAnimationFrame = function (id) { cbs.delete(id); };
+  function runFrame() { var list = Array.from(cbs.values()); cbs.clear(); list.forEach(function (cb) { try { cb(vnow); } catch (e) { console.error(e); } }); }
+  function markPausedUI() {
+    // 统一把播放控件显示成暂停态（各 demo 的控件写法不同，这里按常见约定逐一设置）
+    try {
+      document.body.classList.add('paused');
+      var btns = document.querySelectorAll('#play, #playback, .play-toggle');
+      btns.forEach(function (b) {
+        b.classList.add('paused');
+        b.setAttribute('data-paused', 'true');
+        var zh = /[\u4e00-\u9fff]/.test(b.getAttribute('aria-label') || '');
+        var lab = zh ? '继续播放' : 'Play';
+        b.setAttribute('aria-label', lab); b.title = lab;
+      });
+      document.querySelectorAll('#status, .status, #live-label, #play-label').forEach(function (el) {
+        el.setAttribute('data-paused', '');
+        var leaf = el.children.length ? el.lastElementChild : el;
+        var t = (leaf.textContent || '').trim();
+        if (/^(Playing|Live|PLAYING)$/i.test(t)) leaf.textContent = 'Paused';
+        else if (/^(Pause|PAUSE)$/.test(t)) leaf.textContent = 'Still';
+      });
+    } catch (e) { console.error(e); }
+  }
+  function advance() {
+    if (vnow >= targetMs) { runFrame(); document.documentElement.setAttribute('data-reduced-motion', 'frozen'); markPausedUI(); return; }
+    vnow = Math.min(targetMs, vnow + STEP);
+    runFrame();
+    setTimeout(advance, 0);
+  }
+  function start() { setTimeout(advance, 0); }
+  if (document.readyState === 'complete') start(); else window.addEventListener('load', start);
+})();
+</script>
+  <script>
+'use strict';
+
+const Press = (() => {
+  const W = 720, H = 1280, TAU = 2 * Math.PI;
+  const clamp = (v, lo = 0, hi = 1) => Math.max(lo, Math.min(hi, v));
+  function rng(seed) {
+    let n = seed >>> 0;
+    return () => {
+      n = (Math.imul(1664525, n) + 1013904223) >>> 0;
+      return n / 4294967296;
+    };
+  }
+  function sheet(w, h) {
+    const c = document.createElement('canvas');
+    c.width = w; c.height = h;
+    return c;
+  }
+  function line(ctx, x, y, x2, y2, color, width = 1) {
+    ctx.strokeStyle = color;
+    ctx.lineWidth = width;
+    ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x2, y2); ctx.stroke();
+  }
+  function cross(ctx, x, y, s, color) {
+    line(ctx, x-s, y, x+s, y, color);
+    line(ctx, x, y-s, x, y+s, color);
+    ctx.strokeStyle = color;
+    ctx.beginPath(); ctx.arc(x, y, s*.47, 0, TAU); ctx.stroke();
+  }
+  function label(ctx, words, x, y, size, color, tracking = 1.3, align = 'left') {
+    ctx.save();
+    ctx.font = '600 ' + size + 'px Menlo, Consolas, monospace';
+    ctx.textBaseline = 'alphabetic'; ctx.fillStyle = color;
+    const advance = ctx.measureText('M').width + tracking;
+    if (align === 'right') x -= words.length * advance - tracking;
+    for (const letter of words) { ctx.fillText(letter, x, y); x += advance; }
+    ctx.restore();
+  }
+
+  // Each contour is a die cut. Counters and bowls use the same piece of type metal.
+  const alphabet = {
+    F: [55, 'M0 0H55V23H23V60H49V82H23V140H0Z'],
+    O: [68, 'M14 0H54L68 18V122L54 140H14L0 122V18ZM27 22L23 29V111L27 118H41L45 111V29L41 22Z'],
+    R: [66, 'M0 0H51L64 17V73L52 86L67 140H42L24 86H23V140H0ZM23 22V65H36L41 59V29L36 22Z'],
+    M: [85, 'M0 0H27L43 61L59 0H85V140H62V59L48 108H38L23 59V140H0Z'],
+    U: [65, 'M0 0H23V110L28 118H37L42 110V0H65V122L52 140H13L0 122Z'],
+    N: [67, 'M0 0H23L45 77V0H67V140H45L22 65V140H0Z'],
+    I: [26, 'M0 0H26V140H0Z'],
+    T: [63, 'M0 0H63V24H43V140H20V24H0Z'],
+    S: [63, 'M13 0H49L62 16V44H39V28L35 22H28L23 28V46L62 81V123L49 140H13L0 123V96H23V113L27 118H35L39 112V94L0 60V17Z'],
+    E: [56, 'M0 0H56V23H23V58H49V81H23V117H57L49 140H0Z']
+  };
+  const typeCache = new Map();
+  function typeBlock(word, ink, worn, seed, width, height) {
+    const key = [word, ink, worn, width, height, seed].join('|');
+    if (typeCache.has(key)) return typeCache.get(key);
+    const canvas = sheet(width, height), ctx = canvas.getContext('2d');
+    const chars = Array.from(word), gap = 5;
+    const units = chars.reduce((sum, ch) => sum + alphabet[ch][0] + gap, -gap);
+    ctx.save(); ctx.scale(width / units, height / 140);
+    ctx.fillStyle = ink;
+    for (const ch of chars) {
+      ctx.fill(new Path2D(alphabet[ch][1]), 'evenodd');
+      ctx.translate(alphabet[ch][0] + gap, 0);
+    }
+    ctx.restore();
+    const rand = rng(seed);
+    ctx.globalCompositeOperation = 'source-atop';
+    ctx.fillStyle = worn;
+    ctx.beginPath();
+    const pitch = 4.9;
+    for (let row = 0; row*pitch < height; row++) {
+      for (let col = 0; col*pitch < width; col++) {
+        const x = pitch*(col + (row%2)*.5);
+        const y = pitch*row + .12*(rand()-.5);
+        const weight = clamp(.43+.35*Math.cos(.010*x+.016*y)+.22*Math.sin(x*.027-y*.013));
+        const r = .16 + .8*weight*weight;
+        ctx.moveTo(x+r,y); ctx.arc(x,y,r,0,TAU);
+      }
+    }
+    ctx.globalAlpha = .43; ctx.fill();
+    ctx.globalAlpha = .75; ctx.globalCompositeOperation = 'destination-out';
+    for (let i=0; i < width*height*.003; i++) {
+      const x=rand()*width, y=rand()*height, s=.25+rand()**4*1.8;
+      ctx.fillRect(x,y,s,s*(.5+rand()));
+    }
+    ctx.globalCompositeOperation='source-over'; ctx.globalAlpha=1;
+    typeCache.set(key,canvas);
+    return canvas;
+  }
+  function paper() {
+    const c = sheet(W,H), ctx = c.getContext('2d'), data = ctx.createImageData(W,H);
+    const rand = rng(61021);
+    for (let i=0;i<data.data.length;i+=4) {
+      const a=rand(), b=rand();
+      const v=a<.53 ? 14:251;
+      data.data[i]=v; data.data[i+1]=v-2; data.data[i+2]=v-4;
+      data.data[i+3]=4+Math.floor(28*b*b);
+    }
+    ctx.putImageData(data,0,0);
+    for (let i=0;i<6500;i++) {
+      const x=rand()*W,y=rand()*H,r=.25+rand()**6*1.5;
+      ctx.fillStyle=i%3===0?'rgba(255,238,210,.36)':'rgba(35,17,27,.22)';
+      ctx.fillRect(x,y,r*(.6+rand()),r);
+    }
+    for (let i=0;i<210;i++) {
+      const x=rand()*W,y=rand()*H;
+      line(ctx,x,y,x+rand()*4-2,y+1+rand()*5,'rgba(248,226,199,.26)',.55+rand()*.55);
+    }
+    return c;
+  }
+
+  // An irregular ring of wedge-shaped gouges, cut once and reused as a relief plate.
+  function rays(color, n, seed, inside, jitter) {
+    const c=sheet(640,640), ctx=c.getContext('2d'), rand=rng(seed);
+    ctx.translate(320,320); ctx.fillStyle=color;
+    for(let i=0;i<n;i++) {
+      const a=i*TAU/n, w=(.38+.22*rand())*TAU/n;
+      const r=293+(rand()-.5)*jitter+4*Math.sin(3*a);
+      const core=inside+rand()*13;
+      ctx.beginPath();
+      ctx.moveTo(core*Math.cos(a),core*Math.sin(a));
+      ctx.lineTo((r-13)*Math.cos(a-.36*w),(r-13)*Math.sin(a-.36*w));
+      ctx.lineTo(r*Math.cos(a-.27*w),r*Math.sin(a-.27*w));
+      ctx.lineTo((r+1)*Math.cos(a+.53*w),(r+1)*Math.sin(a+.53*w));
+      ctx.lineTo((core-5)*Math.cos(a+.2*w),(core-5)*Math.sin(a+.2*w));
+      ctx.closePath(); ctx.fill();
+    }
+    ctx.globalCompositeOperation='destination-out';
+    for(let i=0;i<14500;i++) {
+      ctx.fillRect(rand()*640-320,rand()*640-320,.7+rand()*2,.6+rand()*1.4);
+    }
+    return c;
+  }
+  return {W,H,TAU,clamp,rng,sheet,line,cross,label,typeBlock,paper,rays};
+})();
+</script>
+  <script>
+'use strict';
+
+// The sitter is a closed sculpted surface. The lighting plate, including the
+// shadow cast by the nose, is calculated before the surface is screened.
+const Relief = (() => {
+  const {clamp, TAU, sheet} = Press;
+  const G = (x, y, w, h) => Math.exp(-(x*x/(w*w)+y*y/(h*h)));
+  const ease = x => { x=clamp(x); return x*x*(3-2*x); };
+  const headRings = [
+    // height, half breadth, depth, forward displacement
+    [-.97,.025,.07,.16],[-.91,.22,.26,.14],[-.80,.37,.42,.06],
+    [-.62,.51,.52,-.01],[-.38,.61,.60,-.025],[-.12,.674,.64,-.008],
+    [.12,.698,.669,.008],[.38,.71,.70,-.005],[.63,.72,.696,-.026],
+    [.82,.674,.65,-.042],[.99,.55,.55,-.054],[1.12,.36,.372,-.06],
+    [1.20,.165,.169,-.06],[1.224,.008,.01,-.06]
+  ];
+  function profile(y, table, i) {
+    let b=1;
+    while(b<table.length-1 && y>table[b][0]) b++;
+    const a=b-1, low=table[a], high=table[b], d=high[0]-low[0];
+    const prev=table[Math.max(0,a-1)], next=table[Math.min(table.length-1,b+1)];
+    const t=clamp((y-low[0])/d), u=1-t;
+    const m=(high[i]-prev[i])/(high[0]-prev[0]);
+    const n=(next[i]-low[i])/(next[0]-low[0]);
+    return u*u*(1+2*t)*low[i]+u*u*t*d*m+t*t*(3-2*t)*high[i]-t*t*u*d*n;
+  }
+  function head(u, v, o) {
+    const y=-.97+2.194*v, sn=Math.sin(u), cs=Math.cos(u);
+    let x=profile(y,headRings,1)*sn;
+    const a=Math.abs(x), ex=a-o.eyeSpace;
+    let z=profile(y,headRings,3)+profile(y,headRings,2)*Math.sign(cs)*Math.abs(cs)**.79;
+    let tone=1;
+    if(cs>0) {
+      const front=ease(cs/.50);
+      const side=clamp(ex/.198,-1.2,1.2);
+      const lidY=.079+.029*side+.038*(1-side*side) + (x>0?.008:0);
+      const span=Math.exp(-((ex/.182)**4));
+      const seam=y-lidY;
+      let f=.062*G(x,y-.48,.49,.35);                      // frontal eminence
+      f-=.148*G(ex,y-.125,.23,.157);                       // orbit
+      f+=.130*G(ex,y-(.267+.028*side-.028*side*side),.237,.083);
+      f+=.124*G(ex,y-.103-.018*side,.181,.087);             // lid over globe
+      f-=.032*span*Math.exp(-((seam/.016)**2));
+      f+=.036*span*Math.exp(-(((seam+.043)/.028)**2));
+      f-=.025*span*Math.exp(-(((seam-.071)/.018)**2));
+      tone-=.47*span*Math.exp(-((seam/.016)**2));
+      tone-=.10*G(ex,y-.19,.205,.077);
+      f+=.131*G(a-.406,y+.107,.195,.158);                   // malar plane
+      f-=.064*G(a-.43,y+.36,.169,.21);
+      f+=.076*G(x,y-.204,.108,.119);
+      const bridge=.094+o.nose*.013;
+      f+=o.nose*.255*G(x-.009,y-.009,bridge,.290);
+      f+=o.nose*.248*G(x-.014,y+.156,.111,.099);
+      f+=.122*G(a-.116,y+.188,.069,.058);
+      const nostril=G(a-.098,y+.215-.14*(a-.093),.041,.019);
+      f-=.054*nostril; tone-=.62*nostril;
+      f-=.042*G(x,y+.240,.135,.032);
+      const fold=.164+clamp((-y-.19)/.4)*.125;
+      f-=.035*G(a-fold,y+.36,.032,.14);
+      f+=.083*G(x,y+.405,.314,.174);
+      f+=.024*G(a-.043,y+.327,.025,.059);
+      const mx=x/.259, lipSpan=Math.exp(-(mx**4));
+      const mouthY=-.448+.023*mx*mx+.011*Math.cos(mx*5.2)+o.smile*.018*mx*mx;
+      const mouth=y-mouthY;
+      f+=.061*lipSpan*Math.exp(-(((mouth-.038-.012*Math.sin(a*38))/.031)**2));
+      f+=.091*Math.exp(-((x/.217)**4)-(((mouth+.045)/.039)**2));
+      f-=.035*lipSpan*Math.exp(-((mouth/.012)**2));
+      tone-=.53*lipSpan*Math.exp(-((mouth/.012)**2));
+      f-=.043*G(x,y+.587,.202,.041);
+      f+=.133*G(x,y+.755,.26,.161);
+      z+=f*front;
+      // One broad tool pass planes off the temple. Smaller oblique cuts end
+      // inside the cheek, so the scratches follow the cast from every angle.
+      const bevel=ease((a-.31)/.28)*ease((.78-y)/.20)*ease((y+.84)/.26);
+      z-=.83*bevel*Math.max(0,z-(.838-.66*a+.035*y));
+      const scarX=x+(o.yaw<0?.427:-.427);
+      const scratch=y+.064-.71*scarX-.014*Math.cos(scarX*36+o.part);
+      const nick=G(scarX,scratch,.098,.009)+.64*G(scarX+.015,scratch+.038,.068,.008);
+      z-=.018*nick;
+      tone-=.14*nick;
+    }
+    // A crown of swept gouges changes its part, height and pitch between casts.
+    const hairline=.68 + .055*Math.sin(u*2.0+o.part)-.51*(1-cs)*.6
+      -.126*Math.exp(-(((Math.abs(u)-1.31)/.26)**2));
+    const cap=ease((y-hairline+.018)/.066);
+    const wave=u*(o.flutes+1.3*Math.sin(y*2))+o.part+6.8*y+2.0*Math.sin(2*u+4*y);
+    const groove=(.5+.5*Math.cos(wave))**4;
+    const cut=(.5+.5*Math.cos(2.2*wave+.52))**8;
+    const shell=cap*(o.cap+.053*groove-.013*cut)*ease((1.224-y)/.08);
+    x+=sn*shell; z+=cs*shell;
+    tone*=1-cap*(.12+.20*(1-groove)+.09*cut);
+    return [x*o.wide, y*o.tall+.042*cap*groove*ease((1.224-y)/.12),z,tone];
+  }
+  const torsoRings=[
+    [-1.77,.78,.388],[-1.70,.99,.45],[-1.62,1.025,.467],
+    [-1.48,.86,.424],[-1.32,.52,.323],[-1.19,.355,.294],
+    [-1.00,.323,.29],[-.73,.341,.32],[-.48,.363,.314]
+  ];
+  function torso(u,v,o) {
+    const y=-1.77+1.29*v, sn=Math.sin(u), cs=Math.cos(u);
+    let r=profile(y,torsoRings,1), depth=profile(y,torsoRings,2);
+    const x=r*sn;
+    const tendon=Math.abs(x)-(.105+clamp((y+1.32)/.57)*.20);
+    const lig=.061*G(tendon,y+1.09,.042,.32);
+    const clav=.055*G(y+1.49-.104*Math.abs(sn),x,.048,.83);
+    const chisel=ease((-y-1.31)/.25)*.011*Math.cos(u*35+y*16);
+    const rim=ease((-y-1.65)/.018)*ease((y+1.76)/.03);
+    return [x*o.shoulder,y,cs*(depth+chisel)-.138+Math.max(0,cs)*(lig+clav),.91-.21*rim];
+  }
+  function ear(u,v,o,sign) {
+    const a=(v-.5)*Math.PI, c=Math.cos(a), s=Math.sin(a);
+    const localZ=c*Math.cos(u), localX=c*Math.sin(u);
+    const basin=G(localZ+.04,s-.02,.63,.62);
+    const helix=Math.exp(-(((Math.hypot(localZ*1.20,s*1.10)-.84)/.125)**2));
+    const ridge=G(localZ+.10-.26*s,s-.06,.16,.57);
+    const model=(.072*helix-.058*basin+.040*ridge)*Math.max(0,sign*Math.sin(u));
+    return [sign*(.679*o.wide+model)+.147*localX+.036*sign*s,
+      (-.017+.236*s)*o.tall,.004+.158*localZ-.052*s,.95-.25*basin];
+  }
+  const L=[-.59,.57,Math.sqrt(1-.59**2-.57**2)];
+  const length=Math.hypot(L[0],L[2]);
+  const U=[L[2]/length,0,-L[0]/length];
+  const V=[L[1]*U[2],length,-L[1]*U[0]];
+  const dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
+  function mesh(surface, nu, nv, o, vertices, faces) {
+    const start=vertices.length;
+    const yaw=o.yaw, tilt=o.tilt, pitch=o.pitch;
+    const cy=Math.cos(yaw),sy=Math.sin(yaw),ct=Math.cos(tilt),st=Math.sin(tilt);
+    const cp=Math.cos(pitch),sp=Math.sin(pitch);
+    for(let j=0;j<=nv;j++) {
+      for(let i=0;i<nu;i++) {
+        const m=surface((i/nu-.5)*TAU,j/nv,o);
+        const a=cy*m[0]+sy*m[2], b=cy*m[2]-sy*m[0], c=cp*m[1]-sp*b;
+        vertices.push([ct*a-st*c,st*a+ct*c,sp*m[1]+cp*b,m[3],0]);
+      }
+    }
+    for(let j=0;j<=nv;j++) {
+      const base=start+j*nu;
+      for(let i=0;i<nu;i++) {
+        const cur=base+i, right=base+(i+1)%nu, left=base+(i+nu-1)%nu;
+        const hi=j===nv?cur:cur+nu,lo=j===0?cur:cur-nu;
+        const a=vertices[right],b=vertices[left],c=vertices[hi],d=vertices[lo];
+        const dx=a[0]-b[0],dy=a[1]-b[1],dz=a[2]-b[2];
+        const ex=c[0]-d[0],ey=c[1]-d[1],ez=c[2]-d[2];
+        const nx=dy*ez-dz*ey, ny=dz*ex-dx*ez, nz=dx*ey-dy*ex;
+        const len=Math.hypot(nx,ny,nz)||1, p=vertices[cur];
+        const light=(nx*L[0]+ny*L[1]+nz*L[2])/len;
+        const bounce=Math.max(0,(.75*nx-.33*ny+.34*nz)/len);
+        p[4]=p[3]*(.178+.80*Math.max(0,light)+.096*bounce);
+        if(j<nv) { faces.push(cur,right,cur+nu,right,right+nu,cur+nu); }
+      }
+    }
+  }
+  // Scan each triangle into an orthographic depth plate; the nearest layer wins.
+  function raster(verts, faces, width,height, depth, tones) {
+    for(let i=0;i<faces.length;i+=3) {
+      const a=verts[faces[i]],b=verts[faces[i+1]],c=verts[faces[i+2]];
+      const x0=a[0],y0=a[1],bx=b[0]-x0,cx=c[0]-x0,by=b[1]-y0,cy=c[1]-y0;
+      const det=bx*cy-by*cx;
+      if(det>=-.00001) continue;
+      const xmin=Math.max(0,Math.ceil(Math.min(x0,b[0],c[0]))), xmax=Math.min(width-1,Math.floor(Math.max(x0,b[0],c[0])));
+      const ymin=Math.max(0,Math.ceil(Math.min(y0,b[1],c[1]))), ymax=Math.min(height-1,Math.floor(Math.max(y0,b[1],c[1])));
+      const bz=b[2]-a[2],cz=c[2]-a[2],bt=b[3]-a[3],ct=c[3]-a[3];
+      for(let y=ymin;y<=ymax;y++) {
+        const v=y-y0;
+        for(let x=xmin;x<=xmax;x++) {
+          const u=x-x0, s=(cy*u-cx*v)/det, t=(bx*v-by*u)/det;
+          if(s<-.0001||t<-.0001||s+t>1.0001) continue;
+          const z=a[2]+s*bz+t*cz, k=y*width+x;
+          if(z>depth[k]) { depth[k]=z; if(tones) tones[k]=a[3]+s*bt+t*ct; }
+        }
+      }
+    }
+  }
+  const palettes={
+    rose: [[27,19,29],[255,218,222],[221,106,174]],
+    ember: [[124,28,25],[255,207,71],[252,106,34]],
+    carbon: [[23,23,23],[232,229,213],[150,148,143]]
+  };
+  function make(options, width, color, seed) {
+    const o=Object.assign({wide:1,tall:1,eyeSpace:.307,nose:1,smile:0,part:0,cap:.04,
+      flutes:19,shoulder:1,yaw:.31,tilt:0,pitch:-.025},options);
+    const big=width>300, verts=[], faces=[];
+    mesh(torso, big?100:66, big?90:43,o,verts,faces);
+    mesh((u,v,p)=>ear(u,v,p,-1),48,40,o,verts,faces);
+    mesh((u,v,p)=>ear(u,v,p,1),48,40,o,verts,faces);
+    mesh(head,big?256:144,big?204:117,o,verts,faces);
+    const sw=256, ss=sw/3.85, shadow=new Float32Array(sw*sw).fill(-9);
+    const lp=verts.map(p=>[sw*.5+ss*dot(p,U),sw*.49-ss*dot(p,V),dot(p,L),0]);
+    raster(lp,faces,sw,sw,shadow,null);
+    const scale=width/2.51, height=Math.ceil(3.29*scale), ox=width*.5, oy=1.40*scale;
+    const vp=verts.map(p=>[ox+scale*p[0],oy-scale*p[1],p[2],p[4]]);
+    const depth=new Float32Array(width*height).fill(-9), tone=new Float32Array(width*height);
+    raster(vp,faces,width,height,depth,tone);
+    const c=sheet(width,height),ctx=c.getContext('2d'), im=ctx.createImageData(width,height), data=im.data;
+    const [ink,stock,tint]=palettes[color], pitch=big?5.15:3.25;
+    const cosScreen=new Float32Array(1024);
+    for(let i=0;i<1024;i++) cosScreen[i]=Math.cos(TAU*i/1024);
+    const rand=Press.rng(seed);
+    for(let y=0;y<height;y++) {
+      const py=(oy-y)/scale;
+      for(let x=0;x<width;x++) {
+        const k=y*width+x, z=depth[k];
+        if(z===-9) continue;
+        const px=(x-ox)/scale;
+        const lx=Math.round(sw*.5+ss*(px*U[0]+z*U[2]));
+        const ly=Math.round(sw*.49-ss*(px*V[0]+py*V[1]+z*V[2]));
+        const lightZ=px*L[0]+py*L[1]+z*L[2];
+        const block=ease((shadow[ly*sw+lx]-lightZ-.034)/.093);
+        let l=clamp(tone[k]*(1-.68*block),.018,1);
+        const grit=rand(), fiber=rand();
+        const uv=.950*x+.312*y, vv=.950*y-.312*x;
+        const phase=(z*.8+.20*Math.sin(y*.051))*1024/pitch;
+        const d=.5+.25*cosScreen[(uv*1024/pitch+phase)&1023]+.25*cosScreen[(vv*1024/pitch)&1023];
+        // A second, broken, curved burin line follows the relief in its half-shadows.
+        const hatch=cosScreen[((.72*y+.28*x+z*22)*1024/(pitch*1.55))&1023];
+        const cover=clamp(1.03-1.12*l + .080*clamp((.80-l)*3)*ease((hatch-.80)/.18));
+        let density=clamp((cover-d+(grit-.5)*.046)*8+.5);
+        if(fiber>.993) density*=.44+.32*grit;
+        const second=clamp((.82-l)*1.64+.105*cosScreen[((uv+vv*.04)*1024/6.51)&1023]);
+        const k4=k*4;
+        for(let j=0;j<3;j++) {
+          const base=stock[j]+second*(tint[j]-stock[j]);
+          data[k4+j]=base+(ink[j]-base)*density+(grit-.5)*7;
+        }
+        data[k4+3]=255;
+      }
+    }
+    ctx.putImageData(im,0,0);
+    return c;
+  }
+  return {make};
+})();
+</script>
+  <script>
+'use strict';
+
+(() => {
+  const {W,H,TAU,clamp,rng,sheet,line,cross,label,typeBlock} = Press;
+  const canvas=document.querySelector('#print'), ctx=canvas.getContext('2d',{alpha:false});
+  const root=document.querySelector('.sheet'), soundButton=document.querySelector('#sound');
+  const ink=['#652323','#271b27','#e9e5d5'];
+  const names=['Single impression','Relief impression','Multiple impressions'];
+  const period=12, beat=.5;
+  const paper=Press.paper();
+  const gold='#ffdf29', pink='#ee86cd', black='#19181b', red='#e7472a';
+  const specs=[
+    {wide:1.05,tall:.96,yaw:.60,pitch:.055,tilt:.105,nose:1.08,cap:.080,flutes:15,part:1.6,shoulder:1.09},
+    {wide:.97,tall:1.04,yaw:-.41,pitch:-.074,tilt:-.118,nose:1.19,cap:.053,flutes:21,part:2.7,shoulder:.96}
+  ];
+  const single=Relief.make(specs[0],652,'ember',304);
+  const hero=Relief.make(specs[1],692,'rose',701);
+  function silhouette(source,color) {
+    const c=sheet(source.width,source.height),g=c.getContext('2d');
+    g.drawImage(source,0,0); g.globalCompositeOperation='source-in';
+    g.fillStyle=color;g.fillRect(0,0,c.width,c.height);return c;
+  }
+  const warmTrap=silhouette(single,'#c23529'),pinkTrap=silhouette(hero,'#bd3f79');
+  const largeRays=Press.rays(gold,113,603,115,15);
+  const smallRays=Press.rays('#b67aab',77,985,117,16);
+  const orangeType=typeBlock('UNIT','#ff9f33','#c33926',52,820,480);
+  const orangeFront=typeBlock('UNIT','#ffb43a','#bc4126',65,654,309);
+  const heroType=typeBlock('FORM',gold,'#b97338',87,660,370);
+  const groupType=typeBlock('SET',gold,'#ad6c2f',16,660,291);
+  const heroTypeUnder=silhouette(heroType,'#7c2d52');
+  const groupTypeUnder=silhouette(groupType,'#17161a');
+  const rand=rng(1461);
+  function screenField(color,seed) {
+    const c=sheet(W,H),g=c.getContext('2d'),r=rng(seed);
+    g.fillStyle=color;g.beginPath();
+    const pitch=6.2;
+    for(let j=0;j<H/pitch;j++) for(let i=0;i<W/pitch;i++) {
+      const x=(i+.5*(j%2))*pitch,y=j*pitch;
+      const p=clamp(.20+.38*Math.cos(x*.006+y*.004)+.33*Math.sin(y*.006-.7)+.17*Math.sin(x*.011-y*.008));
+      const radius=.18+p*p*.92+r()*.12;
+      g.moveTo(x+radius,y);g.arc(x,y,radius,0,TAU);
+    }
+    g.fill();return c;
+  }
+  const orangeScreen=screenField('rgba(138,37,36,.49)',763);
+  const pinkScreen=screenField('rgba(110,39,91,.30)',633);
+  const cubicOut=t=>1-(1-clamp(t))**3;
+  const smooth=t=>{t=clamp(t);return t*t*(3-2*t);};
+  const pulse=t=>Math.exp(-Math.max(0,t%beat)*12);
+
+  // Register bars, caption and ink swatches occupy the same margins on every proof.
+  function margin(g,index) {
+    const color=ink[index];
+    g.fillStyle=color;
+    g.fillRect(30,30,5,15);g.fillRect(39,30,2,15);g.fillRect(45,30,1,15);
+    label(g,'IMPRESSION STUDY',58,43,14,color,1.75);
+    label(g,'PLATE   0'+(index+1)+' / 03',688,43,14,color,1.15,'right');
+    line(g,30,62,W-30,62,color,1.2);
+    line(g,30,1173,W-30,1173,color,1.2);
+    g.font='italic 30px Georgia, "Times New Roman", serif';g.fillStyle=color;
+    g.fillText('Fig. '+['I','II','III'][index],30,1211);
+    g.font='italic 25px Georgia, "Times New Roman", serif';
+    g.fillText(names[index],175,1210);
+    const swatches=[['#852c29','#f66a27','#ffbd47'],['#231a25','#d44992',gold],['#88847b','#e7dfd1',gold]][index];
+    swatches.forEach((paint,i)=>{g.fillStyle=paint;g.fillRect(607+26*i,1191,23,18);});
+    label(g,'SCREEN PRINT',31,1251,12,color,1.3);
+    label(g,'SERIES  /  A',250,1251,12,color,1.3);
+    line(g,30,1228,690,1228,color,.70);
+  }
+  function marginal(g,text,x,y,color) {
+    g.save();g.translate(x,y);g.rotate(-Math.PI/2);
+    label(g,text,0,0,10,color,1.8);g.restore();
+  }
+  function drawBust(g,plate,trap,x,y,width,rotation,shift) {
+    const h=width*plate.height/plate.width;
+    g.save();g.translate(x,y);g.rotate(rotation);
+    if(trap) g.drawImage(trap,-width/2+shift,-h/2+3,width,h);
+    g.drawImage(plate,-width/2,-h/2,width,h);g.restore();
+  }
+  function figMark(g,text,x,y,color) {
+    g.font='italic 38px Georgia, "Times New Roman", serif';
+    g.fillStyle=color;g.fillText(text,x,y);
+  }
+  function first(g,t) {
+    g.fillStyle=red; g.fillRect(0,0,W,H);
+    g.save();g.beginPath();g.rect(0,70,W,1090);g.clip();
+    g.drawImage(orangeScreen,0,0);
+    const drift=smooth((t+.15)/3.9), p=pulse(t);
+    g.drawImage(orangeType,-118+72*drift,91,849,480);
+    g.save();g.globalAlpha=.68;
+    g.drawImage(orangeType,-17-71*drift,578,822,517);g.restore();
+    const x=409-70*drift+Math.sin(t*1.3)*6;
+    const w=853+58*drift;
+    drawBust(g,single,warmTrap,x,650+19*drift,w,-.098+.111*drift,-6-p*2);
+    const rise=cubicOut((t+.20)/.9);
+    g.drawImage(orangeFront,28+(1-rise)*60,845+(1-rise)*119,657,302);
+    cross(g,32,623,9,'#8f3126');
+    marginal(g,'ONE CAST',39,792,'#8f3126');
+    g.restore();margin(g,0);
+  }
+  function second(g,t) {
+    g.fillStyle=pink;g.fillRect(0,0,W,H);
+    g.drawImage(pinkScreen,0,0);
+    g.save();g.beginPath();g.rect(0,66,W,1096);g.clip();
+    const settle=cubicOut((t+.04)/1.18), roll=smooth(t/3.9), p=pulse(t);
+    g.save();g.translate(362+7*roll,441-7*roll);
+    g.rotate(-.19+roll*.31);g.scale(1.01,.99);
+    const radius=343+25*(1-settle)+2.2*p;
+    g.drawImage(largeRays,-radius,-radius,radius*2,radius*2);g.restore();
+    // Fine index lines lie outside the key image, like a caption to a plate.
+    figMark(g,'(b)',34,135,'#482439');
+    cross(g,679,103,8,'#61314b');
+    marginal(g,'RELIEF   /   II',36,595,'#773357');
+    const pull=smooth((t-2.48)/.91);
+    const width=794-46*settle+12*roll+62*pull;
+    drawBust(g,hero,pinkTrap,371+45*(1-settle)-21*roll-17*pull,
+      602+23*(1-settle)+7*Math.sin(1.3*t),width,.057*(1-settle)-.030*roll,-5-1.6*p);
+    g.strokeStyle='#522a41';g.lineWidth=1;
+    g.beginPath();g.moveTo(561,655);g.lineTo(600,638);g.lineTo(671,638);g.stroke();
+    g.font='italic 21px Georgia, serif';g.fillStyle='#522a41';g.fillText('ii',651,631);
+    const stamp=cubicOut((t-.07)/.65);
+    const ty=777+104*(1-stamp)-6*Math.sin(t*2.4)*Math.exp(-t);
+    const h=369-(1-stamp)*44;
+    g.drawImage(heroTypeUnder,34+3*p-15*pull,ty+5-14*pull,660+30*pull,h+14*pull);
+    g.drawImage(heroType,29-15*pull,ty-14*pull,660+30*pull,h+14*pull);
+    g.restore();margin(g,1);
+  }
+
+  // Eight different casts share the light box. Four reappear in new positions,
+  // like proofs pulled from an already inked matrix.
+  const variants=[
+    {wide:.89,tall:1.04,yaw:.43,tilt:.12,nose:1.19,flutes:15,cap:.105},
+    {wide:1.08,tall:.91,yaw:-.21,tilt:-.045,flutes:21,cap:.04,eyeSpace:.328},
+    {wide:.95,tall:1,yaw:-.66,pitch:.12,tilt:.065,cap:.09,nose:1.23},
+    {wide:1.02,tall:.96,yaw:.06,tilt:.08,cap:.014,part:2.5,nose:.81},
+    {wide:.90,tall:1.09,yaw:-.40,tilt:-.15,smile:1,flutes:12,cap:.121},
+    {wide:1.10,tall:.93,yaw:.68,pitch:-.07,tilt:-.03,flutes:26,cap:.03},
+    {wide:.96,tall:1.03,yaw:.24,pitch:-.14,tilt:.16,flutes:14,eyeSpace:.288,part:1.5},
+    {wide:1.09,tall:.94,yaw:-.43,pitch:.09,tilt:-.055,cap:.095,flutes:17}
+  ];
+  const cast=variants.map((v,i)=>Relief.make(v,220,'carbon',800+i));
+  const cellW=220,cellH=266;
+  const order=[0,1,2,3,4,5,6,7,0,2,3,1];
+  const tiles=order.map((id,i)=>{
+    const c=sheet(cellW,cellH),g=c.getContext('2d');
+    g.fillStyle=['#252327','#383339','#242326','#302c30'][i%4];
+    g.fillRect(0,0,cellW,cellH);
+    g.fillStyle='rgba(220,210,192,.16)';g.beginPath();
+    for(let y=0;y<cellH;y+=5) for(let x=0;x<cellW;x+=5){
+      const xx=x+(y%2)*2.5;
+      g.moveTo(xx+.68,y);g.arc(xx,y,.68,0,TAU);
+    }
+    g.fill();
+    if([0,4,8,10].includes(i)) g.drawImage(smallRays,-31,-18,282,277);
+    const bust=cast[id], w=cellW*(1.40+.14*rand());
+    const dx=(cellW-w)/2+(rand()-.5)*19;
+    g.drawImage(bust,dx,-11+rand()*13,w,w*bust.height/bust.width);
+    return c;
+  });
+  function third(g,t) {
+    g.fillStyle=black;g.fillRect(0,0,W,H);
+    const top=80, marginX=29, stepX=221, stepY=268;
+    g.save();g.beginPath();g.rect(marginX,top,662,1070);g.clip();
+    for(let row=0;row<4;row++) {
+      const direction=row%2===0?1:-1;
+      const slide=direction*stepX*smooth((t-1.34-row*.28)/.70);
+      for(let col=-1;col<=3;col++) {
+        const which=(col+3)%3, i=row*3+which;
+        const arrive=cubicOut((t+.10-row*.11-which*.065)/.62);
+        const x=marginX+col*stepX+slide,y=top+row*stepY;
+        g.save();g.beginPath();g.rect(x,y,cellW,cellH);g.clip();
+        const zoom=1+.047*smooth((t-.4-row*.13)/2.8);
+        const offset=(1-arrive)*(row%2===0?-108:108);
+        g.drawImage(tiles[i],x+offset-cellW*(zoom-1)*.5,y+(1-arrive)*24,cellW*zoom,cellH*zoom);
+        g.restore();
+      }
+    }
+    g.restore();
+    const hit=cubicOut((t-.29)/.65);
+    const h=291*hit,ty=626-h*.5+8*(1-hit);
+    if(h>0) {
+      g.drawImage(groupTypeUnder,34,ty+5,660,h);
+      g.drawImage(groupType,29,ty,660,h);
+    }
+    margin(g,2);
+  }
+  const acts=[first,second,third], incoming=sheet(W,H),nextCtx=incoming.getContext('2d');
+  let visibleAct=-1;
+  function printFrame(seconds) {
+    const t=seconds%period,index=Math.floor(t/4),age=t-index*4;
+    acts[index](ctx,age);
+    let front=index;
+    if(age>3.54) {
+      const next=(index+1)%3;
+      acts[next](nextCtx,0);
+      const raw=(age-3.54)/.46;
+      // The three sheets arrive on slightly different register pins.
+      for(let i=0;i<3;i++) {
+        const amount=smooth((raw-i*.085)/.83);
+        const x=i*240, h=Math.ceil(H*amount);
+        if(h<=0) continue;
+        const y=H-h;
+        ctx.drawImage(incoming,x,0,240,h,x,y,240,h);
+        if(y>0) {
+          ctx.fillStyle=next===1?'#ffe12b':next===2?'#ef91ce':'#ffb73e';
+          ctx.fillRect(x,y-4,240,4);
+          ctx.fillStyle='rgba(25,16,25,.28)';ctx.fillRect(x,y-7,240,3);
+        }
+      }
+      if(raw>.25) front=next;
+    }
+    ctx.drawImage(paper,0,0);
+    if(visibleAct!==front) {
+      root.style.setProperty('--small-ink',ink[front]);visibleAct=front;
+    }
+  }
+
+  // A half-second beat is split into four short tooling strokes.
+  // Sound is opt-in; each voice is built from an envelope, filtered noise or a resonator.
+  let audio=null, master=null, noise=null, audible=false, lastStep=-1;
+  function strike(at,type) {
+    const gain=audio.createGain();gain.connect(master);
+    let source;
+    if(type==='roller') {
+      source=audio.createBufferSource();source.buffer=noise;
+      const filter=audio.createBiquadFilter();filter.type='bandpass';
+      filter.frequency.setValueAtTime(3100,at);filter.frequency.exponentialRampToValueAtTime(740,at+.125);
+      filter.Q.value=.74;source.connect(filter);filter.connect(gain);
+      gain.gain.setValueAtTime(.0002,at);gain.gain.exponentialRampToValueAtTime(.115,at+.012);
+      gain.gain.exponentialRampToValueAtTime(.0002,at+.142);
+      source.start(at);source.stop(at+.15);
+    } else {
+      const press=type==='press';
+      source=audio.createOscillator();source.type=press?'sine':'triangle';
+      source.frequency.setValueAtTime(press?110:1460,at);
+      source.frequency.exponentialRampToValueAtTime(press?46:650,at+(press?.13:.028));
+      source.connect(gain);gain.gain.setValueAtTime(.0002,at);
+      gain.gain.exponentialRampToValueAtTime(press?.23:.079,at+.003);
+      gain.gain.exponentialRampToValueAtTime(.0002,at+(press?.16:.047));
+      source.start(at);source.stop(at+.17);
+    }
+    source.onended=()=>{source.disconnect();gain.disconnect();};
+  }
+  const rawTime=new URLSearchParams(location.search).get('t');
+  const isSeek=rawTime!==null && rawTime.trim()!=='' && Number.isFinite(parseFloat(rawTime)) && parseFloat(rawTime)>=0;
+  const frozen=isSeek || (window.matchMedia('(prefers-reduced-motion: reduce)').matches && !(rawTime || '').trim());
+  if(frozen || !(window.AudioContext || window.webkitAudioContext)) soundButton.hidden=true;
+  soundButton.addEventListener('click',async()=>{
+    if(!audio) {
+      const AC=window.AudioContext || window.webkitAudioContext;
+      audio=new AC();master=audio.createGain();master.gain.value=0;master.connect(audio.destination);
+      noise=audio.createBuffer(1,Math.ceil(audio.sampleRate*.18),audio.sampleRate);
+      const samples=noise.getChannelData(0),r=rng(119);
+      for(let i=0;i<samples.length;i++) samples[i]=2*r()-1;
+    }
+    await audio.resume();audible=!audible;
+    master.gain.setTargetAtTime(audible?.63:0,audio.currentTime,.014);
+    const caption=audible?'关闭印刷节奏声音':'开启印刷节奏声音';
+    soundButton.setAttribute('aria-label',caption);soundButton.title=caption;
+    soundButton.setAttribute('aria-pressed',String(audible));
+    soundButton.querySelector('.sound-label').textContent=audible?'SND +':'SND −';
+  });
+  function rhythm(t) {
+    const step=Math.floor(t*8);
+    if(!audible||step===lastStep) return;
+    lastStep=step;
+    const local=step%96,at=audio.currentTime+.007;
+    if(local%8===0 || (local>=32 && local%8===4)) strike(at,'tap');
+    if(local>=32 && (local%8===2 || (local>=64 && local%8===7))) strike(at,'roller');
+    if(local>=64 && local%4===0) strike(at,'press');
+  }
+  const start=performance.now();
+  function frame(stamp) {
+    const elapsed=Math.max(0,(stamp-start)/1000);
+    printFrame(elapsed);rhythm(elapsed);
+    requestAnimationFrame(frame);
+  }
+  printFrame(0);requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>

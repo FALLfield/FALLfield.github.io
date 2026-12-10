@@ -1,0 +1,769 @@
+<!doctype html>
+<html lang="en" data-reduced-motion-t="6">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f2eee5">
+  <title>Form study</title>
+  <style>
+:root {
+  color-scheme: light;
+  font-family: Arial, Helvetica, sans-serif;
+  color: #22221e;
+  background: #e8e5dd;
+}
+
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  height: 100vh;
+  height: 100dvh;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+}
+.stage {
+  position: relative;
+  width: min(100vw, 56.25vh);
+  width: min(100vw, 56.25dvh);
+  aspect-ratio: 9 / 16;
+  overflow: hidden;
+  isolation: isolate;
+  container-type: inline-size;
+  background:
+    radial-gradient(ellipse 58% 34% at 61% 47%, #f7fff5 0%, #f6fbf4b0 55%, transparent 100%),
+    radial-gradient(ellipse 90% 32% at 47% 99%, #fff8d4 0%, #fff8de99 54%, transparent 100%),
+    radial-gradient(ellipse 65% 47% at 1% 4%, #f6ebcdba 0%, transparent 100%),
+    linear-gradient(164deg, #f1e5db 0%, #f0eded 34%, #f4f2ec 66%, #f6efd9 100%);
+}
+.surround, .surface { display: block; position: absolute; }
+.surround { inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.surface {
+  width: 100%;
+  height: auto;
+  aspect-ratio: 1;
+  top: 46.6%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  touch-action: none;
+  cursor: grab;
+  -webkit-tap-highlight-color: transparent;
+}
+.surface:active { cursor: grabbing; }
+.soft-shadow {
+  position: absolute;
+  top: 74.2%;
+  left: 24%;
+  width: 58%;
+  height: 3.8%;
+  border-radius: 50%;
+  background: radial-gradient(ellipse, #54516c29, #88839c0e 45%, transparent 72%);
+  filter: blur(1.45cqw);
+  pointer-events: none;
+}
+.masthead {
+  position: absolute;
+  z-index: 1;
+  inset: 3.2% 4.8% auto;
+  display: grid;
+  grid-template-columns: 28% 1fr auto;
+  align-items: start;
+}
+.masthead h1, .masthead p {
+  margin: 0;
+  font-size: 3.05cqw;
+  font-weight: 600;
+  line-height: 1.04;
+  letter-spacing: -.045em;
+}
+button {
+  appearance: none;
+  background: transparent;
+  padding: 0;
+  color: inherit;
+  font: inherit;
+  border: 0;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.view {
+  display: flex;
+  gap: 1.7cqw;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid #635e52b3;
+  border-radius: 10cqw;
+  min-width: 17cqw;
+  height: 6.4cqw;
+  font-size: 2.75cqw;
+  line-height: 1;
+  letter-spacing: -.035em;
+}
+.view:hover { background-color: #ffffff36; }
+.view-mark { display: flex; align-items: center; gap: .48cqw; }
+.view-mark i { width: 1px; height: 1.65cqw; background: currentColor; }
+.view-mark i:nth-child(2) { height: 2.35cqw; }
+.forms {
+  position: absolute;
+  top: 75.6%;
+  left: 4.8%;
+  display: grid;
+  justify-items: start;
+}
+.forms button {
+  color: #8b877f;
+  font-size: 4.35cqw;
+  font-weight: 450;
+  line-height: 1.58;
+  letter-spacing: -.055em;
+}
+.forms button[aria-current="true"] { color: #22221e; font-weight: 650; }
+.forms button:hover { color: #33394b; }
+button:focus-visible, canvas:focus-visible { outline: 1px solid #243979; outline-offset: .8cqw; }
+</style>
+</head>
+<body>
+  <main class="stage" aria-label="Animated form study">
+    <canvas class="surround" aria-hidden="true"></canvas>
+    <header class="masthead">
+      <h1>Form<br>study</h1>
+      <p>Surface<br>&amp; motion</p>
+      <button class="view" type="button" aria-label="Change view">
+        <span class="view-mark" aria-hidden="true"><i></i><i></i><i></i></span>
+        view
+      </button>
+    </header>
+    <div class="soft-shadow" aria-hidden="true"></div>
+    <canvas class="surface" tabindex="0" role="img" aria-label="Rotating ivory form with indigo contours. Drag or use the arrow keys to rotate."></canvas>
+    <nav class="forms" aria-label="Select a form">
+      <button type="button" aria-current="true">Form 01</button>
+      <button type="button">Form 02</button>
+      <button type="button">Form 03</button>
+    </nav>
+  </main>
+  <script>
+/* FallArt 约定：URL 参数 ?t=<秒> 跳到该时间点并暂停；?t= 不带值或没有该参数时正常播放。
+   做法：接管 performance.now 与 requestAnimationFrame，用虚拟时钟从 0 快进到 t（不改 demo 自身逻辑）。 */
+(function () {
+  var q = new URLSearchParams(location.search);
+  if (!q.has('t')) return;
+  var raw = (q.get('t') || '').trim();
+  if (raw === '') return;
+  var target = parseFloat(raw);
+  if (!isFinite(target) || target < 0) return;
+  var STEP = 1000 / 30, targetMs = target * 1000;
+  var vnow = 0, frozen = false, cbs = new Map(), nextId = 1;
+  var nativeRAF = window.requestAnimationFrame.bind(window);
+  performance.now = function () { return vnow; };
+  if (window.Date) { var base = Date.now(); Date.now = function () { return base + vnow; }; }
+  window.requestAnimationFrame = function (cb) { var id = nextId++; cbs.set(id, cb); return id; };
+  window.cancelAnimationFrame = function (id) { cbs.delete(id); };
+  function runFrame() { var list = Array.from(cbs.values()); cbs.clear(); list.forEach(function (cb) { try { cb(vnow); } catch (e) { console.error(e); } }); }
+  function advance() {
+    if (vnow >= targetMs) { frozen = true; runFrame(); return; }
+    vnow = Math.min(targetMs, vnow + STEP);
+    runFrame();
+    setTimeout(advance, 0);
+  }
+  function start() { setTimeout(advance, 0); }
+  if (document.readyState === 'complete') start(); else window.addEventListener('load', start);
+})();
+</script>
+  <script>
+/* FallArt 约定：响应 prefers-reduced-motion。
+   系统开启「减弱动效」时：demo 停在代表帧（data-reduced-motion-t，默认 6 秒）并暂停；未开启时不改变 demo 行为。
+   做法与 seek.js 相同：接管 performance.now / requestAnimationFrame，用虚拟时钟从 0 快进到代表帧后冻结。
+   若 URL 带 ?t=<秒>（seek.js 接管），本脚本不介入。 */
+(function () {
+  var q = new URLSearchParams(location.search);
+  if (q.has('t') && (q.get('t') || '').trim() !== '') return;
+  var mq = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+  if (!mq || !mq.matches) return;
+  var attr = document.documentElement.getAttribute('data-reduced-motion-t');
+  var target = parseFloat(attr);
+  if (!isFinite(target) || target < 0) target = 6;
+  var STEP = 1000 / 30, targetMs = target * 1000;
+  var vnow = 0, cbs = new Map(), nextId = 1;
+  performance.now = function () { return vnow; };
+  window.requestAnimationFrame = function (cb) { var id = nextId++; cbs.set(id, cb); return id; };
+  window.cancelAnimationFrame = function (id) { cbs.delete(id); };
+  function runFrame() { var list = Array.from(cbs.values()); cbs.clear(); list.forEach(function (cb) { try { cb(vnow); } catch (e) { console.error(e); } }); }
+  function markPausedUI() {
+    // 统一把播放控件显示成暂停态（各 demo 的控件写法不同，这里按常见约定逐一设置）
+    try {
+      document.body.classList.add('paused');
+      var btns = document.querySelectorAll('#play, #playback, .play-toggle');
+      btns.forEach(function (b) {
+        b.classList.add('paused');
+        b.setAttribute('data-paused', 'true');
+        var zh = /[\u4e00-\u9fff]/.test(b.getAttribute('aria-label') || '');
+        var lab = zh ? '继续播放' : 'Play';
+        b.setAttribute('aria-label', lab); b.title = lab;
+      });
+      document.querySelectorAll('#status, .status, #live-label, #play-label').forEach(function (el) {
+        el.setAttribute('data-paused', '');
+        var leaf = el.children.length ? el.lastElementChild : el;
+        var t = (leaf.textContent || '').trim();
+        if (/^(Playing|Live|PLAYING)$/i.test(t)) leaf.textContent = 'Paused';
+        else if (/^(Pause|PAUSE)$/.test(t)) leaf.textContent = 'Still';
+      });
+    } catch (e) { console.error(e); }
+  }
+  function advance() {
+    if (vnow >= targetMs) { runFrame(); document.documentElement.setAttribute('data-reduced-motion', 'frozen'); markPausedUI(); return; }
+    vnow = Math.min(targetMs, vnow + STEP);
+    runFrame();
+    setTimeout(advance, 0);
+  }
+  function start() { setTimeout(advance, 0); }
+  if (document.readyState === 'complete') start(); else window.addEventListener('load', start);
+})();
+</script>
+  <script>
+/* A single material coordinate system and three embeddings of the unit sphere. */
+const FormSurface = (() => {
+  'use strict';
+
+  const TAU = 2 * Math.PI;
+  const segments = 128;
+  const period = 12;
+  const stride = 19;
+  const printSpacing = 0.084;
+  const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
+  const ease = x => x * x * (3 - 2 * x);
+  const wrap = t => ((t % period) + period) % period;
+
+  // Longitude, latitude, motif, tangent-frame rotation, aspect and print scale.
+  const settings = [
+    [1, 3, 'ring', -8, 1.02, 1.00],
+    [-48, 27, 'triangle', -14, 1.00, 1.02],
+    [52, 38, 'ring', 20, 1.11, 1.01],
+    [-8, 70, 'box', 38, 0.96, 1.05],
+    [60, -13, 'box', -22, 0.83, 1.00],
+    [-43, -41, 'box', 16, 1.20, 0.97],
+    [19, -64, 'triangle', -18, 0.92, 1.04],
+    [-74, -11, 'ring', 26, 1.23, 1.03],
+    [101, 10, 'triangle', 18, 1.06, 1.00],
+    [113, 57, 'box', 9, 0.87, 0.96],
+    [118, -46, 'ring', -12, 1.07, 1.06],
+    [165, 20, 'ring', -25, 1.13, 0.98],
+    [-160, 65, 'triangle', -9, 1.00, 1.00],
+    [-157, -27, 'box', 32, 0.90, 0.98],
+    [177, -72, 'triangle', 11, 0.90, 1.08],
+    [-107, 30, 'box', 19, 1.13, 0.97],
+    [-103, -51, 'ring', 15, 1.00, 1.02]
+  ];
+
+  const seeds = settings.map(([lon, lat, motif, tilt, aspect, scale]) => {
+    const rad = Math.PI / 180;
+    const a = lon * rad, b = lat * rad, r = tilt * rad;
+    const center = [Math.sin(a) * Math.cos(b), Math.sin(b), Math.cos(a) * Math.cos(b)];
+    const east = [Math.cos(a), 0, -Math.sin(a)];
+    const north = [-Math.sin(a) * Math.sin(b), Math.cos(b), -Math.cos(a) * Math.sin(b)];
+    const U = east.map((e, i) => (e * Math.cos(r) + north[i] * Math.sin(r)) / aspect);
+    const V = north.map((n, i) => (n * Math.cos(r) - east[i] * Math.sin(r)) * aspect);
+    return { center, U, V, motif, scale };
+  });
+
+  function smoothMin(a, b, radius) {
+    const overlap = Math.max(0, radius - Math.abs(a - b));
+    return Math.min(a, b) - overlap * overlap / (4 * radius);
+  }
+
+  function printPhase(x, y, z) {
+    // One slight displacement of the whole cloth preserves the nesting of every ring.
+    const u = x + 0.021 * Math.sin(3.8 * y + 2.3 * z);
+    const v = y + 0.024 * Math.sin(3.5 * x - 2.1 * z + 0.8);
+    const w = z + 0.017 * Math.sin(2.5 * x + 3.2 * y);
+    const inv = 1 / Math.hypot(u, v, w);
+    x = u * inv; y = v * inv; z = w * inv;
+    let field = 4;
+    for (const { center, U, V, motif, scale } of seeds) {
+      const facing = x * center[0] + y * center[1] + z * center[2];
+      if (facing < 0.25) continue;
+      const chord = Math.sqrt(2 / (1 + facing));
+      const a = (x * U[0] + y * U[1] + z * U[2]) * chord;
+      const b = (x * V[0] + y * V[1] + z * V[2]) * chord;
+      const circle = Math.sqrt(a * a + b * b);
+      let distance = circle;
+      if (motif === 'box') {
+        // A rounded square with both flat runs and curved corners.
+        distance = 0.83 * Math.max(Math.abs(a), Math.abs(b)) + 0.17 * circle;
+      } else if (motif === 'triangle') {
+        const side = 0.8660254 * Math.sqrt(a * a + 0.00015) + 0.5 * b;
+        distance = -1.28 * smoothMin(b, -side, 0.045) + 0.065 * circle;
+      }
+      field = smoothMin(field, scale * distance, 0.27);
+    }
+    return field / printSpacing + 0.10 * Math.sin(field * 10 + 0.4) + 0.15;
+  }
+
+  // A fixed, smooth three-dimensional noise field. Both shapes are sampled once.
+  function hash(i, j, k) {
+    let h = Math.imul(i + 37, 374761393) + Math.imul(j - 19, 668265263) + Math.imul(k + 5, 1274126177);
+    h = Math.imul(h ^ (h >>> 13), 1274126177);
+    return ((h ^ (h >>> 16)) >>> 0) / 2147483648 - 1;
+  }
+  const mix = (a, b, t) => a + (b - a) * t;
+  function noise(x, y, z) {
+    const i = Math.floor(x), j = Math.floor(y), k = Math.floor(z);
+    const u = ease(x - i), v = ease(y - j), w = ease(z - k);
+    function layer(kz) {
+      return mix(mix(hash(i, j, kz), hash(i + 1, j, kz), u),
+        mix(hash(i, j + 1, kz), hash(i + 1, j + 1, kz), u), v);
+    }
+    return mix(layer(k), layer(k + 1), w);
+  }
+
+  function shape(x, y, z, type) {
+    const angle = Math.atan2(y, x);
+    const belt = x * x + y * y;
+    if (type === 1) {
+      const flute = Math.cos(6 * angle + 0.78 * z + 0.12);
+      const r = 0.985 + 0.147 * belt * belt * flute + 0.030 * noise(1.6 * x, 1.5 * y, 1.3 * z);
+      return [0.984 * r * x, 1.072 * r * y, 0.94 * r * z];
+    }
+    const twist = 0.34 * y - 0.25 * z;
+    const ridge = Math.cos(3 * angle - 1.46 + 1.12 * z);
+    const fold = Math.cos(5 * angle + 0.58 - 1.48 * z);
+    const r = 0.99 + belt * (0.143 * ridge + 0.074 * fold)
+      + 0.156 * noise(1.8 * x + 0.8, 1.6 * y - 0.6, 1.7 * z + 0.3);
+    return [r * (x * Math.cos(twist) + z * Math.sin(twist)) + 0.083 * y,
+      r * (0.965 * y + 0.105 * x), r * (z * Math.cos(twist) - x * Math.sin(twist))];
+  }
+
+  function unit(x, y, z) {
+    const k = 1 / Math.hypot(x, y, z);
+    return [x * k, y * k, z * k];
+  }
+
+  function buildMesh() {
+    const side = segments + 1;
+    const vertices = new Float32Array(side * side * stride);
+    const indices = new Uint16Array(segments * segments * 6);
+    const delta = 0.0015;
+    for (let j = 0; j < side; j++) {
+      const lat = Math.PI * (j / segments - 0.5);
+      for (let i = 0; i < side; i++) {
+        const lon = TAU * (i / segments - 0.5);
+        const x = Math.sin(lon) * Math.cos(lat), y = Math.sin(lat), z = Math.cos(lon) * Math.cos(lat);
+        const at = (j * side + i) * stride;
+        vertices.set([x, y, z], at);
+        const east = [Math.cos(lon), 0, -Math.sin(lon)];
+        const north = [-Math.sin(lon) * y, Math.cos(lat), -Math.cos(lon) * y];
+        const offset = (d, h) => unit(x + h * d[0], y + h * d[1], z + h * d[2]);
+        const ep = offset(east, delta), em = offset(east, -delta);
+        const np = offset(north, delta), nm = offset(north, -delta);
+        for (let type = 1; type <= 2; type++) {
+          vertices.set(shape(x, y, z, type), at + 3 * type);
+          const a = shape(...ep, type), b = shape(...em, type);
+          const c = shape(...np, type), d = shape(...nm, type);
+          const tx = a[0] - b[0], ty = a[1] - b[1], tz = a[2] - b[2];
+          const sx = c[0] - d[0], sy = c[1] - d[1], sz = c[2] - d[2];
+          vertices.set(unit(ty * sz - tz * sy, tz * sx - tx * sz, tx * sy - ty * sx), at + 6 + 3 * type);
+        }
+        // Tangent derivatives reconstruct a curved scalar field within each mesh triangle.
+        const du = (printPhase(...ep) - printPhase(...em)) / (2 * delta);
+        const dv = (printPhase(...np) - printPhase(...nm)) / (2 * delta);
+        vertices.set(east.map((a, k) => a * du + north[k] * dv), at + 15);
+        vertices[at + 18] = printPhase(x, y, z);
+        if (i < segments && j < segments) {
+          const n = j * side + i;
+          indices.set([n, n + 1, n + side, n + 1, n + side + 1, n + side], (j * segments + i) * 6);
+        }
+      }
+    }
+    return { vertices, indices, stride };
+  }
+
+  function sceneAt(seconds) {
+    const t = wrap(seconds);
+    const form = Math.floor(t / 4);
+    const blend = ease(clamp(t - form * 4 - 3, 0, 1));
+    const weights = [0, 0, 0];
+    weights[form] = 1 - blend;
+    weights[(form + 1) % 3] = blend;
+    const a = t * TAU / period;
+    return {
+      weights,
+      active: blend < 0.5 ? form : (form + 1) % 3,
+      yaw: 0.58 * Math.sin(a) + 0.235 * (1 - Math.cos(a)),
+      pitch: 0.12 * Math.sin(a + 0.18),
+      roll: 0.066 * Math.sin(a - 0.28),
+      lift: 0.016 * Math.sin(2 * a)
+    };
+  }
+
+  function rotation(yaw, pitch, roll) {
+    const c = Math.cos(yaw), s = Math.sin(yaw);
+    const p = Math.cos(pitch), q = Math.sin(pitch);
+    const a = Math.cos(roll), b = Math.sin(roll);
+    return new Float32Array([
+      a*c - b*q*s, b*c + a*q*s, -p*s,
+      -b*p, a*p, q,
+      a*s + b*q*c, b*s - a*q*c, p*c
+    ]);
+  }
+
+  return { buildMesh, sceneAt, rotation, period, wrap, clamp };
+})();
+</script>
+  <script>
+(() => {
+  'use strict';
+
+  const { buildMesh, sceneAt, rotation, wrap, clamp } = FormSurface;
+  const stage = document.querySelector('.stage');
+  let canvas = document.querySelector('.surface');
+  const surround = document.querySelector('.surround');
+  const shadow = document.querySelector('.soft-shadow');
+  const buttons = Array.from(document.querySelectorAll('.forms button'));
+  const view = document.querySelector('.view');
+  const mesh = buildMesh();
+  const size = 0.786;
+  const tau = Math.PI * 2;
+
+  function drawSurround() {
+    const ctx = surround.getContext('2d');
+    const ratio = Math.min(window.devicePixelRatio || 1, 2);
+    surround.width = Math.max(1, Math.round(stage.clientWidth * ratio));
+    surround.height = Math.max(1, Math.round(stage.clientHeight * ratio));
+    ctx.setTransform(surround.width / 450, 0, 0, surround.height / 800, 0, 0);
+    const straw = ctx.createLinearGradient(0, 0, 160, 380);
+    straw.addColorStop(0, 'rgba(182,151,77,.145)');
+    straw.addColorStop(0.65, 'rgba(194,166,105,.064)');
+    straw.addColorStop(1, 'rgba(194,166,105,0)');
+    ctx.strokeStyle = straw;
+    ctx.lineWidth = 1.35;
+    // Cropped rounded-square contours, seen in very low relief in the margin.
+    for (let j = 0; j < 8; j++) {
+      ctx.beginPath();
+      for (let i = 0; i <= 320; i++) {
+        const t = tau * i / 320, c = Math.cos(t), s = Math.sin(t);
+        const x = (115 + 16 * j) * Math.sign(c) * Math.pow(Math.abs(c), 0.65);
+        const y = (150 + 22 * j) * Math.sign(s) * Math.pow(Math.abs(s), 0.65);
+        const px = -155 + 0.924 * x - 0.383 * y;
+        const py = 37 + 0.383 * x + 0.924 * y + 2 * Math.sin(3 * t);
+        if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+      }
+      ctx.stroke();
+    }
+    const mist = ctx.createLinearGradient(450, 120, 237, 428);
+    mist.addColorStop(0, 'rgba(194,157,85,.105)');
+    mist.addColorStop(0.55, 'rgba(187,152,90,.062)');
+    mist.addColorStop(1, 'rgba(197,174,137,0)');
+    ctx.strokeStyle = mist;
+    for (let j = 0; j < 8; j++) {
+      const radius = 25 + j * 22;
+      ctx.lineWidth = 1.05 + 0.16 * Math.cos(j);
+      ctx.beginPath();
+      ctx.ellipse(414 + j * 0.9, 220 - j, radius, radius * 1.045, -0.3, 0, tau);
+      ctx.stroke();
+    }
+
+    // A shallow, out-of-focus print in the warm light at the foot of the stage.
+    ctx.save();
+    ctx.filter = 'blur(' + (1.4 * ratio) + 'px)';
+    const glint = ctx.createLinearGradient(140, 0, 390, 0);
+    glint.addColorStop(0, 'rgba(86,93,140,0)');
+    glint.addColorStop(0.41, 'rgba(86,93,140,.080)');
+    glint.addColorStop(0.62, 'rgba(86,93,140,.095)');
+    glint.addColorStop(1, 'rgba(86,93,140,0)');
+    ctx.strokeStyle = glint;
+    for (let j = 0; j < 11; j++) {
+      const r = 36 + j * 13.5;
+      ctx.lineWidth = 1.4 + j * 0.10;
+      ctx.beginPath();
+      for (let i = 0; i <= 160; i++) {
+        const t = 2.82 + 3.71 * i / 160;
+        const x = 251 + r * Math.cos(t) + 10 * Math.sin(2 * t + 0.11 * j);
+        const y = 815 + r * 0.32 * Math.sin(t) - 0.066 * (x - 251) + 3.6 * Math.cos(3 * t);
+        if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    const flecks = document.createElement('canvas');
+    flecks.width = flecks.height = 128;
+    const tile = flecks.getContext('2d');
+    const paper = tile.createImageData(128, 128);
+    let seed = 56017;
+    for (let i = 0; i < paper.data.length; i += 4) {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      const value = seed >>> 24;
+      paper.data[i] = paper.data[i + 1] = paper.data[i + 2] = value;
+      paper.data[i + 3] = 5;
+    }
+    tile.putImageData(paper, 0, 0);
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.fillStyle = ctx.createPattern(flecks, 'repeat');
+    ctx.fillRect(0, 0, surround.width, surround.height);
+  }
+
+  function gpuRenderer(gl) {
+    const derivatives = !!gl.getExtension('OES_standard_derivatives');
+    const vertexSource = `
+      attribute vec3 aSphere, aLobe, aFold, aLobeNormal, aFoldNormal;
+      attribute vec4 aPrint;
+      uniform vec3 uWeights;
+      uniform mat3 uRotation;
+      uniform float uLift, uSize;
+      varying highp vec3 vRest, vNormal;
+      varying highp vec4 vPrint;
+      void main() {
+        vec3 p = aSphere*uWeights.x + aLobe*uWeights.y + aFold*uWeights.z;
+        vec3 n = aSphere*uWeights.x + aLobeNormal*uWeights.y + aFoldNormal*uWeights.z;
+        p = uRotation*p;
+        vNormal = uRotation*n;
+        vRest = aSphere;
+        vPrint = aPrint;
+        gl_Position = vec4(p.x*uSize, p.y*uSize+uLift, -0.45*p.z, 1.0);
+      }`;
+    const fragmentSource = (derivatives ? '#extension GL_OES_standard_derivatives : enable\n' : '') + `
+      precision highp float;
+      varying highp vec3 vRest, vNormal;
+      varying highp vec4 vPrint;
+      uniform float uPixels;
+      float integratedBand(float x, float duty) {
+        return floor(x)*duty + min(fract(x), duty);
+      }
+      void main() {
+        vec3 n = normalize(vNormal);
+        float phase = vPrint.w + 0.5*dot(vRest, vPrint.xyz);
+        phase += 0.008*sin(61.0*vRest.x + 29.0*vRest.z)*sin(49.0*vRest.y);
+        float halfWidth = 0.098 + 0.029*sin(0.93*phase + 3.2*vRest.x)
+                               + 0.017*sin(4.9*vRest.z - 3.9*vRest.y);
+        float span = max(0.032, ` + (derivatives ? 'fwidth(phase)' : '30.0 / (uPixels * max(0.035, abs(n.z)))') + `);
+        float q = phase + halfWidth;
+        float duty = 2.0 * halfWidth;
+        float ink = clamp((integratedBand(q+0.5*span,duty)-integratedBand(q-0.5*span,duty))/span,0.0,1.0);
+        float light = clamp(0.50 + 0.50*dot(n, vec3(-0.510,0.607,0.610)),0.0,1.0);
+        float rim = pow(1.0-clamp(n.z,0.0,1.0),3.0);
+        vec3 body = mix(vec3(0.850,0.855,0.858),vec3(1.000,0.998,0.969),light);
+        body = mix(body,vec3(0.984,0.977,0.947),0.31*rim);
+        vec3 blue = mix(vec3(0.024,0.061,0.307),vec3(0.076,0.145,0.495),light);
+        blue = mix(blue,body,0.085*rim);
+        float tooth = sin(dot(vRest,vec3(211.0,143.0,67.0)))*sin(dot(vRest,vec3(-89.0,259.0,173.0)));
+        gl_FragColor = vec4(mix(body,blue,ink) + (0.0018+0.003*ink)*tooth,1.0);
+      }`;
+
+    function compile(type, source) {
+      const shader = gl.createShader(type);
+      gl.shaderSource(shader, source);
+      gl.compileShader(shader);
+      if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(shader));
+      return shader;
+    }
+    const program = gl.createProgram();
+    for (const [type, source] of [[gl.VERTEX_SHADER, vertexSource], [gl.FRAGMENT_SHADER, fragmentSource]]) {
+      const shader = compile(type, source);
+      gl.attachShader(program, shader);
+      gl.deleteShader(shader);
+    }
+    gl.linkProgram(program);
+    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(program));
+    gl.useProgram(program);
+    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+    gl.bufferData(gl.ARRAY_BUFFER, mesh.vertices, gl.STATIC_DRAW);
+    const attributes = ['aSphere', 'aLobe', 'aFold', 'aLobeNormal', 'aFoldNormal', 'aPrint'];
+    attributes.forEach((name, index) => {
+      const location = gl.getAttribLocation(program, name);
+      gl.enableVertexAttribArray(location);
+      gl.vertexAttribPointer(location, index === 5 ? 4 : 3, gl.FLOAT, false, mesh.stride * 4, index * 12);
+    });
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer());
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, mesh.indices, gl.STATIC_DRAW);
+    gl.enable(gl.DEPTH_TEST);
+    gl.enable(gl.CULL_FACE);
+    gl.clearColor(0, 0, 0, 0);
+    const uniform = name => gl.getUniformLocation(program, name);
+    const weights = uniform('uWeights'), matrix = uniform('uRotation');
+    const lift = uniform('uLift'), pixelCount = uniform('uPixels');
+    gl.uniform1f(uniform('uSize'), size);
+    return (state, R) => {
+      gl.viewport(0, 0, canvas.width, canvas.height);
+      gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+      gl.uniformMatrix3fv(matrix, false, R);
+      gl.uniform3fv(weights, state.weights);
+      gl.uniform1f(lift, state.lift);
+      gl.uniform1f(pixelCount, canvas.width);
+      gl.drawElements(gl.TRIANGLES, mesh.indices.length, gl.UNSIGNED_SHORT, 0);
+    };
+  }
+
+  // The same indexed surface also works in a 2D-only canvas.
+  function softwareRenderer(ctx) {
+    const { vertices, indices, stride } = mesh;
+    const projected = new Float32Array(vertices.length / stride * 6);
+    let image, depth;
+    return (state, m) => {
+      const side = canvas.width;
+      if (!image || image.width !== side) {
+        image = ctx.createImageData(side, side);
+        depth = new Float32Array(side * side);
+      }
+      image.data.fill(0);
+      depth.fill(-Infinity);
+      const [w0, w1, w2] = state.weights;
+      for (let v = 0, k = 0; v < vertices.length; v += stride, k += 6) {
+        const x = w0*vertices[v] + w1*vertices[v+3] + w2*vertices[v+6];
+        const y = w0*vertices[v+1] + w1*vertices[v+4] + w2*vertices[v+7];
+        const z = w0*vertices[v+2] + w1*vertices[v+5] + w2*vertices[v+8];
+        projected[k] = (1+size*(m[0]*x+m[3]*y+m[6]*z))*side/2;
+        projected[k+1] = (1-size*(m[1]*x+m[4]*y+m[7]*z)-state.lift)*side/2;
+        projected[k+2] = m[2]*x+m[5]*y+m[8]*z;
+        const nx = w0*vertices[v] + w1*vertices[v+9] + w2*vertices[v+12];
+        const ny = w0*vertices[v+1] + w1*vertices[v+10] + w2*vertices[v+13];
+        const nz = w0*vertices[v+2] + w1*vertices[v+11] + w2*vertices[v+14];
+        const light = -0.510*(m[0]*nx+m[3]*ny+m[6]*nz) + 0.607*(m[1]*nx+m[4]*ny+m[7]*nz) + 0.610*(m[2]*nx+m[5]*ny+m[8]*nz);
+        projected[k+3] = clamp(0.5+0.5*light,0,1);
+        projected[k+4] = vertices[v+18];
+        projected[k+5] = 0.098+0.029*Math.sin(0.93*vertices[v+18]+3.2*vertices[v])+0.017*Math.sin(4.9*vertices[v+2]-3.9*vertices[v+1]);
+      }
+      for (let i = 0; i < indices.length; i += 3) {
+        const a = indices[i]*6, b = indices[i+1]*6, c = indices[i+2]*6;
+        const ax = projected[a], ay = projected[a+1];
+        const bx = projected[b]-ax, by = projected[b+1]-ay;
+        const cx = projected[c]-ax, cy = projected[c+1]-ay;
+        const area = bx*cy-by*cx;
+        if (area >= -0.000001) continue;
+        const x0 = Math.max(0, Math.ceil(ax+Math.min(0,bx,cx)-0.5));
+        const x1 = Math.min(side-1, Math.floor(ax+Math.max(0,bx,cx)-0.5));
+        const y0 = Math.max(0, Math.ceil(ay+Math.min(0,by,cy)-0.5));
+        const y1 = Math.min(side-1, Math.floor(ay+Math.max(0,by,cy)-0.5));
+        const deltaB = projected[b+4]-projected[a+4], deltaC = projected[c+4]-projected[a+4];
+        const span = Math.max(0.032, (Math.abs(deltaB*cy-deltaC*by)+Math.abs(deltaC*bx-deltaB*cx))/-area);
+        for (let sy = y0; sy <= y1; sy++) {
+          for (let sx = x0; sx <= x1; sx++) {
+            const u = ((sx+0.5-ax)*cy-(sy+0.5-ay)*cx)/area;
+            const v = ((sy+0.5-ay)*bx-(sx+0.5-ax)*by)/area;
+            const w = 1-u-v;
+            if (u < -0.00001 || v < -0.00001 || w < -0.00001) continue;
+            const pixel = sy*side+sx;
+            const z = w*projected[a+2]+u*projected[b+2]+v*projected[c+2];
+            if (z < depth[pixel]) continue;
+            depth[pixel] = z;
+            const half = w*projected[a+5]+u*projected[b+5]+v*projected[c+5];
+            const q = projected[a+4]+u*deltaB+v*deltaC+half;
+            const lo = q-0.5*span, hi = q+0.5*span, duty = 2*half;
+            const ink = clamp(((Math.floor(hi)-Math.floor(lo))*duty+Math.min(hi-Math.floor(hi),duty)-Math.min(lo-Math.floor(lo),duty))/span,0,1);
+            const light = w*projected[a+3]+u*projected[b+3]+v*projected[c+3];
+            const k = pixel*4, paper = 1-ink;
+            image.data[k] = (217+38*light)*paper + (6+13*light)*ink;
+            image.data[k+1] = (218+36*light)*paper + (16+21*light)*ink;
+            image.data[k+2] = (219+28*light)*paper + (78+48*light)*ink;
+            image.data[k+3] = 255;
+          }
+        }
+      }
+      ctx.putImageData(image, 0, 0);
+    };
+  }
+
+  let render, hardware = false;
+  const gl = canvas.getContext('webgl', { alpha: true, antialias: true, depth: true });
+  if (gl) {
+    try {
+      render = gpuRenderer(gl);
+      hardware = true;
+    } catch {
+      const replacement = canvas.cloneNode(false);
+      canvas.replaceWith(replacement);
+      canvas = replacement;
+    }
+  }
+  if (!render) render = softwareRenderer(canvas.getContext('2d'));
+
+  const query = new URLSearchParams(location.search);
+  const fixedTime = parseFloat(query.get('t'));
+  const still = (Number.isFinite(fixedTime) && fixedTime >= 0) || matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const origin = performance.now();
+  let last = origin, offset = 0, previousForm = -1, transition = null;
+  let dragYaw = 0, dragPitch = 0, viewYaw = 0, viewGoal = 0;
+  let drag = null;
+
+  function current(now) {
+    const t = wrap(Math.max(0, now-origin)/1000+offset);
+    const state = sceneAt(t);
+    if (transition) {
+      const p = clamp((now-transition.start)/1000,0,1);
+      const k = p*p*(3-2*p);
+      const from = transition.from;
+      for (let i = 0; i < 3; i++) state.weights[i] = (1-k)*from.weights[i]+k*state.weights[i];
+      for (const prop of ['yaw','pitch','roll','lift']) state[prop] = (1-k)*from[prop]+k*state[prop];
+      if (p < 0.5) state.active = from.active;
+      if (p === 1) transition = null;
+    }
+    return state;
+  }
+
+  function paint(now) {
+    const dt = Math.max(0, (now-last)/1000);
+    last = now;
+    viewYaw += (viewGoal-viewYaw)*(still ? 1 : 1-Math.exp(-5.5*dt));
+    const s = current(now);
+    render(s, rotation(s.yaw+viewYaw+dragYaw, s.pitch+dragPitch, s.roll));
+    const scale = 1 + 0.9*s.lift + 0.065*s.weights[2];
+    shadow.style.transform = 'scaleX('+scale+')';
+    if (previousForm !== s.active) {
+      buttons.forEach((button, i) => {
+        if (i === s.active) button.setAttribute('aria-current','true');
+        else button.removeAttribute('aria-current');
+      });
+      previousForm = s.active;
+    }
+  }
+
+  function resize() {
+    const ratio = Math.min(window.devicePixelRatio || 1, 2);
+    const side = Math.max(1, Math.min(hardware ? 1600 : 720, Math.round(stage.clientWidth*ratio)));
+    if (canvas.width !== side || canvas.height !== side) canvas.width = canvas.height = side;
+    drawSurround();
+    paint(performance.now());
+  }
+  new ResizeObserver(resize).observe(stage);
+  resize();
+  function frame(stamp) {
+    paint(stamp);
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+
+  view.addEventListener('click', () => {
+    viewGoal += tau/3;
+    paint(performance.now());
+  });
+  buttons.forEach((button, i) => button.addEventListener('click', () => {
+    const now = performance.now();
+    const from = current(now);
+    offset = i*4+0.55-(now-origin)/1000;
+    transition = still ? null : { from, start: now };
+    paint(now);
+  }));
+  canvas.addEventListener('pointerdown', event => {
+    if (drag || event.button !== 0) return;
+    drag = { id: event.pointerId, x: event.clientX, y: event.clientY, yaw: dragYaw, pitch: dragPitch };
+    canvas.setPointerCapture(event.pointerId);
+  });
+  canvas.addEventListener('pointermove', event => {
+    if (!drag || drag.id !== event.pointerId) return;
+    const sensitivity = 3.4/canvas.clientWidth;
+    dragYaw = drag.yaw+(event.clientX-drag.x)*sensitivity;
+    dragPitch = clamp(drag.pitch+(event.clientY-drag.y)*sensitivity,-1.15,1.15);
+    paint(performance.now());
+  });
+  canvas.addEventListener('lostpointercapture', () => { drag = null; });
+  canvas.addEventListener('keydown', event => {
+    if (!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(event.key)) return;
+    event.preventDefault();
+    if (event.key === 'ArrowLeft') dragYaw -= 0.15;
+    if (event.key === 'ArrowRight') dragYaw += 0.15;
+    if (event.key === 'ArrowUp') dragPitch = clamp(dragPitch-0.15,-1.15,1.15);
+    if (event.key === 'ArrowDown') dragPitch = clamp(dragPitch+0.15,-1.15,1.15);
+    paint(performance.now());
+  });
+})();
+</script>
+</body>
+</html>
