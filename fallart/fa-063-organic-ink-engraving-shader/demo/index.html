@@ -1,0 +1,365 @@
+<!doctype html>
+<html lang="zh-CN" data-reduced-motion-t="6.8">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>动态印刷习作</title>
+  <style>
+:root {
+  background: #111214;
+}
+
+body {
+  margin: 0;
+  height: 100vh;
+  height: 100dvh;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+}
+
+main {
+  width: min(100vw, 56.25vh);
+  width: min(100vw, 56.25dvh);
+  aspect-ratio: 9 / 16;
+  background: #fffffd;
+}
+
+canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+</style>
+</head>
+<body>
+  <main>
+    <canvas aria-label="无字动态印刷品，弯曲的墨界在纸面上缓慢漂移，断续的斜线与细砂随墨色显隐。" role="img"></canvas>
+  </main>
+  <script>
+/* FallArt 约定：URL 参数 ?t=<秒> 跳到该时间点并暂停；?t= 不带值或没有该参数时正常播放。
+   做法：接管 performance.now 与 requestAnimationFrame，用虚拟时钟从 0 快进到 t（不改 demo 自身逻辑）。 */
+(function () {
+  var q = new URLSearchParams(location.search);
+  if (!q.has('t')) return;
+  var raw = (q.get('t') || '').trim();
+  if (raw === '') return;
+  var target = parseFloat(raw);
+  if (!isFinite(target) || target < 0) return;
+  var STEP = 1000 / 30, targetMs = target * 1000;
+  var vnow = 0, frozen = false, cbs = new Map(), nextId = 1;
+  var nativeRAF = window.requestAnimationFrame.bind(window);
+  performance.now = function () { return vnow; };
+  if (window.Date) { var base = Date.now(); Date.now = function () { return base + vnow; }; }
+  window.requestAnimationFrame = function (cb) { var id = nextId++; cbs.set(id, cb); return id; };
+  window.cancelAnimationFrame = function (id) { cbs.delete(id); };
+  function runFrame() { var list = Array.from(cbs.values()); cbs.clear(); list.forEach(function (cb) { try { cb(vnow); } catch (e) { console.error(e); } }); }
+  function advance() {
+    if (vnow >= targetMs) { frozen = true; runFrame(); return; }
+    vnow = Math.min(targetMs, vnow + STEP);
+    runFrame();
+    setTimeout(advance, 0);
+  }
+  function start() { setTimeout(advance, 0); }
+  if (document.readyState === 'complete') start(); else window.addEventListener('load', start);
+})();
+</script>
+  <script>
+/* FallArt 约定：响应 prefers-reduced-motion。
+   系统开启「减弱动效」时：demo 停在代表帧（data-reduced-motion-t，默认 6 秒）并暂停；未开启时不改变 demo 行为。
+   做法与 seek.js 相同：接管 performance.now / requestAnimationFrame，用虚拟时钟从 0 快进到代表帧后冻结。
+   若 URL 带 ?t=<秒>（seek.js 接管），本脚本不介入。 */
+(function () {
+  var q = new URLSearchParams(location.search);
+  if (q.has('t') && (q.get('t') || '').trim() !== '') return;
+  var mq = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+  if (!mq || !mq.matches) return;
+  var attr = document.documentElement.getAttribute('data-reduced-motion-t');
+  var target = parseFloat(attr);
+  if (!isFinite(target) || target < 0) target = 6;
+  var STEP = 1000 / 30, targetMs = target * 1000;
+  var vnow = 0, cbs = new Map(), nextId = 1;
+  performance.now = function () { return vnow; };
+  window.requestAnimationFrame = function (cb) { var id = nextId++; cbs.set(id, cb); return id; };
+  window.cancelAnimationFrame = function (id) { cbs.delete(id); };
+  function runFrame() { var list = Array.from(cbs.values()); cbs.clear(); list.forEach(function (cb) { try { cb(vnow); } catch (e) { console.error(e); } }); }
+  function markPausedUI() {
+    // 统一把播放控件显示成暂停态（各 demo 的控件写法不同，这里按常见约定逐一设置）
+    try {
+      document.body.classList.add('paused');
+      var btns = document.querySelectorAll('#play, #playback, .play-toggle');
+      btns.forEach(function (b) {
+        b.classList.add('paused');
+        b.setAttribute('data-paused', 'true');
+        var zh = /[\u4e00-\u9fff]/.test(b.getAttribute('aria-label') || '');
+        var lab = zh ? '继续播放' : 'Play';
+        b.setAttribute('aria-label', lab); b.title = lab;
+      });
+      document.querySelectorAll('#status, .status, #live-label, #play-label').forEach(function (el) {
+        el.setAttribute('data-paused', '');
+        var leaf = el.children.length ? el.lastElementChild : el;
+        var t = (leaf.textContent || '').trim();
+        if (/^(Playing|Live|PLAYING)$/i.test(t)) leaf.textContent = 'Paused';
+        else if (/^(Pause|PAUSE)$/.test(t)) leaf.textContent = 'Still';
+      });
+    } catch (e) { console.error(e); }
+  }
+  function advance() {
+    if (vnow >= targetMs) { runFrame(); document.documentElement.setAttribute('data-reduced-motion', 'frozen'); markPausedUI(); return; }
+    vnow = Math.min(targetMs, vnow + STEP);
+    runFrame();
+    setTimeout(advance, 0);
+  }
+  function start() { setTimeout(advance, 0); }
+  if (document.readyState === 'complete') start(); else window.addEventListener('load', start);
+})();
+</script>
+  <script>
+(() => {
+  'use strict';
+
+  const canvas = document.querySelector('canvas');
+  const ctx = canvas.getContext('2d', { alpha: false });
+  const TAU = 2 * Math.PI;
+  const PERIOD = 14;
+  const start = performance.now();
+  const clamp = x => Math.max(0, Math.min(1, x));
+
+  function smooth(low, high, value) {
+    const t = clamp((value - low) / (high - low));
+    return t * t * (3 - 2 * t);
+  }
+
+  // Each proof uses the same density axis. The close pair of stops leaves
+  // a broken keyline where the press only just makes contact with the sheet.
+  const stops = [0, 0.105, 0.224, 0.227, 0.46, 0.67, 0.87, 1];
+  const blue = ['fffffd', 'fffffd', 'd9d8d5', '25232d', '090440', '0d009e', '1602f0', '1001fb'];
+  const proofs = [
+    [0, blue],
+    [0.105, blue],
+    [0.335, ['001b20', '001b20', '00313e', '00345e', '005a79', '018d9a', '00c5bd', '2be2d2']],
+    [0.49, ['020405', '020405', '080b2f', '100d80', '0049f2', '00d8ff', '67ffff', 'e9fffd']],
+    [0.68, ['080605', '080605', '2c0903', '7f1202', 'ff470a', 'ff8b6b', 'ffb6a3', 'ffcdc0']],
+    [0.855, ['00eeee', '00eeee', '04d8fc', '102de3', '2800a4', 'bd063c', 'fa0c09', 'ff1805']],
+    [1, blue]
+  ].map(([time, inks]) => ({
+    time,
+    colors: inks.map(hex => [0, 2, 4].map(i => parseInt(hex.slice(i, i + 2), 16)))
+  }));
+
+  const ramp = new Uint32Array(1024);
+  const rgb = new Uint8Array(ramp.buffer);
+
+  function mapInks(time) {
+    let end = 1;
+    while (time > proofs[end].time) end++;
+    const a = proofs[end - 1];
+    const b = proofs[end];
+    const mix = smooth(a.time, b.time, time);
+    const colors = a.colors.map((c, j) =>
+      c.map((v, k) => v + (b.colors[j][k] - v) * mix));
+    let stop = 1;
+    for (let i = 0; i < ramp.length; i++) {
+      const density = i / (ramp.length - 1);
+      while (density > stops[stop]) stop++;
+      const w = (density - stops[stop - 1]) / (stops[stop] - stops[stop - 1]);
+      for (let k = 0; k < 3; k++) {
+        const left = colors[stop - 1][k];
+        rgb[4 * i + k] = Math.round(left + (colors[stop][k] - left) * w);
+      }
+      rgb[4 * i + 3] = 255;
+    }
+  }
+
+  // Fixed lattice for the burr and small clusters of absorbent fibres.
+  const lattice = new Float32Array(256 * 256);
+  let state = 63;
+  for (let i = 0; i < lattice.length; i++) {
+    state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+    lattice[i] = state / 4294967296;
+  }
+
+  function noise(x, y) {
+    const ix = Math.floor(x);
+    const iy = Math.floor(y);
+    const u = smooth(0, 1, x - ix);
+    const v = smooth(0, 1, y - iy);
+    const row = (iy & 255) << 8;
+    const next = ((iy + 1) & 255) << 8;
+    const l = ix & 255;
+    const r = (ix + 1) & 255;
+    const top = lattice[row + l] * (1 - u) + lattice[row + r] * u;
+    const bottom = lattice[next + l] * (1 - u) + lattice[next + r] * u;
+    return top + (bottom - top) * v;
+  }
+
+  function mark(phase, halfWidth, feather) {
+    const d = Math.abs(phase - Math.round(phase));
+    return 1 - smooth(halfWidth - feather, halfWidth + feather, d);
+  }
+
+  let width, height, pixels, image, tooth, straight, curved, grit;
+  let step, cols, rows, fields;
+
+  function engravePaper() {
+    const count = width * height;
+    tooth = new Uint8Array(count);
+    straight = new Uint8Array(count);
+    curved = new Uint8Array(count);
+    grit = new Uint8Array(count);
+    const feather = Math.min(0.12, 25 / width);
+    for (let j = 0; j < height; j++) {
+      const y = (j + 0.5) / width;
+      const lean = 0.32 * y + 0.0028 * Math.sin(4.7 * y + 0.8);
+      for (let i = 0; i < width; i++) {
+        const p = j * width + i;
+        const x = (i + 0.5) / width;
+        // Integer avalanche hash, evaluated once, anchored to the sheet.
+        let h = Math.imul(i + 63, 0x1f1f1f1f) ^ Math.imul(j + 1, 0x45d9f3b);
+        h = Math.imul(h ^ (h >>> 16), 0x21f0aaad);
+        h = Math.imul(h ^ (h >>> 15), 0x735a2d97);
+        h ^= h >>> 15;
+        const salt = (h & 1023) / 1023;
+        const pore = ((h >>> 10) & 1023) / 1023;
+        const grain = (h >>> 20) / 4095;
+        const fibre = noise(125 * x, 125 * y);
+        const rag = noise(33 * x + 7, 33 * y);
+        tooth[p] = 255 * clamp(0.5 + 0.88 * (salt - 0.5) +
+          0.38 * (fibre - 0.5) + 0.31 * (rag - 0.5));
+        const wobble = 0.21 * (rag - 0.5) + 0.12 * (fibre - 0.5);
+        const line = 51.5 * (x + lean) + wobble + 0.075 * (salt - 0.5);
+        const cut = mark(line, 0.055 + 0.078 * rag, feather);
+        const hair = mark(line + 0.235, 0.027, feather);
+        const bite = (0.78 + 0.22 * salt) * (0.12 + 0.88 * smooth(0.04, 0.27, pore));
+        straight[p] = 255 * bite * Math.max(cut, 0.48 * fibre * hair);
+        const radius = Math.hypot(x + 0.71, 0.96 * y - 0.43);
+        const arc = mark(46 * radius + wobble, 0.057 + 0.032 * fibre, feather);
+        curved[p] = 255 * arc * bite;
+        const voidDepth = grain > 0.978 ? 0.99 : grain ** 4 * (0.40 + 0.49 * fibre);
+        grit[p] = 255 * voidDepth;
+      }
+    }
+  }
+
+  // Three anisotropic Voronoi sites: one bare sheet, two ink-bearing sites.
+  // Both ink sites carry the same density, so there is no seam between them.
+  function exposePlate(time) {
+    const a = TAU * time;
+    const px = -0.23 + 0.16 * Math.sin(a - 0.4);
+    const py = 0.80 + 0.20 * Math.sin(a - 0.6);
+    const ix = 1.04 - 0.13 * Math.cos(a + 0.15);
+    const iy = 1.19 - 0.37 * Math.cos(a - 0.2) + 0.18 * Math.sin(a + 0.12);
+    const sx = -0.30 + 0.16 * Math.sin(a + 0.4);
+    const sy = 2.38 + 0.64 * Math.cos(a + 0.1);
+    const twist = 0.53 * Math.sin(a);
+    const wash = Math.cos(a + 0.3);
+    const rake = 1.58 * Math.sin(a + 0.4);
+    const sweep = 1.1 * Math.cos(a);
+    const rakeBias = 0.19 * Math.cos(a - 0.5);
+    const arcPhase = 1.6 * Math.cos(a + 0.6);
+    const dryPhase = 1.4 * Math.sin(a - 0.7);
+    const slip = 0.32 * Math.sin(2 * a - 0.7);
+
+    for (let j = 0; j < rows; j++) {
+      const y = (j * step + 0.5) / width;
+      for (let i = 0; i < cols; i++) {
+        const x = (i * step + 0.5) / width;
+        const p = (j * cols + i) * 4;
+        const u = x + 0.036 * Math.sin(5.1 * y + 1.25 * x + twist) +
+          0.030 * (noise(5.4 * x + twist, 5.4 * y + 0.5 * wash) - 0.5);
+        const v = y + 0.045 * Math.sin(3.3 * x - 1.4 * y + slip);
+        const paper = (u - px) ** 2 + 0.18 * (v - py) ** 2;
+        const east = (u - ix) ** 2 + 1.26 * (v - iy) ** 2;
+        const south = 0.46 * (u - sx) ** 2 + 1.18 * (v - sy) ** 2 - 0.14;
+        const overlap = Math.max(0, 0.28 - Math.abs(east - south));
+        const ink = Math.min(east, south) - overlap * overlap / 1.12;
+        const bleed = 0.034 + 0.049 * noise(2.1 * x + sweep, 2.1 * y + slip);
+        fields[p] = 0.5 + (paper - ink) / bleed;
+        fields[p + 1] = smooth(0.19, 0.87, 0.51 + rakeBias +
+          0.33 * Math.sin(3.15 * y - 1.4 * x + rake) + 0.18 * Math.cos(2.5 * x + 0.9 * y - sweep));
+        fields[p + 2] = 0.73 * smooth(0.43, 0.97, 0.45 +
+          0.37 * Math.cos(3.75 * x + 2.5 * y + arcPhase) + 0.20 * Math.sin(3.4 * y - twist));
+        fields[p + 3] = smooth(0.22, 0.94, 0.48 - 0.18 * wash +
+          0.37 * Math.sin(3.7 * y - 2.6 * x + dryPhase) + 0.16 * Math.cos(4.3 * x + slip));
+      }
+    }
+  }
+
+  // Interpolate only the slow fields. The two cuts, ink skips and paper grain
+  // are all sampled at full resolution before the single final colour lookup.
+  function pullPrint() {
+    const rowStride = cols * 4;
+    const invStep = 1 / step;
+    const left = new Float64Array(4);
+    const delta = new Float64Array(4);
+    for (let y = 0; y < height; y++) {
+      const row = Math.floor(y * invStep);
+      const fy = (y - row * step) * invStep;
+      let dest = y * width;
+      for (let x = 0, cell = row * rowStride; x < width; x += step, cell += 4) {
+        for (let k = 0; k < 4; k++) {
+          const l = cell + k;
+          const r = l + 4;
+          left[k] = fields[l] + fy * (fields[l + rowStride] - fields[l]);
+          const right = fields[r] + fy * (fields[r + rowStride] - fields[r]);
+          delta[k] = (right - left[k]) * invStep;
+        }
+        const length = Math.min(step, width - x);
+        const end = dest + length;
+        let contact = left[0], line = left[1], arc = left[2], dry = left[3];
+        if (Math.max(contact, contact + delta[0] * length) < -1) {
+          pixels.fill(ramp[0], dest, end);
+          dest = end;
+          continue;
+        }
+        for (; dest < end; dest++) {
+          const relief = 1 - straight[dest] * line / 255;
+          const cross = 1 - curved[dest] * arc / 255;
+          const transfer = clamp(contact + 1.40 * (tooth[dest] / 255 - 0.5));
+          const density = transfer * relief * cross * (1 - dry * (0.065 + 0.92 * grit[dest] / 255));
+          pixels[dest] = ramp[Math.round(clamp(density) * 1023)];
+          contact += delta[0];
+          line += delta[1];
+          arc += delta[2];
+          dry += delta[3];
+        }
+      }
+    }
+    ctx.putImageData(image, 0, 0);
+  }
+
+  let elapsed = 0;
+  function draw() {
+    const time = (elapsed % PERIOD) / PERIOD;
+    mapInks(time);
+    exposePlate(time);
+    pullPrint();
+  }
+
+  function fitPlate() {
+    const cssWidth = canvas.getBoundingClientRect().width;
+    const units = Math.max(1, Math.min(90, Math.round(cssWidth * (window.devicePixelRatio || 1) / 9)));
+    if (width === units * 9) return;
+    width = canvas.width = units * 9;
+    height = canvas.height = units * 16;
+    image = ctx.createImageData(width, height);
+    pixels = new Uint32Array(image.data.buffer);
+    step = Math.max(3, Math.round(width / 64));
+    cols = Math.ceil(width / step) + 1;
+    rows = Math.ceil(height / step) + 1;
+    fields = new Float32Array(cols * rows * 4);
+    engravePaper();
+    draw();
+  }
+
+  fitPlate();
+  window.addEventListener('resize', fitPlate);
+  requestAnimationFrame(function tick(stamp) {
+    elapsed = Math.max(0, (stamp - start) / 1000);
+    draw();
+    requestAnimationFrame(tick);
+  });
+})();
+</script>
+</body>
+</html>
