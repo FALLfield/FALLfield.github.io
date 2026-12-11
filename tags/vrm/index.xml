@@ -2,17 +2,17 @@
 <rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom">
   <channel>
     <title>VRM on FALLfield blog</title>
-    <link>https://fallfield.github.io/tags/vrm/</link>
+    <link>https://fall-f.com/tags/vrm/</link>
     <description>Recent content in VRM on FALLfield blog</description>
     <generator>Hugo</generator>
     <language>zh-Hans</language>
     <lastBuildDate>Sat, 09 May 2026 00:00:00 +0000</lastBuildDate>
-    <atom:link href="https://fallfield.github.io/tags/vrm/index.xml" rel="self" type="application/rss+xml" />
+    <atom:link href="https://fall-f.com/tags/vrm/index.xml" rel="self" type="application/rss+xml" />
     <item>
       <title>FairyField</title>
-      <link>https://fallfield.github.io/projects/fairyfield/</link>
+      <link>https://fall-f.com/projects/fairyfield/</link>
       <pubDate>Sat, 09 May 2026 00:00:00 +0000</pubDate>
-      <guid>https://fallfield.github.io/projects/fairyfield/</guid>
+      <guid>https://fall-f.com/projects/fairyfield/</guid>
       <description>&lt;h2 id=&#34;overview&#34;&gt;Overview&lt;/h2&gt;&#xA;&lt;p&gt;FairyField is a &lt;strong&gt;desktop AI companion&lt;/strong&gt; that lives on your desktop as a transparent overlay. Unlike typical AI tools, she&amp;rsquo;s designed to be a companion — a 3D character with emotions, voice, and long-term memory who remembers your conversations from yesterday.&lt;/p&gt;&#xA;&lt;blockquote&gt;&#xA;&lt;p&gt;有灵魂的桌面 AI 伴侣 — 悬浮在桌面上，会笑、会哭、会生气。记得你昨天的烦恼，会用真实的声音跟你聊天。&lt;/p&gt;</description>
     </item>
   </channel>

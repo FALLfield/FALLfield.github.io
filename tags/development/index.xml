@@ -2,17 +2,17 @@
 <rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom">
   <channel>
     <title>Development on FALLfield blog</title>
-    <link>https://fallfield.github.io/tags/development/</link>
+    <link>https://fall-f.com/tags/development/</link>
     <description>Recent content in Development on FALLfield blog</description>
     <generator>Hugo</generator>
     <language>zh-Hans</language>
     <lastBuildDate>Thu, 09 Apr 2026 00:00:00 +0000</lastBuildDate>
-    <atom:link href="https://fallfield.github.io/tags/development/index.xml" rel="self" type="application/rss+xml" />
+    <atom:link href="https://fall-f.com/tags/development/index.xml" rel="self" type="application/rss+xml" />
     <item>
       <title>Building Multi-Agent Chat: When Multiple AI Minds Collaborate</title>
-      <link>https://fallfield.github.io/posts/building-multi-agent-chat/</link>
+      <link>https://fall-f.com/posts/building-multi-agent-chat/</link>
       <pubDate>Thu, 09 Apr 2026 00:00:00 +0000</pubDate>
-      <guid>https://fallfield.github.io/posts/building-multi-agent-chat/</guid>
+      <guid>https://fall-f.com/posts/building-multi-agent-chat/</guid>
       <description>&lt;h2 id=&#34;why-multi-agent&#34;&gt;Why Multi-Agent?&lt;/h2&gt;&#xA;&lt;p&gt;传统的 AI 对话都是一对一的 — 你问，它答。但现实中的问题往往需要多角度思考。一个技术决策，理性的分析师和创造性的探索者会给出截然不同的建议；一个创意方案，批评者和实用主义者会看到完全不同的盲点。&lt;/p&gt;</description>
     </item>
   </channel>

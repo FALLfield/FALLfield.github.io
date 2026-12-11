@@ -2,129 +2,129 @@
 <rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom">
   <channel>
     <title>Tags on FALLfield blog</title>
-    <link>https://fallfield.github.io/tags/</link>
+    <link>https://fall-f.com/tags/</link>
     <description>Recent content in Tags on FALLfield blog</description>
     <generator>Hugo</generator>
     <language>zh-Hans</language>
     <lastBuildDate>Sat, 09 May 2026 00:00:00 +0000</lastBuildDate>
-    <atom:link href="https://fallfield.github.io/tags/index.xml" rel="self" type="application/rss+xml" />
+    <atom:link href="https://fall-f.com/tags/index.xml" rel="self" type="application/rss+xml" />
     <item>
       <title>AI</title>
-      <link>https://fallfield.github.io/tags/ai/</link>
+      <link>https://fall-f.com/tags/ai/</link>
       <pubDate>Sat, 09 May 2026 00:00:00 +0000</pubDate>
-      <guid>https://fallfield.github.io/tags/ai/</guid>
+      <guid>https://fall-f.com/tags/ai/</guid>
       <description></description>
     </item>
     <item>
       <title>Desktop</title>
-      <link>https://fallfield.github.io/tags/desktop/</link>
+      <link>https://fall-f.com/tags/desktop/</link>
       <pubDate>Sat, 09 May 2026 00:00:00 +0000</pubDate>
-      <guid>https://fallfield.github.io/tags/desktop/</guid>
+      <guid>https://fall-f.com/tags/desktop/</guid>
       <description></description>
     </item>
     <item>
       <title>Rust</title>
-      <link>https://fallfield.github.io/tags/rust/</link>
+      <link>https://fall-f.com/tags/rust/</link>
       <pubDate>Sat, 09 May 2026 00:00:00 +0000</pubDate>
-      <guid>https://fallfield.github.io/tags/rust/</guid>
+      <guid>https://fall-f.com/tags/rust/</guid>
       <description></description>
     </item>
     <item>
       <title>Tauri</title>
-      <link>https://fallfield.github.io/tags/tauri/</link>
+      <link>https://fall-f.com/tags/tauri/</link>
       <pubDate>Sat, 09 May 2026 00:00:00 +0000</pubDate>
-      <guid>https://fallfield.github.io/tags/tauri/</guid>
+      <guid>https://fall-f.com/tags/tauri/</guid>
       <description></description>
     </item>
     <item>
       <title>Voice</title>
-      <link>https://fallfield.github.io/tags/voice/</link>
+      <link>https://fall-f.com/tags/voice/</link>
       <pubDate>Sat, 09 May 2026 00:00:00 +0000</pubDate>
-      <guid>https://fallfield.github.io/tags/voice/</guid>
+      <guid>https://fall-f.com/tags/voice/</guid>
       <description></description>
     </item>
     <item>
       <title>VRM</title>
-      <link>https://fallfield.github.io/tags/vrm/</link>
+      <link>https://fall-f.com/tags/vrm/</link>
       <pubDate>Sat, 09 May 2026 00:00:00 +0000</pubDate>
-      <guid>https://fallfield.github.io/tags/vrm/</guid>
+      <guid>https://fall-f.com/tags/vrm/</guid>
       <description></description>
     </item>
     <item>
       <title>Vue</title>
-      <link>https://fallfield.github.io/tags/vue/</link>
+      <link>https://fall-f.com/tags/vue/</link>
       <pubDate>Sat, 09 May 2026 00:00:00 +0000</pubDate>
-      <guid>https://fallfield.github.io/tags/vue/</guid>
+      <guid>https://fall-f.com/tags/vue/</guid>
       <description></description>
     </item>
     <item>
       <title>Blog</title>
-      <link>https://fallfield.github.io/tags/blog/</link>
+      <link>https://fall-f.com/tags/blog/</link>
       <pubDate>Thu, 09 Apr 2026 00:00:00 +0000</pubDate>
-      <guid>https://fallfield.github.io/tags/blog/</guid>
+      <guid>https://fall-f.com/tags/blog/</guid>
       <description></description>
     </item>
     <item>
       <title>Dart</title>
-      <link>https://fallfield.github.io/tags/dart/</link>
+      <link>https://fall-f.com/tags/dart/</link>
       <pubDate>Thu, 09 Apr 2026 00:00:00 +0000</pubDate>
-      <guid>https://fallfield.github.io/tags/dart/</guid>
+      <guid>https://fall-f.com/tags/dart/</guid>
       <description></description>
     </item>
     <item>
       <title>Development</title>
-      <link>https://fallfield.github.io/tags/development/</link>
+      <link>https://fall-f.com/tags/development/</link>
       <pubDate>Thu, 09 Apr 2026 00:00:00 +0000</pubDate>
-      <guid>https://fallfield.github.io/tags/development/</guid>
+      <guid>https://fall-f.com/tags/development/</guid>
       <description></description>
     </item>
     <item>
       <title>Firebase</title>
-      <link>https://fallfield.github.io/tags/firebase/</link>
+      <link>https://fall-f.com/tags/firebase/</link>
       <pubDate>Thu, 09 Apr 2026 00:00:00 +0000</pubDate>
-      <guid>https://fallfield.github.io/tags/firebase/</guid>
+      <guid>https://fall-f.com/tags/firebase/</guid>
       <description></description>
     </item>
     <item>
       <title>Flutter</title>
-      <link>https://fallfield.github.io/tags/flutter/</link>
+      <link>https://fall-f.com/tags/flutter/</link>
       <pubDate>Thu, 09 Apr 2026 00:00:00 +0000</pubDate>
-      <guid>https://fallfield.github.io/tags/flutter/</guid>
+      <guid>https://fall-f.com/tags/flutter/</guid>
       <description></description>
     </item>
     <item>
       <title>Hugo</title>
-      <link>https://fallfield.github.io/tags/hugo/</link>
+      <link>https://fall-f.com/tags/hugo/</link>
       <pubDate>Thu, 09 Apr 2026 00:00:00 +0000</pubDate>
-      <guid>https://fallfield.github.io/tags/hugo/</guid>
+      <guid>https://fall-f.com/tags/hugo/</guid>
       <description></description>
     </item>
     <item>
       <title>LLM</title>
-      <link>https://fallfield.github.io/tags/llm/</link>
+      <link>https://fall-f.com/tags/llm/</link>
       <pubDate>Thu, 09 Apr 2026 00:00:00 +0000</pubDate>
-      <guid>https://fallfield.github.io/tags/llm/</guid>
+      <guid>https://fall-f.com/tags/llm/</guid>
       <description></description>
     </item>
     <item>
       <title>Multi-Agent</title>
-      <link>https://fallfield.github.io/tags/multi-agent/</link>
+      <link>https://fall-f.com/tags/multi-agent/</link>
       <pubDate>Thu, 09 Apr 2026 00:00:00 +0000</pubDate>
-      <guid>https://fallfield.github.io/tags/multi-agent/</guid>
+      <guid>https://fall-f.com/tags/multi-agent/</guid>
       <description></description>
     </item>
     <item>
       <title>Web</title>
-      <link>https://fallfield.github.io/tags/web/</link>
+      <link>https://fall-f.com/tags/web/</link>
       <pubDate>Thu, 09 Apr 2026 00:00:00 +0000</pubDate>
-      <guid>https://fallfield.github.io/tags/web/</guid>
+      <guid>https://fall-f.com/tags/web/</guid>
       <description></description>
     </item>
     <item>
       <title>First</title>
-      <link>https://fallfield.github.io/tags/first/</link>
+      <link>https://fall-f.com/tags/first/</link>
       <pubDate>Mon, 15 Sep 2025 11:30:03 +0000</pubDate>
-      <guid>https://fallfield.github.io/tags/first/</guid>
+      <guid>https://fall-f.com/tags/first/</guid>
       <description></description>
     </item>
   </channel>

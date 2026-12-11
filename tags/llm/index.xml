@@ -2,24 +2,24 @@
 <rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom">
   <channel>
     <title>LLM on FALLfield blog</title>
-    <link>https://fallfield.github.io/tags/llm/</link>
+    <link>https://fall-f.com/tags/llm/</link>
     <description>Recent content in LLM on FALLfield blog</description>
     <generator>Hugo</generator>
     <language>zh-Hans</language>
     <lastBuildDate>Thu, 09 Apr 2026 00:00:00 +0000</lastBuildDate>
-    <atom:link href="https://fallfield.github.io/tags/llm/index.xml" rel="self" type="application/rss+xml" />
+    <atom:link href="https://fall-f.com/tags/llm/index.xml" rel="self" type="application/rss+xml" />
     <item>
       <title>Building Multi-Agent Chat: When Multiple AI Minds Collaborate</title>
-      <link>https://fallfield.github.io/posts/building-multi-agent-chat/</link>
+      <link>https://fall-f.com/posts/building-multi-agent-chat/</link>
       <pubDate>Thu, 09 Apr 2026 00:00:00 +0000</pubDate>
-      <guid>https://fallfield.github.io/posts/building-multi-agent-chat/</guid>
+      <guid>https://fall-f.com/posts/building-multi-agent-chat/</guid>
       <description>&lt;h2 id=&#34;why-multi-agent&#34;&gt;Why Multi-Agent?&lt;/h2&gt;&#xA;&lt;p&gt;传统的 AI 对话都是一对一的 — 你问，它答。但现实中的问题往往需要多角度思考。一个技术决策，理性的分析师和创造性的探索者会给出截然不同的建议；一个创意方案，批评者和实用主义者会看到完全不同的盲点。&lt;/p&gt;</description>
     </item>
     <item>
       <title>Multi-Agent Chat Platform</title>
-      <link>https://fallfield.github.io/projects/multi-agent-chat/</link>
+      <link>https://fall-f.com/projects/multi-agent-chat/</link>
       <pubDate>Thu, 09 Apr 2026 00:00:00 +0000</pubDate>
-      <guid>https://fallfield.github.io/projects/multi-agent-chat/</guid>
+      <guid>https://fall-f.com/projects/multi-agent-chat/</guid>
       <description>&lt;h2 id=&#34;overview&#34;&gt;Overview&lt;/h2&gt;&#xA;&lt;p&gt;Multi-Agent Chat is a cross-platform Flutter application that creates a &lt;strong&gt;collaborative AI discussion environment&lt;/strong&gt;. Instead of interacting with a single AI model, users configure multiple AI agents with distinct personalities and expertise, then watch them debate and collaborate on topics in real-time.&lt;/p&gt;&#xA;&lt;p&gt;The project explores &lt;strong&gt;pluralistic AI reasoning&lt;/strong&gt; — the idea that diverse perspectives from agents with different personas produce richer, more balanced insights than any single model could provide.&lt;/p&gt;</description>
     </item>
   </channel>
