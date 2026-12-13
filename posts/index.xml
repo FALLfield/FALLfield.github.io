@@ -6,8 +6,15 @@
     <description>Recent content in Posts on FALLfield blog</description>
     <generator>Hugo</generator>
     <language>zh-Hans</language>
-    <lastBuildDate>Thu, 09 Apr 2026 00:00:00 +0000</lastBuildDate>
+    <lastBuildDate>Sat, 12 Dec 2026 20:51:00 +0800</lastBuildDate>
     <atom:link href="https://fall-f.com/posts/index.xml" rel="self" type="application/rss+xml" />
+    <item>
+      <title>人类应该怎么和AI进行创作</title>
+      <link>https://fall-f.com/posts/how-humans-create-with-ai/</link>
+      <pubDate>Sat, 12 Dec 2026 20:51:00 +0800</pubDate>
+      <guid>https://fall-f.com/posts/how-humans-create-with-ai/</guid>
+      <description>长期更新系列：从 2023 年用 AI 至今的真实感受，关于代码能力的退化、幻觉、直觉与品味。</description>
+    </item>
     <item>
       <title>Building Multi-Agent Chat: When Multiple AI Minds Collaborate</title>
       <link>https://fall-f.com/posts/building-multi-agent-chat/</link>

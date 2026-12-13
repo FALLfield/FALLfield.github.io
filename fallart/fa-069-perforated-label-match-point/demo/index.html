@@ -1,0 +1,1130 @@
+<!doctype html>
+<html lang="zh-CN" data-reduced-motion-t="6">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>FA-069</title>
+  <style>
+* { box-sizing: border-box; }
+html, body {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+  background: #17191a;
+}
+body {
+  display: grid;
+  place-items: center;
+}
+canvas {
+  display: block;
+  width: min(100vw, 56.25vh);
+  height: min(100vh, 177.777778vw);
+}
+</style>
+  <script>
+/* FallArt 约定：URL 参数 ?t=<秒> 跳到该时间点并暂停；?t= 不带值或没有该参数时正常播放。
+   做法：接管 performance.now 与 requestAnimationFrame，用虚拟时钟从 0 快进到 t（不改 demo 自身逻辑）。 */
+(function () {
+  var q = new URLSearchParams(location.search);
+  if (!q.has('t')) return;
+  var raw = (q.get('t') || '').trim();
+  if (raw === '') return;
+  var target = parseFloat(raw);
+  if (!isFinite(target) || target < 0) return;
+  var STEP = 1000 / 30, targetMs = target * 1000;
+  var vnow = 0, frozen = false, cbs = new Map(), nextId = 1;
+  var nativeRAF = window.requestAnimationFrame.bind(window);
+  performance.now = function () { return vnow; };
+  if (window.Date) { var base = Date.now(); Date.now = function () { return base + vnow; }; }
+  window.requestAnimationFrame = function (cb) { var id = nextId++; cbs.set(id, cb); return id; };
+  window.cancelAnimationFrame = function (id) { cbs.delete(id); };
+  function runFrame() { var list = Array.from(cbs.values()); cbs.clear(); list.forEach(function (cb) { try { cb(vnow); } catch (e) { console.error(e); } }); }
+  function advance() {
+    if (vnow >= targetMs) { frozen = true; runFrame(); return; }
+    vnow = Math.min(targetMs, vnow + STEP);
+    runFrame();
+    setTimeout(advance, 0);
+  }
+  function start() { setTimeout(advance, 0); }
+  if (document.readyState === 'complete') start(); else window.addEventListener('load', start);
+})();
+</script>
+  <script>
+/* FallArt 约定：响应 prefers-reduced-motion。
+   系统开启「减弱动效」时：demo 停在代表帧（data-reduced-motion-t，默认 6 秒）并暂停；未开启时不改变 demo 行为。
+   做法与 seek.js 相同：接管 performance.now / requestAnimationFrame，用虚拟时钟从 0 快进到代表帧后冻结。
+   若 URL 带 ?t=<秒>（seek.js 接管），本脚本不介入。 */
+(function () {
+  var q = new URLSearchParams(location.search);
+  if (q.has('t') && (q.get('t') || '').trim() !== '') return;
+  var mq = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+  if (!mq || !mq.matches) return;
+  var attr = document.documentElement.getAttribute('data-reduced-motion-t');
+  var target = parseFloat(attr);
+  if (!isFinite(target) || target < 0) target = 6;
+  var STEP = 1000 / 30, targetMs = target * 1000;
+  var vnow = 0, cbs = new Map(), nextId = 1;
+  performance.now = function () { return vnow; };
+  window.requestAnimationFrame = function (cb) { var id = nextId++; cbs.set(id, cb); return id; };
+  window.cancelAnimationFrame = function (id) { cbs.delete(id); };
+  function runFrame() { var list = Array.from(cbs.values()); cbs.clear(); list.forEach(function (cb) { try { cb(vnow); } catch (e) { console.error(e); } }); }
+  function markPausedUI() {
+    // 统一把播放控件显示成暂停态（各 demo 的控件写法不同，这里按常见约定逐一设置）
+    try {
+      document.body.classList.add('paused');
+      var btns = document.querySelectorAll('#play, #playback, .play-toggle');
+      btns.forEach(function (b) {
+        b.classList.add('paused');
+        b.setAttribute('data-paused', 'true');
+        var zh = /[\u4e00-\u9fff]/.test(b.getAttribute('aria-label') || '');
+        var lab = zh ? '继续播放' : 'Play';
+        b.setAttribute('aria-label', lab); b.title = lab;
+      });
+      document.querySelectorAll('#status, .status, #live-label, #play-label').forEach(function (el) {
+        el.setAttribute('data-paused', '');
+        var leaf = el.children.length ? el.lastElementChild : el;
+        var t = (leaf.textContent || '').trim();
+        if (/^(Playing|Live|PLAYING)$/i.test(t)) leaf.textContent = 'Paused';
+        else if (/^(Pause|PAUSE)$/.test(t)) leaf.textContent = 'Still';
+      });
+    } catch (e) { console.error(e); }
+  }
+  function advance() {
+    if (vnow >= targetMs) { runFrame(); document.documentElement.setAttribute('data-reduced-motion', 'frozen'); markPausedUI(); return; }
+    vnow = Math.min(targetMs, vnow + STEP);
+    runFrame();
+    setTimeout(advance, 0);
+  }
+  function start() { setTimeout(advance, 0); }
+  if (document.readyState === 'complete') start(); else window.addEventListener('load', start);
+})();
+</script>
+</head>
+<body>
+  <canvas width="1080" height="1920" aria-label="金色梨饮瓶上的纸标，圆孔在双色球场上往返，镜头拉远露出整组相纸。"></canvas>
+  <script>
+(() => {
+  'use strict';
+
+  const screen = document.querySelector('canvas');
+  const ctx = screen.getContext('2d', { alpha: false });
+  const W = screen.width, H = screen.height;
+  const PI = Math.PI;
+  const { abs, min, max, sqrt, sin, cos, floor, round } = Math;
+  const clamp = x => max(0, min(1, x));
+  const mix = (a, b, t) => a + (b - a) * t;
+  function ease(x) {
+    x = clamp(x);
+    return x * x * (3 - 2 * x);
+  }
+  const ramp = (a, b, x) => ease((x - a) / (b - a));
+  const band = (x, a, b, c, d) => ramp(a, b, x) * ramp(d, c, x);
+  function gleam(x, mid, half) {
+    const q = (x - mid) / half;
+    if (q <= -1 || q >= 1) return 0;
+    const t = 1 - q * q;
+    return t * t * t;
+  }
+  // One seed per physical component, no state carried from frame to frame.
+  function sequence(seed) {
+    let s = seed >>> 0;
+    return () => {
+      s ^= s << 13; s ^= s >>> 17; s ^= s << 5;
+      return (s >>> 0) / 4294967296;
+    };
+  }
+  function sheet(w, h) {
+    const c = document.createElement('canvas');
+    c.width = round(w); c.height = round(h);
+    return c.getContext('2d');
+  }
+  function oval(g, x, y, rx, ry, color, angle = 0) {
+    g.fillStyle = color;
+    g.beginPath();
+    g.ellipse(x, y, rx, ry, angle, 0, 2 * PI);
+    g.fill();
+  }
+  function glow(g, x, y, rx, ry, color, angle = 0) {
+    g.save();
+    g.translate(x, y);
+    g.rotate(angle);
+    g.scale(rx, ry);
+    const grad = g.createRadialGradient(0, 0, 0, 0, 0, 1);
+    grad.addColorStop(0, color);
+    grad.addColorStop(1, color.slice(0, 7) + '00');
+    oval(g, 0, 0, 1, 1, grad);
+    g.restore();
+  }
+  function colors(stops, extent) {
+    const out = new Float32Array(3 * (extent + 1));
+    let a = 0;
+    for (let i = 0; i <= extent; i++) {
+      const x = i / extent;
+      while (a < stops.length - 2 && x > stops[a + 1][0]) a++;
+      const lo = stops[a], hi = stops[a + 1];
+      const t = ramp(lo[0], hi[0], x);
+      for (let c = 0; c < 3; c++) out[i * 3 + c] = mix(lo[c + 1], hi[c + 1], t);
+    }
+    return out;
+  }
+
+  // A meridian of the bottle, in units of 1/1000 of the body diameter.
+  // The fourth-order heel and the liquid surface have separate projections.
+  const profile = [
+    [0, 154, 0], [90, 157, .1], [141, 174, .34], [184, 189, .15],
+    [206, 194, 0], [224, 184, -1.38], [240, 170, -.08],
+    [280, 169, -.025], [408, 168, .013], [545, 174, .062],
+    [840, 205, .155], [1120, 267, .29], [1370, 350, .39],
+    [1600, 439, .315], [1800, 485, .149], [2020, 500, .009],
+    [2310, 499, -.003], [2990, 497, -.002], [3280, 496, .003],
+    [3360, 495, -.045], [3422, 490, -.146], [3466, 477, -.54],
+    [3520, 396, -4.8], [3552, 0, -18]
+  ];
+  function radiusAt(y) {
+    let j = 0;
+    while (j + 2 < profile.length && y > profile[j + 1][0]) j++;
+    const [a, ra, ma] = profile[j], [b, rb, mb] = profile[j + 1];
+    const t = clamp((y - a) / (b - a));
+    return mix(ra, rb, ease(t)) + (b-a)*t*(1-t)*((1-t)*ma-t*mb);
+  }
+
+  // Left softbox, pear must, warm transmitted light, right reflected panel.
+  const must = colors([
+    [0, 246, 180, 58], [.042, 255, 201, 9], [.118, 255, 220, 24],
+    [.24, 255, 207, 0], [.43, 255, 191, 1], [.67, 255, 181, 2],
+    [.81, 255, 171, 9], [.935, 247, 154, 5], [1, 218, 124, 34]
+  ], 4096);
+  const heel = colors([
+    [0, 252, 181, 43], [.075, 255, 207, 59], [.157, 255, 222, 115],
+    [.212, 255, 224, 149], [.24, 255, 201, 84], [.306, 224, 139, 17],
+    [.328, 157, 74, 14], [.344, 234, 151, 33], [.364, 253, 195, 94],
+    [.382, 203, 116, 13], [.447, 174, 83, 1], [.63, 186, 88, 0],
+    [.723, 211, 111, 1], [.763, 237, 151, 25], [.80, 191, 90, 3],
+    [.856, 138, 61, 5], [.892, 224, 130, 8], [.926, 255, 184, 36],
+    [.963, 181, 87, 10], [1, 110, 57, 20]
+  ], 2048);
+  const glassEdge = colors([
+    [0, 208, 188, 169], [.024, 145, 112, 90], [.043, 237, 214, 190],
+    [.079, 254, 241, 220], [.116, 223, 184, 136], [.18, 255, 233, 191],
+    [.28, 239, 179, 79], [.43, 220, 141, 41], [.51, 244, 173, 42],
+    [.66, 229, 148, 18], [.93, 247, 166, 10], [1, 250, 168, 9]
+  ], 2048);
+
+  // Dark room and two vertical reflectors, broken up by the fluting of the cap.
+  function crown(g) {
+    const metal = colors([
+      [0, 251, 246, 236], [.037, 20, 16, 22], [.11, 7, 6, 10],
+      [.24, 46, 39, 54], [.313, 6, 5, 9], [.345, 197, 194, 202],
+      [.392, 51, 47, 62], [.428, 198, 201, 210], [.55, 248, 248, 245],
+      [.76, 251, 247, 245], [.84, 113, 113, 123], [.95, 243, 245, 247],
+      [1, 35, 33, 41]
+    ], 1024);
+    const cap = sheet(800, 256), px = cap.createImageData(800, 256);
+    const rng = sequence(7132);
+    for (let j = 0; j < 256; j++) for (let i = 0; i < 800; i++) {
+      const x = (i - 400) / 2, y = j / 2 - 6;
+      const u = x / 182;
+      const a = Math.asin(min(1, max(-1, u)));
+      const top = 2 + 11 * u*u + 9 * u**8;
+      const f = (y - top) / 81;
+      const w = a * 21 + .31 * f + .24 * sin(7*a) + .3;
+      const rib = cos(w);
+      const bottom = 87 + 15 * u*u + 2.6 * rib + sin(a*5);
+      const side = 181 + 4.5 * rib - 21 * (1 - ramp(0, 1, f)) - 9 * gleam(f, 0, .15);
+      if (y < top || y > bottom || abs(x) > side) continue;
+      const fold = ramp(.23, .96, f);
+      const k = 3 * round(clamp(.5 + .5*u + .016*sin(4*a)
+        + fold * (.17*sin(w) + .10*sin(2*w)) + .007*sin(y/6)) * 1024);
+      const reflection = 185*gleam(f,.089,.061) + 61*gleam(f,.261,.16)
+        + fold*(166*gleam(rib,-.54,.42) - 148*gleam(rib,.85,.59)
+        + 55*sin(w-.7)) + gleam(y,bottom-4,2.9)*181 + (rng()-.5)*19;
+      const shade = (1 - .91*gleam(f,0,.059)) *
+        (1 - .77*gleam(y,bottom-8,5)) * (1 - .67*gleam(y,bottom,3));
+      const p = (j * 800 + i) * 4;
+      for (let c = 0; c < 3; c++) px.data[p+c] = (metal[k+c]+reflection)*shade;
+      px.data[p+3] = 255;
+    }
+    cap.putImageData(px, 0, 0);
+    g.drawImage(cap.canvas, -200, -6, 400, 128);
+  }
+
+  function vessel(y0, y1, scale) {
+    const width = 1024;
+    const g = sheet(width * scale, (y1 - y0) * scale);
+    const { width: nx, height: ny } = g.canvas;
+    const image = g.createImageData(nx, ny), data = image.data;
+    const rng = sequence(33005 + y0);
+    const sx = nx / width, sy = ny / (y1-y0);
+    for (let j = 0; j < ny; j++) {
+      const y = y0 + (j+.5)/sy;
+      if (y < 66 || y > 3547) continue;
+      const radius = radiusAt(y);
+      const seam = .6*sin(y*.023) + .36*sin(y*.043) + .22*sin(y*.077);
+      const clear = ramp(1580, 510, y);
+      const warm = gleam(y, 2020, 677);
+      const rim = ramp(1570, 655, y);
+      const belly = ramp(2020, 2720, y);
+      const boxY = (y - 1430) / 580;
+      const box = .39 - .022*boxY + .042*sin(y*.0068);
+      const span = .36 + .061*cos(y*.0038);
+      const lower = ramp(2620, 3400, y);
+      const start = max(0, floor(nx/2-(radius+4)*sx));
+      for (let i = start; i < nx - start; i++) {
+        const x = (i+.5)/sx - 512;
+        const right = x > 0;
+        const u = x/radius;
+        const a = abs(u);
+        const d = radius - abs(x) + .32*seam + (right ? sin(y*.018) : cos(y*.013))*.44;
+        if (d < -.5) continue;
+        let alpha = clamp(.5+d*sx);
+        let r, b, v;
+        const grain = (rng()+rng()-1)*5.4;
+        const fine = .46*seam + .69*sin(y*.011+u*3);
+        const meniscus = 495 + 6*cos(u*2.1) - 11*a**12;
+        const h = y-meniscus;
+        if (h < 0) {
+          const lip = y + 13*u*u + 5*u**6;
+          const bevel = 1 - ramp(198, 251, lip);
+          const wall = a + fine*.006 + bevel*(lip-149)*.001;
+          const dark = 85*gleam(wall,.91,.13) + 88*gleam(wall,.81,.035)
+            + 35*gleam(wall,.7,.21) + 79*gleam(lip,211,8)
+            + 114*gleam(lip,236,4) + 55*gleam(lip,265,4)
+            + 50*gleam(lip,288,4) + 60*gleam(lip,186,6) + 54*gleam(lip,103,21)
+            + 145*gleam(d,3,3) + 36*gleam(h,-6,5);
+          const sheen = 37*gleam(u,.51,.43) + 93*gleam(wall,.88,.066)
+            + 93*gleam(u,-.59,.03) + 121*gleam(lip,193,7) + 115*gleam(lip,221,10)
+            + 81*gleam(lip,241,3) + 116*gleam(lip,271,4) + 126*gleam(h,-12,6)
+            + (right ? 90 : 17)*gleam(d,9,9);
+          const gray = 232 - dark + sheen - 16*gleam(u,-.55,.62);
+          r = gray - 9*bevel; v = gray + 1; b = gray + 1 + 2*a;
+        } else {
+          const n = 3*round(4096*clamp(.5 + .5*u + .001*fine));
+          r = mix(must[n], 255-24*u, clear);
+          v = mix(must[n+1], 233-12*u, clear);
+          b = mix(must[n+2], 185-17*u, clear);
+          const haze = (.5+.5*sin(14*u+y*.002)) * clear;
+          v += 4*haze + warm*4 - 10*belly;
+          b += 3*haze + 8*lower;
+          const spill = 11*gleam(u,-.62,.62)*gleam(y,1790,840);
+          v += spill; b += spill*.6;
+
+          // Reflected window turns round the shoulder. A narrow second image
+          // of its outer edge is visible through the wall of the glass.
+          const edgeNoise = .0025*fine + .0015*sin(107*u+y*.054);
+          const q = (u - box + edgeNoise)/span;
+          const end = y - 260*clear + 143*q*q - 108*q + 15*sin(7*q);
+          const soft = .61 * ramp(2054, 1740, end) * ramp(1.15, .80, abs(q))
+            + .12*gleam(u,.56,.48)*ramp(2200,1370,y);
+          const edgeLight = .18 * gleam(q, .94, .07) * ramp(2000, 1120, y);
+          const wash = .63*gleam(u, -.67+clear*.09, .307)*ramp(1720, 628, y)
+            + .38*gleam(u,-.85,.13)*gleam(y,1994,253)
+            + .19*gleam(u,-.853,.082)*gleam(y,2654,759)
+            + .43*gleam(u,-.79,.24)*gleam(y,3260,330);
+          const lighting = soft + wash + edgeLight;
+          r += (269-r)*lighting;
+          v += (249-v)*lighting;
+          b += (242-b)*lighting;
+
+          // Curved lower lens, with a compressed secondary image in the foot.
+          if (y > 3170) {
+            const s = x/500, s2 = s*s, s6 = s2*s2*s2;
+            const rip = .72*sin(.043*x) + .65*sin(.088*x+.8) + .32*sin(x*.203) + .13*sin(x*.47);
+            const floorY = 3544 - 39*s2 - 33*s6 + rip*.39;
+            if (y > floorY+.5) continue;
+            alpha *= clamp(.5+(floorY-y)*sy);
+            const top = 3340 - 38*s2 - 16*s6 + 3*sin(6*s) + 1.4*rip;
+            const z = (y-top)/(floorY-top);
+            const t = z + (.005+abs(z-.43)*.007)*rip + .012*sin(12*s+4*z);
+            const f = 3*round(2048*clamp(t));
+            const dx = s + .028*sin(5*t+2*s) + .005*rip;
+            const bright = 120*gleam(dx,-.77,.15) + 134*gleam(dx,.47,.27)
+              + 38*gleam(dx,-.3,.13) - 42*gleam(dx,.81,.24);
+            const light = bright * (gleam(t,.22,.29) + .45*gleam(t,.37,.33));
+            const side = ramp(.416,.8,abs(dx));
+            const contour = .60 + .125*sin(4*s) - .08*sin(10*s);
+            const pale = 128*gleam(dx,-.66,.28) + 34*gleam(dx,.52,.2)
+              + 115*gleam(dx,.96,.18) + 63*gleam(t,.724,.068)*side;
+            const boost = .54*side*band(t,.28,.44,.75,.88);
+            let hr = heel[f] + light + pale*.78 + boost*35;
+            let hg = heel[f+1] + light*.8 + pale + boost*107;
+            let hb = heel[f+2] + light + pale*.82 + boost*85;
+            const aperture = band(t,.369,.403,.663+.078*dx,.69+.091*dx)
+              * ramp(.544,.58,abs(dx-.024) + .22*(t-.47)**2 + .016*sin(17*dx));
+            const reflected = 152 + 42*sin(s*9+.56) + 18*sin(17*s+z) + 22*rip
+              - 106*gleam(dx,.92,.087) + 44*gleam(t,contour,.28);
+            hr = mix(hr,reflected-11,aperture);
+            hg = mix(hg,reflected-1,aperture);
+            hb = mix(hb,reflected-18,aperture);
+            const arc = t - .076*sin(7*s) -.109*s2;
+            const white = (185*gleam(arc,.194,.023) + 120*gleam(arc,.16,.083))*
+              (gleam(s,-.612,.19)+gleam(s,.437,.256)) +
+              gleam(t,.347,.022)*(91+72*sin(8*s)) +
+              120*gleam(t,.795,.022)*side +
+              281*gleam(t,.918,.027)*gleam(dx,-.64,.27);
+            const dark = side*(97*gleam(t,.867,.093)+84*gleam(t,.813,.03)
+              + 65*gleam(t,.388,.024)) + 40*gleam(t,.74,.054)*gleam(s,-.27,.54);
+            const deflect = 137*gleam(dx-.22*t,.182,.084)*gleam(t,.076,.263)
+              + 114*gleam(dx+.41*t,-.485,.095)*gleam(t,.196,.192)
+              + 54*gleam(t,.537,.199)*gleam(dx,-.34,.086);
+            const k = ramp(-.31,.16,z);
+            r = mix(r, hr + white - dark + deflect, k);
+            v = mix(v, hg + white - dark + deflect, k);
+            b = mix(b, hb + white - dark + 1.44*deflect, k);
+          }
+
+          // Fresnel rim, sharpest on the backlit side of the bottle.
+          const foot = ramp(3300, 3495, y);
+          const dist = (d + fine*.52 + .31*sin(y*.15)) / (38+radius*.102+seam*1.6);
+          const edge = 3*round(2048*clamp(dist));
+          const f = ramp(.98, .016, dist) * (right ? .98 : .79) * (1-.77*foot);
+          const key = (right ? 1 : .38) * (1-.89*foot);
+          const w = key*(band(dist, .013, .047, .157, .223)*(.71+.36*rim)
+            + .8*gleam(dist,.27,.023)*rim + .4*gleam(dist,.35,.04)*rim
+            + .45*gleam(dist,.43,.015)*rim);
+          const contour = 37*gleam(dist,.224,.042)*rim
+            + 12*gleam(dist,.31,.018) + 42*gleam(d,1.36,1.3);
+          const diff = 21*rim + 42*gleam(y,2060,344) + 38*lower;
+          r = mix(mix(r,glassEdge[edge]+diff*.46,f), 260, w) - contour;
+          v = mix(mix(v,glassEdge[edge+1]+diff*.84,f), 259, w) - contour;
+          b = mix(mix(b,glassEdge[edge+2]+diff,f), 259, w) - contour;
+          if (h < 40) {
+            const light = 47*gleam(h,15,7) - 20*gleam(h,3,6);
+            r += light; v += light-35*gleam(h,3,12); b += light-75*gleam(h,5,12);
+          }
+        }
+        const p = (j*nx+i)*4;
+        data[p] = r + grain;
+        data[p+1] = v + grain;
+        data[p+2] = b + grain;
+        data[p+3] = 255*alpha;
+      }
+    }
+    g.putImageData(image, 0, 0);
+    g.setTransform(sx,0,0,sy,nx/2,-y0*sy);
+    if (y0 < 0) {
+      crown(g);
+      for (let i=0; i<96; i++) {
+        const x = (rng()+rng()-1)*125 + 15;
+        const y = 499 - 2*(x/80)**2 - rng()*5;
+        const r = 1+4.3*rng()**2;
+        oval(g,x,y,r,r*.88,'#8c522853');
+        oval(g,x-.18*r,y-.14*r,r*.85,.73*r,'#fff9e9c4');
+        oval(g,x-.25*r,y+.09*r,r*.59,r*.46,'#edd7b2c8');
+        oval(g,x+.22*r,y-.44*r,r*.31,.22*r,'#ffffff');
+      }
+    } else {
+      // Sparse press marks and glints in the thick base.
+      for (let i=0; i<15; i++) {
+        const x = -405 + i*29 + 8*rng();
+        const s = x/500, y = 3441 - 49*s*s + rng()*4;
+        const a = (i<6 ? .62 : .18)*rng()+.09;
+        g.save();
+        g.globalAlpha = a;
+        const rx = 3+rng()*6;
+        oval(g,x,y,rx,15,'#532806aa',s*.29);
+        oval(g,x+2,y+2,rx*.86,13,'#ffedb7ba',s*.29);
+        oval(g,x,y-2,rx*.72,12,'#794500cc',s*.29);
+        oval(g,x+rx*.7,y+5,rx*.33,6,'#fffef1',s*.29);
+        g.restore();
+      }
+      glow(g,-361,3370,51,25,'#fffbecdf',-.16);
+      glow(g,246,3370,149,34,'#fff2bb80',.07);
+      glow(g,128,3398,126,3.3,'#fffcdcba',-.023);
+    }
+    return { image:g.canvas, y0, y1 };
+  }
+
+  // A small alphabet cut for the heavy, slightly condensed type on the label.
+  // Outlines are 70 by 100 with overshoot on the round letters.
+  const alphabet = {
+    A:'M0 100V94L8 92L30 0H42L63 92L70 94V100H40V94L49 92L44 68H21L16 92L26 94V100ZM23 60H42L33 17Z',
+    C:'M61 1H67L66 33H60C57 14 50 6 39 6C23 6 19 24 19 51C19 81 26 94 40 94C53 94 59 81 62 68H68C66 88 55 102 37 102C14 102 3 82 3 51C3 18 17 -2 37 -2Q51 -2 57 6Z',
+    D:'M1 0H32C57 0 68 18 68 49C68 84 54 100 32 100H1V94L11 92V8L1 6ZM25 7V93H31C46 93 52 76 52 49C52 21 47 7 30 7Z',
+    E:'M2 0H65L66 29H60Q56 8 48 8H26V45H37Q44 45 44 31H50V68H44Q44 53 37 53H26V92H47Q57 91 61 69H67L66 100H2V94L12 92V8L2 6Z',
+    F:'M3 0H67V29H61Q58 8 47 8H28V47H39Q45 47 46 33H52V70H46Q45 55 39 55H28V92L42 94V100H3V94L13 92V8L3 6Z',
+    L:'M3 0H45V6L29 8V92H44Q57 92 61 67H67L65 100H3V94L14 92V8L3 6Z',
+    O:'M35 -2C58 -2 68 19 68 50C68 81 57 102 35 102C13 102 2 81 2 50C2 17 14 -2 35 -2ZM35 5C22 5 18 20 18 50C18 80 22 95 35 95C48 95 52 80 52 50C52 20 48 5 35 5Z',
+    P:'M2 0H38Q68 0 68 26Q68 55 36 55H28V92L42 94V100H2V94L13 92V8L2 6ZM28 7V48H34Q52 48 52 27Q52 7 35 7Z',
+    R:'M1 0H37Q65 0 65 25C65 39 55 47 42 49C57 52 57 66 59 81Q61 98 67 88L71 91Q68 102 58 102C44 102 44 87 42 72Q40 54 30 54H25V92L35 94V100H1V94L11 92V8L1 6ZM25 7V47H31Q49 47 49 26Q49 7 32 7Z',
+    S:'M57 0H63V31H57Q53 6 34 6C24 6 18 13 18 21C18 44 66 37 66 73C66 91 53 102 35 102Q22 102 13 94L9 100H3V67H9Q15 94 35 94Q52 94 52 78C52 53 5 60 5 26Q5 -2 34 -2Q46 -2 53 5Z',
+    T:'M1 0H69L70 31H64Q61 7 53 7H42V92L56 94V100H14V94L28 92V7H17Q8 7 6 31H0Z',
+    U:'M0 0H34V6L25 8V70C25 86 30 92 41 92Q56 92 56 69V8L46 6V0H72V6L65 8V69Q65 102 37 102Q10 102 10 73V8L0 6Z'
+  };
+  const cuts = {};
+  for (const letter in alphabet) cuts[letter] = new Path2D(alphabet[letter]);
+  function letterpress(g, word, cx, cy, size, step, width, rng, weight=1) {
+    const advance = s => s === ' ' ? step*.63 : step;
+    let left = cx - [...word].reduce((w,s) => w+advance(s),0)/2;
+    g.lineJoin = 'round';
+    for (const s of word) {
+      if (s !== ' ') {
+        g.save();
+        g.translate(left+step/2+(rng()-.5)*.67,cy+(rng()-.5)*1.42);
+        g.rotate((rng()-.5)*.038);
+        g.scale(width/70,(size+(rng()-.5)*.64)/100);
+        g.translate(-35,-50);
+        g.fill(cuts[s],'evenodd');
+        g.lineWidth = weight;
+        g.stroke(cuts[s]);
+        g.restore();
+      }
+      left += advance(s);
+    }
+  }
+  // Draw one glyph at a time so that the spacing doesn't depend on support
+  // for Canvas letterSpacing. Only local generic faces are needed for small type.
+  function typeset(g, str, x, y, height, width, mono=false, weight=600) {
+    g.save();
+    g.font = weight + (mono ? ' 80px "Courier New", monospace' : ' 80px Arial, sans-serif');
+    const cap = g.measureText('H').actualBoundingBoxAscent || 55;
+    const gap = mono ? 2 : 3.8;
+    const cells = Array.from(str, s => g.measureText(s).width + gap);
+    g.translate(x, y+height/2);
+    g.scale(width/(cells.reduce((a,b) => a+b)-gap), height/cap);
+    let at = 0;
+    for (let i=0;i<str.length;i++) {
+      g.fillText(str[i], at, 0);
+      at += cells[i];
+    }
+    g.restore();
+  }
+
+  const S = 2;
+  const LW = 800, LH = 1160, LY = 2080, CAN_H = 1220;
+  const FIELD = { x:42, y:117, w:716, h:428 };
+  const PITCH_TOP = 116, PITCH_HEIGHT = 478;
+  function letters() {
+    const g = sheet(LW*S, LH*S);
+    g.scale(S,S);
+    const rng = sequence(777);
+    letterpress(g,'PLATE',111,58,25,27,20,rng,2.6);
+    letterpress(g,'COURT  PROOF',609,58,24.5,26.5,18.6,rng,1.3);
+    const data = [
+      ['SURFACE', 90, 'GRASS', 72, 'SET', 40, '04', 24],
+      ['COURT', 69, '08', 25, 'SCORE', 76, '7 – 5', 49],
+      ['RALLY', 66, '16', 22, 'TIME', 51, '02 H 17 M', 101],
+      ['PRINT', 63, 'DUPLEX', 88, 'FILE', 42, 'Q 28.064', 93]
+    ];
+    for (let i=0; i<data.length; i++) {
+      const [a, aw, b, bw, c, cw, d, dw] = data[i];
+      const y = 592 + 35*i;
+      typeset(g,a,43,y,16.5,aw);
+      typeset(g,b,323-bw,y,16,bw,false,500);
+      typeset(g,c,461,y,16.5,cw);
+      typeset(g,d,756-dw,y,16,dw,false,500);
+    }
+    letterpress(g, 'COLD PRESS',400,873,54,49.6,36,rng,1.25);
+    letterpress(g, 'PEAR',400,953,57,53,39,rng,1.1);
+    letterpress(g, 'SODA',400,1033,57,53,39,rng,1.1);
+    typeset(g,'65',66,1038,22,41,true,700);
+    typeset(g,'CL',65,1072,21,43,true,700);
+    typeset(g,'4.8%',661,1038,21,82,true,700);
+    typeset(g,'VOL',673,1072,20,58,true,700);
+    return g.getImageData(0,0,LW*S,LH*S).data;
+  }
+
+  // Both the paper and the separations are inverse-mapped onto a cylinder;
+  // the cut, handwritten marks and moving tabs use the forward mapping.
+  const projectX = u => 392*u*(1.114-.114*u*u);
+  function project(x, y) {
+    const u = (x-400)/400;
+    const h = 22 - 5*u - 6*u*u + (1.018-.017*u*u)*y;
+    return [projectX(u)*(1+.009*(h/1180-.4)) + .004*(h-510), LY+h];
+  }
+  const unroll = new Float32Array(8193);
+  for (let i=0;i<=8192;i++) {
+    const x = (i-4096)/10;
+    let u = x/392;
+    for (let k=0;k<4;k++) u += (x-projectX(u))/(392*(1.114-.342*u*u));
+    unroll[i] = u;
+  }
+
+  function noiseTable(seed) {
+    const rng = sequence(seed), cell = new Float32Array(256*256);
+    for(let i=0;i<cell.length;i++) cell[i] = rng()-.5;
+    return (x,y) => {
+      const ix = floor(x), iy = floor(y), a = ix&255, b = (ix+1)&255;
+      const c = (iy&255)<<8, d = ((iy+1)&255)<<8;
+      const fx = x-ix, fy = y-iy;
+      return mix(mix(cell[c+a],cell[c+b],fx),mix(cell[d+a],cell[d+b],fx),fy);
+    };
+  }
+  const cloud = noiseTable(7413);
+  const fibers = noiseTable(3870);
+  const register = noiseTable(39667);
+  function paperStock() {
+    const txt = letters();
+    const g = sheet(LW*S,CAN_H*S);
+    const img = g.createImageData(LW*S,CAN_H*S), dst = img.data;
+    const rng = sequence(220679);
+    for(let j=0; j<CAN_H*S; j++) {
+      const h = (j+.5)/S;
+      const offset = .004*(h-510);
+      const sx = 10/(1+.009*(h/1180-.4));
+      for(let i=0;i<LW*S;i++) {
+        const x = (i+.5)/S-400;
+        const u = unroll[round(4096+(x-offset)*sx)];
+        const a = 400+400*u;
+        const b = (h-22+5*u+6*u*u)/(1.018-.017*u*u);
+        const edge = min(a,LW-a,b,LH-b) + .52*cloud(a*.063,b*.054) +
+          .26*fibers(a*.6,b*.56) + .26*(rng()-.5);
+        if (edge < -.32) continue;
+        const p = 4*(i+j*LW*S);
+        const tone = ramp(-1,.62,u);
+        const line = fibers(a*.066,b*1.4+.13*a);
+        const lumps = cloud(a*.162,b*.22);
+        const f = fibers(a*.715+.35*b,b*.58-a*.45);
+        const grain = (rng()+rng()-1)*8.1 + 6*line + 6*f + 6.6*lumps
+          + 3.6*cloud(.035*a,.047*b) + 1.6*sin(b*3.12+.005*a);
+        const qx = floor(S*(a+.39*f+.49*lumps+(rng()-.5)*.43));
+        const qy = floor(S*(b+.25*line+.51*cloud(a*.217,b*.21)+(rng()-.5)*.43));
+        const ink = (txt[4*(qy*LW*S+qx)+3] || 0) / 255;
+        const density = ink * (.973 - .085*f - .036*line - .087*(rng()-.5) -
+          (rng()<.009 ? .28 : 0));
+        const bevel = 11*gleam(edge, .54, .85);
+        const d = grain + bevel + 1.1*sin(.016*b+2) + 1.3*cos(.022*a+b*.003);
+        dst[p]   = mix(219+33*tone, 43+18*tone, density)+d;
+        dst[p+1] = mix(198+46*tone, 25+18*tone, density)+d;
+        dst[p+2] = mix(186+55*tone, 24+21*tone, density)+d;
+        dst[p+3] = 255*clamp(.5+edge*S);
+      }
+    }
+    g.putImageData(img,0,0);
+    g.save();
+    g.globalCompositeOperation = 'source-atop';
+    g.scale(S,S);
+    for(let i=0; i<16800; i++) {
+      const x=LW*rng(), y=CAN_H*rng(), dx=(.2+rng()**2*6.7)*(rng()>.22?1:-1);
+      const dy = dx*(rng()-.48)*1.54;
+      g.beginPath();
+      g.moveTo(x,y);
+      g.quadraticCurveTo(x+.42*dx,y+.6*dy+.38,x+dx,y+dy);
+      g.strokeStyle = rng()>.36 ? '#fffdf5' : '#a17054';
+      g.globalAlpha = .036 + rng()*.113;
+      g.lineWidth = rng()*.61+.24;
+      g.stroke();
+    }
+    g.restore();
+    return g.canvas;
+  }
+
+  function plates() {
+    const nx=LW*S, ny=PITCH_HEIGHT*S;
+    const lawn=sheet(nx,ny), plum=sheet(nx,ny);
+    const green=lawn.createImageData(nx,ny), purple=plum.createImageData(nx,ny);
+    const ga=green.data, pa=purple.data;
+    const rng = sequence(26242);
+    const {x:ox,y:oy,w,h} = FIELD;
+    for(let j=0;j<ny;j++) {
+      const Y = (j+.5)/S+PITCH_TOP;
+      const sx = 10/(1+.009*(Y/1180-.4));
+      for(let i=0;i<nx;i++) {
+        const X = (i+.5)/S-400;
+        const u = unroll[round(4096+(X-.004*(Y-510))*sx)];
+        let x = 400+400*u-ox, y = (Y-22+5*u+6*u*u)/(1.018-.017*u*u)-oy;
+        if(x < -3 || x > w+3 || y < -3 || y > h+3) continue;
+
+        const long = cloud(x*.025,y*.032);
+        const grit = register(x*.6,y*.71);
+        const tooth = fibers(x*.29,y*.35);
+        const pulp = .5*grit+.5*tooth;
+        x += 1.1*long + .83*pulp + .33*(rng()-.5);
+        y += .95*cloud(76+x*.022,y*.03)+1.36*pulp+.34*(rng()-.5);
+        const edge = min(x,y,w-x,h-y);
+        if(edge < -1.5) continue;
+
+        // Opposing splits in the end zones, short return boxes in the alleys.
+        // Positive signed distance belongs to the green stencil.
+        const outer = y < 52 || y > h-52;
+        let dist, blur;
+        if (outer) {
+          const split = w*(y < 52 ? .567 : .433);
+          const dx = x < split ? x : w-x;
+          const sign = (x < split ? 1 : -1) * (y < 52 ? 1 : -1);
+          dist = (dx-.314*w)*sign;
+          blur = 35 + 3.5*sin(y*.065);
+        } else if (x < w*.20 || x > w*.80) {
+          dist = x < w*.2 ? .604*h-y : y-.396*h;
+          blur = 28 + 5*sin(.04*x);
+        } else {
+          dist = (x-w/2) * (y < h/2 ? 1 : -1);
+          blur = 54 + 4*cos(y*.047) + 6*long;
+        }
+        const drift = dist/blur;
+        const transition = ramp(-1,1,drift);
+        const powder = 4*transition*(1-transition);
+        const clump = .64*tooth + .37*grit + .28*long;
+        const grain = (.53*(rng()+rng()-1) + clump)*powder;
+        const cover = clamp(.74+edge+grit);
+        const wear = rng();
+        const skip = max(0,(wear-.98)*9.7);
+        const strength = (1.01+.064*grit+.063*tooth-skip)*cover;
+        const ag = clamp(transition + grain*.82 + powder*(.061 + .39*(rng()-.5)));
+        const ap = clamp(1-transition - grain*.73 + powder*(.033 + .44*(rng()-.5)));
+        const t = ramp(-.94,.76,u);
+        const dial = cloud(x*.072,y*.094);
+        const grainG = 22*(rng()+rng()-1)+16*tooth+12*grit+9*dial + 4*long;
+        const grainP = 30*(rng()+rng()-1)+25*tooth+19*grit+15*dial + 7*long;
+        const p = 4*(i+j*nx);
+        ga[p]   = 23+91*t+grainG;
+        ga[p+1] = 142+77*t+grainG;
+        ga[p+2] = 3+46*t+grainG;
+        ga[p+3] = 254*ag*strength;
+        pa[p]   = 57+86*t+grainP;
+        pa[p+1] = 11+87*t+grainP;
+        pa[p+2] = 83+102*t+grainP;
+        pa[p+3] = 254*ap*strength;
+      }
+    }
+    lawn.putImageData(green,0,0);
+    plum.putImageData(purple,0,0);
+    return [lawn.canvas,plum.canvas];
+  }
+
+  const numerals = [
+    'M13 1C3 -2 -4 29 4 31C15 35 21 2 13 1',
+    'M1 10L12 1Q11 13 7 32',
+    'M1 7C6 -2 20 -3 14 11Q9 20 0 30L16 29',
+    'M1 6Q9 0 16 1L6 14C27 10 11 39 -1 30',
+    'M6 0Q1 10 1 19L17 17M14 6Q10 18 11 32',
+    'M17 1L4 3L1 16C18 3 19 34 -1 31',
+    'M15 1C6 4 -5 27 3 31C14 37 22 10 3 17',
+    'M0 3L18 1Q7 18 5 32M3 17L14 16',
+    'M5 15C27 -1 4 -4 3 6C2 15 19 22 12 29C1 39 -6 23 5 15',
+    'M14 11C11 19 -2 22 2 8C7 -4 26 -4 4 32',
+    'M-1 32L4 1Q20 -2 18 7Q17 14 3 15Q10 21 17 33',
+    'M17 4Q11 -3 3 5C-4 15 21 13 12 26Q3 36 -2 28',
+    'M0 3L23 0M12 3L6 32'
+  ].map(s=>new Path2D(s));
+  const codeOf = n => 'RST'[floor(n/20)] + '/' + String(n%20+1).padStart(2,'0');
+
+  function writeNumber(g,n,rng) {
+    g.save();
+    const [x,y] = project(222,42);
+    g.translate(x+(rng()-.5)*5,y+(rng()-.5)*5);
+    g.rotate((rng()-.5)*.096);
+    g.transform(1.22,.01,.079-rng()*.22,1.12,0,0);
+    g.lineCap = g.lineJoin = 'round';
+    for(const s of codeOf(n)) {
+      g.save();
+      g.translate(0,(rng()-.5)*4);
+      g.rotate((rng()-.5)*.152);
+      g.scale(.94+rng()*.14,.92+rng()*.15);
+      const path = s==='/' ? new Path2D('M9 2L1 32') :
+        numerals['0123456789RST'.indexOf(s)];
+      g.strokeStyle = '#362420c4';
+      g.lineWidth = 1.7+rng();
+      g.stroke(path);
+      g.translate(.72*rng(),.78*rng());
+      g.strokeStyle = '#2c1c19a3';
+      g.lineWidth = .83+rng();
+      g.stroke(path);
+      g.restore();
+      g.translate(s==='/' ? 15 : 23+rng()*3,0);
+    }
+    g.restore();
+  }
+
+  // 60 separate sheets. Each interval is sampled linearly through its last
+  // position so that the two frames either side of a rebound retain speed.
+  const contacts = [
+    [0,.033,.375], [7,.535,.872], [12,.967,.638],
+    [18,.406,.132], [22,.033,.555], [31,.967,.274],
+    [36,.551,.847], [42,.033,.578], [49,.743,.141],
+    [51,.967,.291], [57,.309,.711], [60,.033,.375]
+  ];
+  function rally(n) {
+    let k=1;
+    while (n>contacts[k][0]) k++;
+    const [start,x0,y0] = contacts[k-1], [end,x1,y1] = contacts[k];
+    const t = (n-start)/(end-start);
+    return [mix(x0,x1,t),mix(y0,y1,t)];
+  }
+  function tab(g, side, cy, rng) {
+    g.save();
+    const [cx,y] = project(FIELD.x+(side>0 ? FIELD.w : 0),FIELD.y+cy*FIELD.h);
+    g.translate(cx,y);
+    g.rotate((rng()-.5)*.15);
+    g.fillStyle = side>0 ? '#301b2b8c' : '#23141ac7';
+    g.fillRect(-13,-26,26,53);
+    for(let j=0;j<64;j++) {
+      g.fillStyle = rng()<.8 ? '#190e1664' : '#55303b43';
+      g.fillRect(-14+rng()*4,-26+53*rng(),21+3*rng(),1+4*rng());
+    }
+    for(let i=0;i<136;i++) {
+      g.fillStyle = rng()>.27 ? '#e5d6b92e' : '#341723ac';
+      g.fillRect(-14+26*rng(),-27+54*rng(),1.4,2.5*rng());
+    }
+    g.restore();
+  }
+  function preparePunch(n) {
+    const [a,b] = rally(n);
+    const x = FIELD.x+a*FIELD.w, y=FIELD.y+b*FIELD.h;
+    const [px,py] = project(x,y);
+    const rng=sequence(38879+571*n);
+    const r = 19.65 + 1.45*rng();
+    const cut = new Path2D();
+    for(let i=0; i<156; i++) {
+      const phi = i/156*2*PI;
+      const rad = r + .59*(rng()-.5) + .21*cos(5*phi+n);
+      const p = project(x+cos(phi)*rad,y+sin(phi)*rad);
+      if(i===0) cut.moveTo(...p); else cut.lineTo(...p);
+    }
+    cut.closePath();
+    return { px,py,r,cut };
+  }
+
+  // A cut all the way through the printed substrate. The only material drawn
+  // inside the aperture is the thin cut wall and its shadow on the bottle.
+  function punchThrough(g, punch, rng) {
+    const {px,py,r,cut} = punch;
+    g.save();
+    g.lineJoin='round';
+    g.strokeStyle='#47243652';
+    g.lineWidth=4.6;
+    g.stroke(cut);
+    g.strokeStyle='#fff1d9e3';
+    g.lineWidth=3.2;
+    g.stroke(cut);
+    for (let i=0;i<57;i++) {
+      const angle=2*PI*rng();
+      const dx=cos(angle)*(1.09-.32*(px/400)**2), dy=sin(angle);
+      const to = r+.53+2.9*rng()**2;
+      g.beginPath();
+      g.moveTo(px+dx*r,py+dy*r);
+      g.lineTo(px+dx*to,py+dy*to);
+      g.lineWidth=.31+.54*rng();
+      g.strokeStyle = rng()>.25 ? '#fff4e884':'#64392a5b';
+      g.stroke();
+    }
+    g.globalCompositeOperation='destination-out';
+    g.fill(cut);
+    g.restore();
+    g.save();
+    g.clip(cut);
+    const shade=g.createLinearGradient(px-r*.64,py-r*.8,px+r*.64,py+r*.8);
+    shade.addColorStop(0,'#fffde62e');
+    shade.addColorStop(.35,'#ffffff00');
+    shade.addColorStop(.84,'#73260018');
+    shade.addColorStop(1,'#55260052');
+    g.strokeStyle=shade;
+    g.lineWidth=15;
+    g.stroke(cut);
+    g.translate(-1.7,-2.45);
+    g.lineWidth=6.9;
+    g.strokeStyle='#5f280629';
+    g.stroke(cut);
+    g.translate(.91,1.25);
+    g.strokeStyle='#47200850';
+    g.lineWidth=3.4;
+    g.stroke(cut);
+    g.translate(.79,1.20);
+    const wall=g.createLinearGradient(px-r*.5,py-r,px+r*.55,py+r);
+    wall.addColorStop(0,'#fffcf3');
+    wall.addColorStop(.44,'#ecd3b5');
+    wall.addColorStop(.76,'#ac7761');
+    wall.addColorStop(1,'#5f3427');
+    g.lineWidth=2.65;
+    g.strokeStyle=wall;
+    g.stroke(cut);
+    g.restore();
+  }
+
+  function paperPath() {
+    const path = new Path2D();
+    path.moveTo(...project(0,0));
+    for(let i=1;i<=60;i++) path.lineTo(...project(LW*i/60,0));
+    path.lineTo(...project(LW,LH));
+    for(let i=59;i>=0;i--) path.lineTo(...project(LW*i/60,LH));
+    path.closePath();
+    return path;
+  }
+
+  const paper=paperStock();
+  const [grass,violet]=plates();
+  const mask=paperPath();
+  const impressions=Array.from({length:60},(_,n)=>{
+    const rng=sequence(91167323+629021*n);
+    const left = .34+.24*sin(.34*n-.52);
+    const right = .54+.23*cos(.39*n+.22);
+    const [ballX,ballY]=rally(n);
+    return {
+      n, punch:preparePunch(n),
+      dx:(rng()-.5)*6.6, dy:(rng()-.5)*6.8,
+      lean:(rng()-.5)*.008, lamp:(rng()-.5)*.066,
+      left:mix(left,ballY,ramp(.48,.09,ballX)),
+      right:mix(right,ballY,ramp(.50,.91,ballX)),
+      off:Array.from({length:4},()=>rng()*2.56-1.28),
+      tint:.963+rng()*.037
+    };
+  });
+  function print(g,frame) {
+    const {n, off, left, right, punch}=frame;
+    const rng=sequence(626261*n+2628);
+    const s=g.canvas.width/LW;
+    g.setTransform(s,0,0,s,400*s,-LY*s);
+    g.clearRect(-400,LY,LW,CAN_H);
+    g.drawImage(paper,-400,LY,LW,CAN_H);
+    g.globalCompositeOperation='multiply';
+    g.drawImage(grass,-400+off[0],LY+PITCH_TOP+off[1],LW,PITCH_HEIGHT);
+    g.globalAlpha=frame.tint;
+    g.drawImage(violet,-400+off[2],LY+PITCH_TOP+off[3],LW,PITCH_HEIGHT);
+    g.globalAlpha=1;
+    g.globalCompositeOperation='source-over';
+    writeNumber(g,n,rng);
+    tab(g,-1,left,rng);
+    tab(g,1,right,rng);
+    punchThrough(g,punch,rng);
+  }
+
+  const photoW=3114, photoH=4152, photoCY=1772;
+  const photoTop=photoCY-photoH/2;
+  const backing=sheet(photoW/2,photoH/2);
+  function studio() {
+    const g=backing;
+    g.setTransform(.5,0,0,.5,photoW/4,-photoTop/2);
+    const wash=g.createLinearGradient(0,photoTop,0,photoTop+photoH);
+    wash.addColorStop(0,'#dfdfe1');
+    wash.addColorStop(.5,'#eeeeef');
+    wash.addColorStop(.82,'#faf8f7');
+    wash.addColorStop(.938,'#f5efee');
+    wash.addColorStop(1,'#eee9e9');
+    g.fillStyle=wash;
+    g.fillRect(-photoW/2,photoTop,photoW,photoH);
+    glow(g,220,1807,1340,2240,'#fffefd7c');
+    glow(g,920,3401,721,701,'#ffffffb8');
+    glow(g,-620,3528,1870,168,'#88614930',-.078);
+    glow(g,-540,3513,939,114,'#8e634555',-.051);
+    glow(g,-272,3510,725,77,'#b8581999',.011);
+    glow(g,-32,3509,578,62,'#77320dd9',.012);
+    glow(g,-4,3534,443,28,'#8b380ca6',.003);
+    glow(g,-323,3510,296,23,'#ffc24073',.081);
+  }
+  studio();
+
+  const lower = vessel(1648,3560,1.625);
+  let upper;
+  const high = sheet(LW*S,CAN_H*S);
+  const small = sheet(LW*.25,CAN_H*.25);
+  let lastPrint = -1;
+
+  // The backing shadow belongs to the edge of the paper only. A solid tinted
+  // silhouette here would fill in the hole even after the destination-out cut.
+  function bottle(g,frame,top,mini=false) {
+    const {n,dx,dy,lean,lamp}=frame;
+    g.save();
+    g.translate(dx,dy);
+    g.transform(1,0,-lean*.44,1,lean*1000,0);
+    function layer({image,y0,y1}) {
+      g.drawImage(image,-512,y0,1024,y1-y0);
+    }
+    if(top<1655) {
+      if(!upper) upper=vessel(-16,1650,1);
+      layer(upper);
+    }
+    layer(lower);
+    if(lamp>0) {
+      glow(g,81,2314,409,1330,'#fff6c7'+Math.round(lamp*1250).toString(16).padStart(2,'0'));
+    } else {
+      glow(g,-36,2650,365,1340,'#9b4100'+Math.round(-lamp*970).toString(16).padStart(2,'0'));
+    }
+    g.translate(dx*.91,2660+dy*.75);
+    g.rotate(lean);
+    g.translate(0,-2660);
+    if(!mini) {
+      g.save();
+      g.translate(-1.1,2.4);
+      g.lineJoin='round';
+      for (const [w,c] of [[15,'#8f45100c'],[9,'#80401814'],[4,'#75380b28'],[1.5,'#602a132a']]) {
+        g.lineWidth=w; g.strokeStyle=c; g.stroke(mask);
+      }
+      g.restore();
+    }
+    if(mini) {
+      print(small,frame);
+      g.drawImage(small.canvas,-400,LY,LW,CAN_H);
+    } else {
+      if(lastPrint!==n) {
+        print(high,frame);
+        lastPrint=n;
+      }
+      g.drawImage(high.canvas,-400,LY,LW,CAN_H);
+    }
+    g.restore();
+  }
+
+  // Contact sheet. Its fourth column/fifth row is left open for the full
+  // resolution moving print. The other 59 exposures are cached together.
+  const CARD = 110, CARD_H = CARD*4/3;
+  const STEP_X = 148.5, STEP_Y = 205, CENTER = 31;
+  const LONG = W*photoW/CARD;
+  function boardTexture() {
+    const g=sheet(W,H);
+    const field=g.createImageData(W,H), pix=field.data;
+    const rng=sequence(71673);
+    for(let j=0;j<H;j++) {
+      for(let i=0;i<W;i++) {
+        const x=i/W,y=j/H;
+        const p=(j*W+i)*4;
+        const v=.56*x + 1.38*y;
+        const sky=42*gleam(y,.009,.78)+52*x+16*gleam(x,.91,.65);
+        const beam=110*ramp(1.39,1.625,v) + 32*gleam(v,1.606,.14);
+        const noise=(rng()+rng()-1)*19 + 7*cloud(i*.07,j*.07)
+          + 9*cloud(i*.005,j*.005) + 6*fibers(i*.73,j*.5);
+        const value=58 + sky + beam - 49*y*x + noise;
+        pix[p]=value; pix[p+1]=value+16-.058*beam; pix[p+2]=value+28-.10*beam;
+        pix[p+3]=255;
+      }
+    }
+    g.putImageData(field,0,0);
+    return g.canvas;
+  }
+  function contactSheet() {
+    const g=sheet(W*1.5,H*1.5);
+    g.drawImage(boardTexture(),0,0,1.5*W,1.5*H);
+    g.setTransform(1.5,0,0,1.5,.75*W,.75*H);
+    const rng=sequence(48457);
+    for(const frame of impressions) {
+      const n=frame.n;
+      const x=(n%7-3)*STEP_X, y=(floor(n/7)-4)*STEP_Y;
+      g.save();
+      g.translate(x,y);
+      g.save();
+      g.shadowColor='#16172742';
+      g.shadowBlur=5.5;
+      g.shadowOffsetX=-1.4;
+      g.shadowOffsetY=2.2;
+      g.fillStyle='#f7f6f6';
+      g.fillRect(-CARD/2,-CARD_H/2,CARD,CARD_H);
+      g.restore();
+      if(n!==CENTER) {
+        g.save();
+        g.beginPath();
+        g.rect(-CARD/2,-CARD_H/2,CARD,CARD_H);
+        g.clip();
+        g.scale(CARD/photoW,CARD/photoW);
+        g.translate(0,-photoCY);
+        g.drawImage(backing.canvas,-photoW/2,photoTop,photoW,photoH);
+        g.translate((rng()-.5)*91,3540+(rng()-.5)*27);
+        g.rotate((rng()-.5)*.015);
+        const size=.976+.048*rng();
+        g.scale(size,size);
+        g.translate(0,-3540);
+        bottle(g,frame,photoTop,true);
+        g.restore();
+        g.fillStyle = n%3===0 ? '#ffcd7420':'#718fc110';
+        g.globalAlpha = .38*rng();
+        g.fillRect(-CARD/2,-CARD_H/2,CARD,CARD_H);
+        g.globalAlpha=1;
+      }
+      if(n!==CENTER) {
+        g.fillStyle='#171b23eb';
+        typeset(g,codeOf(n),-16,CARD_H/2+18,7.9,32,true,500);
+      }
+      g.restore();
+    }
+    return g.canvas;
+  }
+  function scanGrain() {
+    const g=sheet(431,431);
+    const img=g.createImageData(431,431), pix=img.data;
+    const rng=sequence(721608);
+    for(let i=0;i<pix.length;i+=4) {
+      const v = rng()<.5 ? 255 : 0;
+      pix[i]=pix[i+1]=pix[i+2]=v;
+      pix[i+3]=round(8*rng());
+    }
+    g.putImageData(img,0,0);
+    return ctx.createPattern(g.canvas,'repeat');
+  }
+  const grain=scanGrain();
+  let board;
+
+  const DURATION=12, RATE=15;
+  const closeWidth=818, closeY=2640, fullWidth=2240;
+  function follow(t) {
+    const f=t*RATE;
+    // Only the lens moves continuously. Never interpolate the actual hole.
+    const here = v=>rally((v+60)%60)[0];
+    const x = .42*here(f) + .21*(here(f-.75)+here(f+.75)) +
+      .08*(here(f-1.55)+here(f+1.55));
+    return (x-.5)*407;
+  }
+  function camera(t) {
+    let width, y, x=0;
+    if(t<6.42) {
+      const push=ramp(1.07,1.94,t);
+      const settle=ramp(3.47,5.54,t);
+      width=mix(mix(closeWidth,504,push),1080,settle);
+      y=mix(mix(closeY,2393,push),2688,settle);
+      x=follow(t)*push*(1-settle);
+    } else if(t<8.58) {
+      const away=ramp(6.42,8.06,t);
+      width=mix(1080,fullWidth,away);
+      y=mix(2688,photoCY,away);
+    } else if(t<11.08) {
+      const spread=ramp(8.58,10.42,t);
+      width=fullWidth*(LONG/fullWidth)**spread;
+      y=photoCY;
+    } else {
+      const back=ramp(11.08,11.98,t);
+      width=LONG*(closeWidth/LONG)**back;
+      y=mix(photoCY,closeY,ramp(fullWidth,closeWidth,width));
+    }
+    return { x,y,width };
+  }
+
+  let previous;
+  function expose(t) {
+    const shot=camera(t);
+    const mag=W/shot.width;
+    const top=shot.y-H*.5/mag;
+    const n=(t>=10+1/RATE && t<11.36) ? CENTER : floor(t*RATE+1e-7)%60;
+    if(previous && previous.n===n && previous.width===shot.width &&
+       previous.x===shot.x && previous.y===shot.y) return;
+    previous={n,...shot};
+    if(shot.width*H/W >= photoH-2) {
+      if(!board) board=contactSheet();
+      const zoom=mag*photoW/CARD;
+      ctx.setTransform(zoom,0,0,zoom,W/2,H/2);
+      ctx.drawImage(board,-W/2,-H/2,W,H);
+      ctx.fillStyle='#171b23eb';
+      typeset(ctx,codeOf(n),-16,CARD_H/2+18,7.9,32,true,500);
+    }
+    ctx.save();
+    ctx.setTransform(mag,0,0,mag,W/2-shot.x*mag,H/2-shot.y*mag);
+    ctx.drawImage(backing.canvas,-photoW/2,photoTop,photoW,photoH);
+    bottle(ctx,impressions[n],top);
+    ctx.restore();
+    ctx.setTransform(1,0,0,1,0,0);
+    ctx.save();
+    const ox=n*37%431, oy=n*83%431;
+    ctx.translate(-ox,-oy);
+    ctx.fillStyle=grain;
+    ctx.fillRect(ox,oy,W,H);
+    ctx.restore();
+  }
+
+  // The two supplied clocks own both stepping and pausing. During fast-forward
+  // all intermediate exposures can be dropped; none is input to a later one.
+  const query=(new URLSearchParams(location.search).get('t')||'').trim();
+  const mark=query ? parseFloat(query) : window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+    ? Number(document.documentElement.dataset.reducedMotionT) : 0;
+  const until=Number.isFinite(mark) && mark>0 ? mark*1000 : 0;
+  if(!until && !query) {
+    upper=vessel(-16,1650,1);
+    board=contactSheet();
+  }
+  const start=performance.now();
+  function tick(stamp) {
+    const elapsed=max(0,stamp-start);
+    if(elapsed+1e-5>=until) expose((elapsed%(1000*DURATION))/1000);
+    requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+})();
+</script>
+</body>
+</html>

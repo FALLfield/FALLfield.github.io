@@ -1,0 +1,945 @@
+<!doctype html>
+<html lang="zh-Hans" data-reduced-motion-t="6">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title></title>
+  <style>
+    * { box-sizing: border-box }
+    html, body { margin: 0; height: 100%; overflow: hidden; background: #191915 }
+    body { display: grid; place-items: center }
+    canvas { display: block; width: min(100vw, 56.25vh); height: min(100vh, 177.777778vw) }
+    @supports (height: 100dvh) {
+      canvas { width: min(100vw, 56.25dvh); height: min(100dvh, 177.777778vw) }
+    }
+  </style>
+</head>
+<body>
+  <canvas width="1080" height="1920" role="img" aria-label="戴圆帽的豆子工人把彩纸折成风车，风车带动整座工厂"></canvas>
+  <script>
+/* FallArt 约定：URL 参数 ?t=<秒> 跳到该时间点并暂停；?t= 不带值或没有该参数时正常播放。
+   做法：接管 performance.now 与 requestAnimationFrame，用虚拟时钟从 0 快进到 t（不改 demo 自身逻辑）。 */
+(function () {
+  var q = new URLSearchParams(location.search);
+  if (!q.has('t')) return;
+  var raw = (q.get('t') || '').trim();
+  if (raw === '') return;
+  var target = parseFloat(raw);
+  if (!isFinite(target) || target < 0) return;
+  var STEP = 1000 / 30, targetMs = target * 1000;
+  var vnow = 0, frozen = false, cbs = new Map(), nextId = 1;
+  var nativeRAF = window.requestAnimationFrame.bind(window);
+  performance.now = function () { return vnow; };
+  if (window.Date) { var base = Date.now(); Date.now = function () { return base + vnow; }; }
+  window.requestAnimationFrame = function (cb) { var id = nextId++; cbs.set(id, cb); return id; };
+  window.cancelAnimationFrame = function (id) { cbs.delete(id); };
+  function runFrame() { var list = Array.from(cbs.values()); cbs.clear(); list.forEach(function (cb) { try { cb(vnow); } catch (e) { console.error(e); } }); }
+  function advance() {
+    if (vnow >= targetMs) { frozen = true; runFrame(); return; }
+    vnow = Math.min(targetMs, vnow + STEP);
+    runFrame();
+    setTimeout(advance, 0);
+  }
+  function start() { setTimeout(advance, 0); }
+  if (document.readyState === 'complete') start(); else window.addEventListener('load', start);
+})();
+</script>
+  <script>
+/* FallArt 约定：响应 prefers-reduced-motion。
+   系统开启「减弱动效」时：demo 停在代表帧（data-reduced-motion-t，默认 6 秒）并暂停；未开启时不改变 demo 行为。
+   做法与 seek.js 相同：接管 performance.now / requestAnimationFrame，用虚拟时钟从 0 快进到代表帧后冻结。
+   若 URL 带 ?t=<秒>（seek.js 接管），本脚本不介入。 */
+(function () {
+  var q = new URLSearchParams(location.search);
+  if (q.has('t') && (q.get('t') || '').trim() !== '') return;
+  var mq = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+  if (!mq || !mq.matches) return;
+  var attr = document.documentElement.getAttribute('data-reduced-motion-t');
+  var target = parseFloat(attr);
+  if (!isFinite(target) || target < 0) target = 6;
+  var STEP = 1000 / 30, targetMs = target * 1000;
+  var vnow = 0, cbs = new Map(), nextId = 1;
+  performance.now = function () { return vnow; };
+  window.requestAnimationFrame = function (cb) { var id = nextId++; cbs.set(id, cb); return id; };
+  window.cancelAnimationFrame = function (id) { cbs.delete(id); };
+  function runFrame() { var list = Array.from(cbs.values()); cbs.clear(); list.forEach(function (cb) { try { cb(vnow); } catch (e) { console.error(e); } }); }
+  function markPausedUI() {
+    // 统一把播放控件显示成暂停态（各 demo 的控件写法不同，这里按常见约定逐一设置）
+    try {
+      document.body.classList.add('paused');
+      var btns = document.querySelectorAll('#play, #playback, .play-toggle');
+      btns.forEach(function (b) {
+        b.classList.add('paused');
+        b.setAttribute('data-paused', 'true');
+        var zh = /[\u4e00-\u9fff]/.test(b.getAttribute('aria-label') || '');
+        var lab = zh ? '继续播放' : 'Play';
+        b.setAttribute('aria-label', lab); b.title = lab;
+      });
+      document.querySelectorAll('#status, .status, #live-label, #play-label').forEach(function (el) {
+        el.setAttribute('data-paused', '');
+        var leaf = el.children.length ? el.lastElementChild : el;
+        var t = (leaf.textContent || '').trim();
+        if (/^(Playing|Live|PLAYING)$/i.test(t)) leaf.textContent = 'Paused';
+        else if (/^(Pause|PAUSE)$/.test(t)) leaf.textContent = 'Still';
+      });
+    } catch (e) { console.error(e); }
+  }
+  function advance() {
+    if (vnow >= targetMs) { runFrame(); document.documentElement.setAttribute('data-reduced-motion', 'frozen'); markPausedUI(); return; }
+    vnow = Math.min(targetMs, vnow + STEP);
+    runFrame();
+    setTimeout(advance, 0);
+  }
+  function start() { setTimeout(advance, 0); }
+  if (document.readyState === 'complete') start(); else window.addEventListener('load', start);
+})();
+</script>
+  <script>
+(() => {
+  'use strict';
+  const canvas = document.querySelector('canvas');
+  const out = canvas.getContext('2d', {alpha:false});
+  const W = 540, H = 960, S = 2, PI = Math.PI, TAU = PI*2;
+  const ink='#24221c', paper='#efedc3', chalk='#faf4ce', red='#ac0c36',
+    wine='#720e2a', gold='#e2a41c', rust='#bb561c', moss='#287154',
+    pine='#144b40', light='#e7cd65';
+  const {sin,cos,sqrt,hypot,abs,floor,min,max,atan2} = Math;
+  const mix=(a,b,u)=>a+(b-a)*u, sat=x=>max(0,min(1,x));
+  function ease(a,b,t=T) {const v=sat((t-a)/(b-a));return v*v*(3-2*v)}
+  const gate=(a,b,c,d,t=T)=>ease(a,b,t)*(1-ease(c,d,t));
+  const hump=(a,b,t=T)=>sin(PI*sat((t-a)/(b-a)));
+  function random(seed) {
+    return ()=>{seed=(Math.imul(1664525,seed)+1013904223)>>>0;return seed/4294967296};
+  }
+  function sheet(w=1080,h=1920) {
+    const el=document.createElement('canvas');el.width=w;el.height=h;return el;
+  }
+  // Two densities of pulp, a coarse screen, ink skips and long torn fibres.
+  function grainPlate(){
+    const el=sheet(), g=el.getContext('2d'), rng=random(67431);
+    const data=g.createImageData(el.width,el.height), d=data.data;
+    function lattice(n){
+      const nx=Math.ceil(el.width/n)+2, ny=Math.ceil(el.height/n)+2;
+      const values=Float32Array.from({length:nx*ny},()=>rng()-.5);
+      return (x,y)=>{
+        x/=n;y/=n;
+        const i=floor(x)+nx*floor(y), u=x%1,v=y%1;
+        return mix(mix(values[i],values[i+1],u),mix(values[i+nx],values[i+nx+1],u),v);
+      };
+    }
+    const pulp=lattice(6), patch=lattice(42), fleck=lattice(2);
+    for(let y=0,i=0;y<el.height;y++){
+      for(let x=0;x<el.width;x++,i+=4){
+        let v=(rng()+rng()+rng()-1.51)*.126+fleck(x,y)*.15+pulp(x,y)*.072+patch(x,y)*.043;
+        v+=.014*cos(2.12*x+.79*y)*cos(2.12*y-.79*x);
+        if(rng()<.025) v*=2.65;
+        if(v>0){d[i]=255;d[i+1]=252;d[i+2]=217}
+        else {d[i]=43;d[i+1]=37;d[i+2]=12}
+        d[i+3]=min(172,abs(v)*255);
+      }
+    }
+    g.putImageData(data,0,0);
+    for(let j=0;j<28500;j++){
+      const x=rng()*1080,y=rng()*1920,l=1+rng()**4*16,a=rng()*PI;
+      g.beginPath();g.moveTo(x,y);g.quadraticCurveTo(x+l*cos(a)*.55-1,y+l*sin(a)*.4,x+l*cos(a),y+l*sin(a));
+      g.lineWidth=.4+rng()*1.5;
+      g.strokeStyle=rng()<.68?'rgba(255,253,216,.23)':'rgba(67,48,20,.093)';g.stroke();
+    }
+    return el;
+  }
+  const grain=grainPlate();
+  let ctx=out,T=0,tick=0,split=0,drive=0,spin=0,puff=0;
+  let state=9;
+  function rand(){state=(Math.imul(state,1664525)+1013904223)>>>0;return state/4294967296}
+  const signed=()=>rand()-.5;
+  function group(x,y,a=0,sx=1,sy=sx){ctx.save();ctx.translate(x,y);if(a)ctx.rotate(a);ctx.scale(sx,sy)}
+  function end(){ctx.restore()}
+  function base(g){ctx=g;ctx.setTransform(S,0,0,S,0,0);ctx.lineJoin='round';ctx.lineCap='round'}
+  // Paths are resampled in paper space. The nib wanders slowly, then catches
+  // on individual fibres. Colour and key line are pulled on separate passes.
+  function trace(cmd,w=2,rough=1) {
+    const p=new Path2D();
+    // A broken, wider second pass leaves clots and tiny islands of dry ink.
+    const fringe=w>2.05&&w<6?new Path2D():null;
+    let px=cmd[0],py=cmd[1],noise=71;
+    let x=cmd[0],y=cmd[1],i=2,j=0,dx=signed(),dy=signed();
+    const k=(.47+min(w,4)*.17)*rough;
+    function step(u,v){
+      if(!(j++%4)){dx=signed();dy=signed()}
+      const X=u+(dx+signed()*1.42)*k,Y=v+(dy+signed()*1.42)*k;
+      p.lineTo(X,Y);
+      if(fringe){
+        noise=(Math.imul(noise,1664525)+1013904223)>>>0;
+        const jolt=((noise&255)/255-.5)*w*1.37;
+        const l=hypot(Y-py,X-px)||1,nx=(Y-py)/l,ny=(px-X)/l;
+        if((noise>>9)&1) {
+          fringe.moveTo(px+nx*jolt,py+ny*jolt);
+          fringe.lineTo(X+nx*jolt*.76,Y+ny*jolt*.76);
+        }
+        if((noise&7)===4){
+          const t=jolt>0?1:-1;
+          fringe.moveTo(X+nx*(jolt+t),Y+ny*(jolt+t));
+          fringe.lineTo(X+nx*(jolt+t*2),Y+ny*(jolt+t*2));
+        }
+        px=X;py=Y;
+      }
+    }
+    p.moveTo(x,y);
+    while(i<cmd.length){
+      let tag=cmd[i],ax=x,ay=y,bx=x,by=y;
+      if(tag==='Z'){p.closePath();break}
+      if(tag==='Q'||tag==='C'){
+        ++i;ax=cmd[i++];ay=cmd[i++];
+        if(tag==='C'){bx=cmd[i++];by=cmd[i++]}
+      }
+      const ex=cmd[i++],ey=cmd[i++];
+      const n=max(1,Math.ceil((hypot(ex-x,ey-y)+.36*(hypot(ax-x,ay-y)+hypot(bx-x,by-y)))/3.1));
+      for(let h=1;h<=n;h++){
+        const t=h/n,u=1-t;
+        if(tag==='C')step(x*u*u*u+3*ax*u*u*t+3*bx*u*t*t+ex*t*t*t,y*u*u*u+3*ay*u*u*t+3*by*u*t*t+ey*t*t*t);
+        else if(tag==='Q')step(x*u*u+2*ax*t*u+ex*t*t,y*u*u+2*ay*t*u+ey*t*t);
+        else step(mix(x,ex,t),mix(y,ey,t));
+      }
+      x=ex;y=ey;
+    }
+    if(fringe&&j>9)p.fringe=fringe;
+    return p;
+  }
+  function pull(p,f,w,c,dx=0,dy=0){
+    if(f){
+      const shifted=f!==paper&&f!==chalk&&f!==ink;
+      if(shifted) {
+        const a=f===red||f===wine?2.5:f===moss||f===pine?-2.1:1.4;
+        dx+=a*(.64+split*5)+signed()*.8;
+        dy+=(a<0?1.9:-1)*(1+split*6)+signed()*.8;
+      }
+      ctx.translate(dx,dy);ctx.fillStyle=f;ctx.fill(p);ctx.translate(-dx,-dy);
+    }
+    if(!w)return;
+    ctx.strokeStyle=c;
+    ctx.lineWidth=w*(.93+rand()*.14);ctx.stroke(p);
+    if(w>1.55){
+      const op=ctx.globalAlpha;
+      if(p.fringe){
+        ctx.globalAlpha=op*.63;ctx.lineWidth=1.17;ctx.stroke(p.fringe);
+      }
+      ctx.globalAlpha=op*.26;ctx.lineWidth=w+1.46;ctx.stroke(p);
+      ctx.save();ctx.globalAlpha=op*.56;
+      ctx.translate(-.48+signed()*1.4,.8+signed()*.96);
+      ctx.lineWidth=w*.63;ctx.setLineDash([4+rand()*11,2+rand()*3]);ctx.stroke(p);ctx.restore();
+      ctx.globalAlpha=op;
+    }
+  }
+  function path(cmd,f=null,w=2,c=ink){pull(trace(cmd,w),f,w,c)}
+  function line(cmd,w=1.3,c=ink){path(cmd,null,w,c)}
+  function fill(cmd,c){path(cmd,c,0)}
+  function dot(x,y,r,c=ink,ry=r){
+    ctx.beginPath();ctx.ellipse(x,y,r,ry,0,0,TAU);ctx.fillStyle=c;ctx.fill();
+  }
+  function arc(x,y,rx,ry,a,b,w=1.4,c=ink){
+    const pts=[],n=max(4,Math.ceil(abs(b-a)*(rx+ry)/7));
+    for(let i=0;i<=n;i++){let t=mix(a,b,i/n);pts.push(x+cos(t)*rx,y+sin(t)*ry)}
+    line(pts,w,c);
+  }
+  function oval(x,y,rx,ry,f=paper,w=2,c=ink){
+    if(rx<5&&ry<5){
+      ctx.beginPath();ctx.ellipse(x,y,rx,ry,.055,0,TAU);if(f){ctx.fillStyle=f;ctx.fill()}
+      if(w){ctx.strokeStyle=c;ctx.lineWidth=w;ctx.stroke()}return;
+    }
+    const pts=[],n=max(14,Math.ceil((rx+ry)*.9));
+    for(let i=0;i<=n;i++){const a=i*TAU/n;pts.push(x+rx*cos(a),y+ry*sin(a))}
+    pts.push('Z');path(pts,f,w,c);
+  }
+  function hatch(x,y,n,dx,dy,lx,ly,w=1,c=ink){
+    for(let i=0;i<n;i++){
+      const u=x+dx*i+signed(),v=y+dy*i+signed(),k=.62+rand()*.59;
+      line([u,v,u+lx*k,v+ly*k],w*(.75+rand()*.44),c);
+    }
+  }
+  function stud(x,y,r=4,f=paper){
+    oval(x,y,r,r*.95,f,min(1.8,r*.36));dot(x-.48,y+.62,r*.51);
+    if(r>3.5)dot(x+.4,y-.7,r*.205,chalk);
+  }
+  function flecks(x,y,rx,ry,n,c=ink){
+    for(let i=0;i<n;i++){
+      const a=rand()*TAU,r=sqrt(rand());
+      dot(x+rx*r*cos(a),y+ry*r*sin(a),.22+rand()*.79,c,.3+rand()*1.1);
+    }
+  }
+  function ripples(x,y,r,a,b,n=3){
+    for(let i=0;i<n;i++)arc(x,y,r+5*i,r+4*i,a+i*.09,b-i*.11,i?1.05:1.8);
+  }
+  // Bent glass ducts. Cross sections follow the cubic's local normal.
+  function section(q,t){
+    const v=1-t, b=[v*v*v,3*t*v*v,3*t*t*v,t*t*t],d=[-v*v,v*v-2*t*v,2*t*v-t*t,t*t];
+    let x=0,y=0,u=0,w=0;
+    for(let i=0;i<4;i++){x+=q[2*i]*b[i];y+=q[2*i+1]*b[i];u+=q[2*i]*d[i];w+=q[2*i+1]*d[i]}
+    const a=atan2(w,u);return {x,y,a,nx:-sin(a),ny:cos(a)};
+  }
+  function duct(q,r,segments){
+    const top=[],bottom=[],echo=[],inner=[];
+    for(let j=0;j<=72;j++){
+      const {x,y,nx,ny}=section(q,j/72),width=r*(1+.021*sin(j*.31));
+      top.push(x-nx*width,y-ny*width);bottom.unshift(x+nx*width,y+ny*width);
+      echo.push(x+nx*(width-6),y+ny*(width-6));inner.push(x-nx*(width-3),y-ny*(width-3));
+    }
+    path([...top,...bottom,'Z'],paper,3.9);line(echo,2);line(inner,1);
+    for(let j=1;j<segments;j++){
+      const {x,y,a}=section(q,j/segments);
+      group(x,y,a);
+      line([-1,-r,'C',-r*.43,-r*.6,-r*.39,r*.65,1,r-5],2.3);
+      if(j%3===1)line([-6,-r+2,'Q',-20,-r*.09,-5,r-7],1.05);
+      hatch(-4,r-13,6,1.9,.22,2,8,.96);
+      end();
+    }
+    for(let j=0;j<5;j++){
+      const {x,y,a}=section(q,.096+j*.19);
+      group(x,y,a);hatch(-4,-r+1,4,2.3,-.2,-3,7,1.2);end();
+    }
+  }
+  function flange(x,y,a,r,front=false){
+    group(x,y,a);
+    if(!front){
+      oval(-12,0,r*.49,r+4,paper,3.5);oval(1,0,r*.475,r+3,chalk,3.7);
+      oval(3,0,r*.345,r-7,ink,1.8);
+      oval(9,0,r*.254,r-11,paper,1.6);
+      arc(8,1,r*.27,r-12,-1,1.42,2.3);
+      for(let j=-9;j<10;j++) {
+        let t=j*.129;line([4-r*.34*cos(t),r*.81*sin(t),11-r*.29*cos(t),r*.79*sin(t)+1],1.35);
+      }
+    }else{
+      const band=[];
+      for(let j=0;j<=36;j++){
+        const t=j*PI/36;band.push(2-.47*r*sin(t),-(r+2)*cos(t));
+      }
+      for(let j=36;j>=0;j--){const t=j*PI/36;band.push(-15-.51*r*sin(t),-(r+4)*cos(t))}
+      path([...band,'Z'],paper,3.2);
+      for(let i=-3;i<=3;i++){
+        const t=i*.424;
+        stud(-7-r*.49*cos(t),r*.98*sin(t),r*.079+1);
+      }
+      hatch(-24,r-9,6,1.9,.75,-4,5,.84);
+      arc(2,0,.45*r,r-1,2.44,3.9,1.05);
+    }
+    end();
+  }
+  const feed=[-80,138,41,8,94,40,176,126];
+  const elbow=[-74,221,90,184,-27,365,103,412];
+  const tail=[-72,885,268,1017,293,802,615,923];
+  function mouth(q,r,front){const {x,y,a}=section(q,1);flange(x,y,a,r,front)}
+  function shelf(x,y,len){
+    group(x,y);
+    path([0,0,len,-1,len+2,8,len-7,14,3,13,'Z'],paper,3);
+    line([2,6,len,5],1.6);
+    for(let j=6;j<len;j+=3)line([j,9,j-1,14+rand()*6],1+rand()*.9);
+    path([25,15,26,65,76,14,'Z'],paper,2.4);line([33,48,35,20,62,19,33,48],1.4);
+    stud(len-8,6,3);stud(20,7,3);end();
+  }
+  function frameBack(){
+    duct(feed,43,6);mouth(feed,49,false);
+    duct(elbow,35,7);mouth(elbow,39,false);
+    duct(tail,47,12);
+    // Suspended shaft and off-page bearing.
+    path([434,-35,436,90,568,106,568,89,452,77,447,-35],paper,2.9);
+    line([442,-10,444,80,560,97],1.4);
+    path([288,-18,286,38,'Q',286,58,310,58,456,59,453,70,309,69,'Q',274,70,275,44,276,-18],paper,2.8);
+    hatch(277,40,7,1,3,9,-4);
+    for(let k=0;k<3;k++)stud(312+23*k,64,3.1);
+    line([276,22,287,23],3);
+    shelf(-38,623,194);shelf(387,613,195);
+    path([350,830,355,874,364,876,361,830],paper,2.6);
+    shelf(286,817,171);
+  }
+  // External tangents keep a real belt in contact with unequal pulleys.
+  function belt(x,y,r,X,Y,R,speed,teeth=0){
+    const d=hypot(X-x,Y-y),a=atan2(Y-y,X-x),b=Math.acos((r-R)/d);
+    for(const sign of [-1,1]){
+      const angle=a+sign*b,u=cos(angle),v=sin(angle);
+      const x0=x+r*u,y0=y+r*v,x1=X+R*u,y1=Y+R*v;
+      line([x0,y0,x1,y1],4.1);line([x0+5*u,y0+5*v,x1+5*u,y1+5*v],1.45);
+      if(teeth){
+        const len=hypot(x1-x0,y1-y0);group(x0,y0,atan2(y1-y0,x1-x0));
+        for(let k=0;k<teeth;k++){
+          const h=len*((k+((speed*sign)%1+1)%1)/teeth);
+          line([h,0,h+2,sign*5],1.8);
+          if(k%3===0)line([h+2,0,h+4,sign*5],1);
+        }
+        end();
+      }
+    }
+  }
+  function hub(r,color){
+    oval(0,0,r,r,paper,2.8);oval(.2,-.4,r*.72,r*.73,color,1.65);
+    stud(0,0,r*.4,chalk);
+    arc(0,.1,r*.87,r*.83,.8,3.62,1.25);
+  }
+  function wheel(x,y,r,theta,count,accent,kind=0){
+    group(x,y,theta);
+    const l=r*.82;
+    if(kind!==1)oval(0,0,r-2,r-1,paper,2.7);
+    for(let i=0;i<count;i++){
+      group(0,0,i*TAU/count);
+      if(kind===2){
+        path([3,1,'Q',l*.53,-12,l-1,-5,l+1,4,'Q',l*.68,-4,8,8,'Z'],ink,1.5);
+        path([l*.42,-6,'Q',l*.73,-32,l*.99,-24,l+1,-4,'Q',l*.71,-12,l*.42,-6],i%2?gold:accent,2.1);
+        hatch(l*.74,-11,5,2,.4,2,-7,1);
+      }else{
+        line([5,-.4,l+1,0],r>40?4.9:2.85);
+        if(r>42){
+          line([6,3,l,4],1.4);
+          path([l-12,-2,l,-11,l,10,l-12,2],ink,.8);
+        }
+      }
+      end();
+    }
+    const band=[];
+    for(let j=0;j<=108;j++){let a=TAU*j/108;band.push(cos(a)*r,sin(a)*(r-.7))}
+    for(let j=108;j>=0;j--){let a=TAU*j/108;band.push(cos(a)*l,sin(a)*l)}
+    path([...band,'Z'],paper,3.25);
+    arc(0,0,r-4,r-4,.3,3.8,1.4);arc(-1,1,r-3,r-4,4,5.83,1.16);
+    for(let j=0;j<count;j++){
+      group(0,0,TAU*(j+.5)/count);
+      if(r>=45){
+        stud(r*.913,0,3.35);
+        hatch(l+1,6,6,-.35,2,6,1,1.05);
+        if(kind===2){
+          path([r-1,-7,r+9,-5,r+12,3,r,7,'Z'],paper,2.3);
+          line([r+3,-3,r+4,4],1.2);
+        }else if(kind===1){
+          path([r,-8,r+13,-10,r+17,5,r,6,'Z'],j%2?accent:paper,2);
+        }
+      }else line([l,0,r,0],1.6);
+      end();
+    }
+    hub(max(7,r*.235),accent);
+    if(kind===1){
+      line([0,-3,r*.54,-4],6);stud(r*.54,-3,6,gold);
+    }
+    end();
+  }
+  function beltBed(){
+    const y=311;
+    belt(444,87,53,476,y,22,drive*21);
+    wheel(444,87,67,-drive*TAU,7,red,1);
+    group(0,y);
+    path([142,-22,476,-23,'C',507,-24,509,20,476,23,140,21,'C',105,21,109,-22,142,-22,'Z'],paper,3.4);
+    line([137,-15,475,-16],1.7);line([140,16,475,16],2.4);
+    for(let j=0;j<34;j++){
+      const x=141+(j+1-(drive*70%1))*9.8;
+      line([x,-21,x-3,-15],1.5);line([615-x,16,617-x,21],1.15);
+    }
+    for(let j=0;j<9;j++){
+      group(185+j*30,0,-drive*TAU*3);oval(0,0,9,9,j%4===0?gold:paper,1.7);
+      line([-7,-2,7,2],2);dot(0,0,2);end();
+    }
+    end();
+    wheel(141,311,29,-drive*TAU*2,6,moss);
+    wheel(476,310,30,-drive*TAU*2,5,gold);
+    // Pair of crimp rolls below the curved slide.
+    for(let j=0;j<2;j++){
+      group(91+j*31,369-j*8,-.48);
+      path([-25,-13,2,-15,2,14,-23,13,'Q',-36,0,-25,-13],paper,2.3);
+      hatch(-24,4,9,2.5,-.2,2,8,1.28);
+      wheel(0,0,15,(j*2-1)*drive*TAU*5,5,red);end();
+    }
+  }
+  function pedestal(){
+    belt(264,483,31,157,749,86,drive*26,24);
+    path([258,484,274,481,313,728,298,733,'Z'],gold,2.9);
+    line([269,493,305,715],1.2);
+    for(let j=0;j<2;j++){
+      group(284+j*17,614+j*94,-.148);
+      path([-14,-9,14,-8,13,8,-14,7,'Z'],paper,2.3);hatch(-11,-3,5,2,0,-2,9,1.25);
+      stud(6,0,3.6);end();
+    }
+    wheel(264,483,31,-drive*TAU*3,6,red);
+    belt(157,749,52,303,723,23,drive*19);
+    wheel(303,723,26,-drive*TAU*2,6,moss);
+    wheel(157,749,91,-drive*TAU,8,red,2);
+    // Rocker runs off an eccentric pin rather than the centre of the wheel.
+    const a=-drive*TAU+1.07,x=157+cos(a)*46,y=749+sin(a)*46;
+    const l=hypot(x+36,y-797);
+    group(x,y,atan2(797-y,-36-x));
+    path([-8,-7,l,-5,l,6,-7,7,'Q',-15,0,-8,-7],paper,2.6);
+    line([7,-2,l,-1],1.05);hatch(16,1,9,2.2,0,-2,4,1.1);stud(0,0,7,moss);end();
+    if(T>5&&T<11)ripples(157,749,111,1.84,3.56);
+  }
+  function press(){
+    const drop=gate(4.78,5.15,5.36,5.83), h=27+122*drop-6*hump(4.59,4.78)+3*hump(5.15,5.36);
+    group(264,331);
+    path([-11,1,-12,h-6,12,h-7,11,1,'Z'],paper,2.3);
+    line([-6,0,-7,h-4],3.15);
+    for(let j=0;j<7;j++){
+      const y=(h-11)*j/7;
+      path([-18,y,17,y+.3,21,y+4,-20,y+4,'Z'],j%2?paper:ink,1.4);
+    }
+    group(0,h);
+    path([-21,-13,20,-14,24,-3,-24,-2,'Z'],gold,2.7);
+    line([-20,-7,18,-8],1.5);hatch(-16,-11,5,2.4,.07,-2,7,1.1);
+    oval(0,-2,15,5,ink,1.6);oval(.5,1,7,5,gold,1.95);end();end();
+  }
+  // A four-pocket paper rotor. Each pocket has a curled lip, dark return,
+  // scoring, dry drag marks and a second, imperfectly aligned impression.
+  const bladeColors=[red,gold,red,moss],foldColors=[wine,rust,wine,pine];
+  function petal(n,fold,opening,mini) {
+    const main=bladeColors[n],shadow=foldColors[n],q=opening;
+    const tip=83+q*9, high=-83-10*q;
+    const outline=[-3,1,'C',-9-22*fold,-17,18-40*fold,-67,tip,high,
+      'Q',tip-7,-64,82+7*q,-19+23*fold,'C',77,17+11*fold,24,24,0,4,'Z'];
+    path(outline,main,mini?2.5:2.9);
+    if(!mini){
+      line([1,-6,'C',-6-19*fold,-21,24-38*fold,-64,tip-3,high+5],1.05);
+      line([tip+1,high+6,'Q',tip-10,-53,81+q*7,-24],1.3);
+      path([4,-3,'Q',29,-14,tip-4,high+5,'Q',52,-21,19,3,'Z'],shadow,1.05);
+      line([17,-14,53,-53],1.28,light);
+      for(let j=0;j<6;j++){
+        const x=tip-7-j*6,y=high+11+j*2.46;
+        line([x,y,x-3,y+4],1.22,ink);
+      }
+      flecks(39,-40,20,15,14,shadow);
+      for(let j=0;j<4;j++)dot(66+j*.46,-42+6*j,1.24,ink);
+    }
+    const v=fold;
+    path([1,3,'C',15,4-12*v,54,6-24*v,82+7*q,-19+23*v,
+      'C',80,37+3*v,29,48+4*v,1,3,'Z'],shadow,2.25);
+    path([0,2,'C',24,7,46,-27+13*v,82+7*q,-19+23*v,
+      'C',59,-10+23*v,29,41,0,2,'Z'],n%2===0?gold:chalk,1.8);
+    if(mini)return;
+    line([15,13,'Q',48,42,75,12+q*2],1.25);
+    hatch(31,16,11,3,-.5,2,9,1.1);
+    line([24,7,'Q',40,5,56,-3+7*v],1.1);
+    arc(64,-20,10,4,3.2,4.9,1.15,main);
+  }
+  function rotor(x,y,sc,angle,amount=1,mini=false) {
+    group(x,y,angle,sc);
+    for(let i=0;i<4;i++){
+      group(0,0,i*PI/2);
+      const f=sat(amount*4-i);
+      if(f<1){
+        // Creased quadrant before its loose corner is caught at the centre.
+        const u=1-f;
+        path([0,0,81,-81,82+u*4,0,81*u,81*u,0,2,'Z'],bladeColors[i],2.2);
+        line([3,0,78,-77],1.15);
+        if(f>0)path([80,-79,82*u,82*u,81,0,'Z'],chalk,1.65);
+      }
+      if(f>0){
+        group(0,0,-.21*(1-f),.86+.14*f,f);
+        petal(i,f,mini?0:split,mini);end();
+      }
+      end();
+    }
+    if(!mini) {
+      oval(0,0,18,18,paper,2.45);arc(.7,1,14,14,-.65,3.95,1.3);
+      for(let i=0;i<9;i++)dot(14*cos(i*.698),14*sin(i*.698),1.22);
+    }
+    if(T>5.13||mini){
+      oval(.6,0,mini?17:10,mini?17:10,gold,mini?3:2.45);
+      stud(0,0,mini?9:5.1,ink);dot(-1,-1.7,1.55,chalk);
+    }else stud(0,0,4);
+    end();
+  }
+  function cutPaper(x,y,size,a,squash,type=0){
+    group(x,y,a,size,size*squash);
+    const color=type===1?moss:type===2?gold:moss;
+    path([-81,-81,'Q',-5,-75,81,-81,85,77,'Q',22,91,-80,81,'Q',-75,1,-81,-81],color,3);
+    path([-80,-80,0,1,81,-81,'Q',0,-76,-80,-80],type?red:gold,2.1);
+    path([-79,80,0,1,-81,-81,'Q',-76,-14,-79,80],type?gold:red,2.2);
+    path([81,-81,76,-4,84,77,0,1,'Z'],type?wine:red,1.9);
+    path([84,77,57,53,82,46,'Z'],chalk,1.55);
+    path([-81,-81,-44,-79,-65,-56,'Z'],red,1.45);
+    hatch(-75,-76,6,3.3,.38,-2,7,1);
+    hatch(64,49,7,2,-1.2,4,7,1);
+    for(let j=0;j<6;j++)line([-67+j*10,57-j*9,-62+j*10,52-j*9],1.44,ink);
+    line([5,6,51,54],1.4,wine);
+    line([-72,72,'Q',-24,81,17,77],1.15);
+    flecks(0,42,38,21,22,wine);stud(0,0,5.7);end();
+  }
+  // The workers share a skeleton, but have different dye, hats and timing.
+  const suits=[gold,moss,red,gold],caps=[red,gold,moss,red];
+  function boot(x,y,lift,angle,suit) {
+    group(x,y-lift,angle);
+    path([-9,-11,-5,-17,4,-16,8,-11,'Q',20,-11,19,-4,'C',16,1,2,-2,-9,-1,-13,-4,-9,-11],suit,2.55);
+    line([-9,-3,14,-4],1.5);
+    line([11,-9,9,-6],1.1);line([15,-8,13,-6],1.1);end();
+  }
+  function mitten(color) {
+    path([-10,-6,'Q',-6,-13,-1,-13,'C',4,-13,1,-8,0,-6,
+      'Q',14,-13,14,-7,'Q',15,-5,9,-4,'C',20,-7,21,0,10,1,
+      'Q',18,1,15,5,'Q',13,8,6,7,'Q',9,12,0,11,'Q',-7,10,-10,6,'Z'],color,2.15);
+    line([-3,-5,'Q',5,-3,1,3],1.15);
+    path([-13,-7,-8,-7,-8,8,-13,8,'Z'],paper,1.7);
+    hatch(-12,3,3,.1,2,4,-1,.77);
+  }
+  function arm(x,y,u,v,bend,color,glove,gripAngle){
+    const dx=u-x,dy=v-y,d=hypot(dx,dy)||1;
+    const ex=(x+u)/2-dy*bend/d,ey=(y+v)/2+dx*bend/d;
+    const a=gripAngle===undefined?atan2(v-ey,u-ex):gripAngle;
+    const shape=[x,y,'Q',ex,ey,u-8*cos(a),v-8*sin(a)];
+    line(shape,14,ink);line(shape,9,color);
+    group(u,v,a);mitten(glove);end();
+  }
+  function bonnet(id,a){
+    group(-5,-108,a);
+    path([-24,3,'C',-26,-25,-7,-29,8,-23,'Q',24,-20,23,1,'Z'],caps[id],2.8);
+    line([-20,-6,'Q',-14,-22,1,-22],1.2);
+    line([-7,-22,'Q',0,-11,-3,1],1.2);
+    oval(-4,-25,5.1,3.45,ink,1.6);dot(-5,-26,1.3,gold);
+    path([-27,-3,'Q',3,-6,27,-3,'Q',34,0,30,4,'Q',4,1,-26,5,-31,2,-27,-3],caps[id],2.35);
+    hatch(-25,-2,9,2.8,-.09,2,5,1.1);
+    line([6,0,25,0],1.3,paper);end();
+  }
+  function eye(x,y,rx,ry,dx,dy,blink){
+    group(x,y,-.1,1,blink);
+    oval(0,0,rx,ry,chalk,2.1);
+    oval(dx,dy,rx*.55,ry*.57,ink,1.2);
+    dot(dx+1,dy-2,1.62,chalk,2.18);
+    arc(-.32,.15,rx+1,ry+1,3.45,5.8,1.15);end();
+  }
+  // Hand targets are in stage space, so the fingers stay planted through
+  // the lean, knee compression, piece rotation and footfall.
+  function worker(id,x,y,s,dir,lean,knee,walk,hands,gaze){
+    const color=suits[id],glove=id%2?gold:chalk;
+    const beat=T*TAU+id*2.1,foot=sin(beat),hop=abs(foot)*walk;
+    const pivot=-22+11*knee-4*hop+1.8*sin(beat);
+    const shoulder=(X,Y)=>[X*cos(lean)-(Y+22)*sin(lean),pivot+X*sin(lean)+(Y+22)*cos(lean)];
+    const aim=p=>[(p[0]-x)*dir/s,(p[1]-y)/s];
+    const h=hands.map(aim),g=aim(gaze),far=shoulder(21,-61),near=shoulder(-20,-59);
+    group(x,y,0,s*dir,s);
+    arm(...far,...h[0],11+14*knee,color,glove,hands[0][2]);
+    for(let j=1;j>=-1;j-=2){
+      const xf=16*j+walk*foot*j*12, yf=walk*max(0,cos(beat)*j)*11;
+      const hip=shoulder(13*j,-32);
+      const leg=[...hip,'Q',xf+1+knee*15,-15-yf,xf,-10-yf];
+      line(leg,16);line(leg,11,color);
+      boot(xf,-.5,yf,-.08*foot*walk*j,color);
+    }
+    group(0,pivot,lean);ctx.translate(0,22);
+    path([-31,-26,'C',-42,-42,-32,-57,-35,-79,'C',-37,-101,-24,-113,-5,-114,
+      'C',16,-118,32,-105,31,-84,'C',28,-65,40,-52,33,-32,
+      'C',27,-15,12,-23,1,-23,'Q',-24,-17,-31,-26],color,3.05);
+    line([-31,-83,'Q',-27,-70,-31,-52],1.1);
+    hatch(-29,-38,6,2.3,1.43,-1,7,1.17);
+    line([13,-25,'Q',27,-27,29,-35],1.28);
+    flecks(-11,-48,16,16,12,id===1?pine:wine);
+    path([-31,-61,'Q',-3,-54,31,-63,32,-57,'Q',4,-49,-30,-55,'Z'],caps[id],1.8);
+    stud(18,-56,3.1);
+    const angle=atan2(g[1]+86,g[0]-7)-lean;
+    const v=(T*1.25+id*.663)%3,blink=1-.94*gate(.04,.099,.125,.176,v);
+    const dx=3.85*cos(angle),dy=4.4*sin(angle);
+    eye(20,-86,10.65,15,dx,dy,blink);
+    eye(-2,-85,12.15,16.3,dx,dy,blink);
+    line([4,-66,'Q',9,-63+4*knee,13,-68],1.6);
+    hatch(-23,-73,4,2.8,1,-2,6,1.18,id===2?ink:wine);
+    bonnet(id,-.1+.055*sin(beat)+.12*knee);
+    end();
+    arm(...near,...h[1],22+6*sin(beat)+knee*8,color,glove,hands[1][2]);
+    end();
+  }
+  function gust(x,y,angle,length,energy){
+    if(energy<.01)return;
+    group(x,y,angle);
+    for(let i=0;i<4;i++){
+      const y0=i*6-10, k=((T*2.3+i*.23)%1),x0=length*k;
+      const tail=min(length,x0+(17+34*energy)*sin(k*PI));
+      line([x0,y0*(1+k),'Q',x0+9,y0*(1+k)+sin(k*TAU)*6,tail,y0*(1.4+k)],.9+energy*.65);
+      dot(x0-5,y0*(1+k),.51+energy*.6);
+    }
+    end();
+  }
+  function pump(){
+    const action=gate(4.76,5.22,10.17,10.99);
+    const lift=action*puff;
+    const len=154-44*lift, a=.961;
+    const convert=(x,y)=>[352+x*cos(a)-y*sin(a),600+x*sin(a)+y*cos(a)];
+    group(352,600,a);
+    path([0,-6,27,-11,48,-26,48,25,26,10,0,6,'Z'],gold,2.5);
+    oval(-1,0,4.4,8.8,ink,1.9);line([7,-6,6,7],2.6);
+    line([24,-9,24,7],1.72);hatch(33,11,5,2,1.4,1,-8);
+    for(let i=0;i<7;i++){
+      const x=46+(len-45)*i/7,d=(len-45)/7;
+      path([x-2,-23,x+d*.55,-34,x+d+1,-23,x+d,22,x+d*.54,33,x-2,23,'Z'],i%2?paper:light,2.55);
+      line([x+d*.6,-31,x+d*.5,30],1.6);
+      hatch(x,11,4,d*.22,.5,1,12,1.02);
+    }
+    for(const x of [46,len]){
+      path([x-4,-35,x+5,-35,x+5,34,x-5,35,'Z'],red,2.5);
+      stud(x,-26,3.2);stud(x,26,3.2);
+    }
+    path([len+6,-6,len+17,-7,len+17,-21,len+24,-20,len+24,23,len+16,23,len+16,6,len+6,6,'Z'],paper,2.3);
+    end();
+    gust(348,595,a+PI,86,action*(.33+.66*lift));
+    const h0=convert(len+21,-12),h1=convert(len+21,18);
+    worker(3,363+lift*4,817,.872,1,.21-.26*lift,.71-.66*lift,.21*action,[h0,h1],h0);
+    if(lift>.76)ripples(430,680,48,-.7,.15,2);
+  }
+  function inPipe(q,t,size,type){
+    const {x,y,a}=section(q,t);
+    group(x,y,a,size,size);
+    path([-48,-19,19,-21,49,-5,45,19,-22,22,-46,9,'Z'],type?moss:red,2.5);
+    path([-47,-19,-4,-5,20,-21,48,-5,-6,7,'Z'],gold,1.9);
+    line([-20,18,0,10,43,16],1.34);
+    hatch(-38,-9,6,3,1.2,2,8,1.1);end();
+  }
+  function packing(){
+    for(let i=0;i<4;i++){
+      const u=(i+(drive%1))/4;
+      const {x,y,a}=section(tail,u);
+      group(x,y,a);
+      line([-57,11,-4,1],4);line([-57,10,-6,1],1.25,gold);
+      rotor(0,0,.314,drive*TAU*2+u*TAU,1,true);
+      end();
+    }
+  }
+  // Keys specify the centre, scale, roll and projected height of one sheet.
+  function key(rows,time=T) {
+    for(let j=1;j<rows.length;j++){
+      const a=rows[j-1],b=rows[j];
+      if(time<=b[0]){
+        const p=sat((time-a[0])/(b[0]-a[0])),u=mix(p,p*p*(3-2*p),.74);
+        return a.slice(1).map((v,k)=>mix(v,b[k+1],u));
+      }
+    }
+    return rows[rows.length-1].slice(1);
+  }
+  const paperKeys=[
+    [0,104,70,.455,.61,.68],[.29,169,118,.52,.78,.71],
+    [.65,249,170,.777,.215,.96],[.89,286,196,.725,-.13,.95],
+    [1.12,283,219,.73,.036,.91],[1.34,272,202,.75,-.076,.98],
+    [1.84,239,263,.795,-.01,.365],[2.04,220,261,.81,.01,.394],
+    [2.49,122,255,.767,-.14,.36],[2.84,63,288,.59,-1.08,.52],
+    [3.09,52,351,.54,-1.91,.55],[3.37,116,411,.64,-2.72,.66],
+    [3.75,242,475,.965,-3.257,.96],[3.93,264,483,1,-PI,1]
+  ];
+  function corner(p,u,v){
+    const [x,y,s,a,b]=p;
+    return [x+s*(cos(a)*u-b*sin(a)*v),y+s*(sin(a)*u+b*cos(a)*v)];
+  }
+  const tweenPoint=(p,q,u)=>[mix(p[0],q[0],u),mix(p[1],q[1],u)];
+  function intake(){
+    const repeat=T>=4.32&&T<9.38;
+    const t=repeat?T-4.92:T>9.38?T-12:T;
+    const p=key(paperKeys,t);
+    const reach=gate(.03,.65,1.76,2.22,t),load=hump(.76,1.37,t)+.9*hump(1.32,2.14,t);
+    const step=gate(1.18,1.5,2.31,2.95,t);
+    const carry=gate(.88,1.82,2.04,2.96,t);
+    const pos=391-42*carry-10*reach;
+    // Staggered bundles travel beneath the near lip.
+    for(let j=0;j<2;j++){
+      const u=(j+(T/3)%1)/2;
+      if(u<.66)inPipe(feed,u,.65*(1-ease(.51,.70,u)),1);
+    }
+    if((repeat||T<4)&&t>-.52&&t<3.93){
+      const sc=repeat?gate(-.52,-.08,2.48,3.01,t):1;
+      if(sc>.001)cutPaper(p[0],p[1],p[2]*sc,p[3],p[4],repeat?2:0);
+    }
+    if(!repeat&&T>9.39)cutPaper(...key([[9.39,-62,123,.38,-.4,.57],[11.52,17,75,.42,-.28,.7],[12,104,70,.455,.61,.68]]));
+    mouth(feed,49,true);
+    if(t>=0&&t<1.23){
+      gust(188,142,.54,82,1);
+      const kick=hump(.12,1.08,t);
+      group(191,114,.49);
+      for(let i=0;i<4;i++){
+        const l=kick*(32+12*i);
+        if(l>2)line([1,-21-i*5,'Q',l*.5,-22-i*5,l,-29-i*5],i===1?2:1.18);
+      }end();
+    }
+    const wait=sin(T*TAU);
+    const a=tweenPoint([pos-57,201+wait*4],corner(p,79,-37),reach);
+    const b=tweenPoint([pos-45,242+wait*6],corner(p,45,76),reach);
+    if(t>2.25&&t<3.87){
+      const point=hump(2.25,3.87,t);
+      a[0]-=45*point;a[1]+=23*point;
+    }
+    worker(0,pos,288,.915,-1,.05+.15*reach+.09*load,load,step,
+      [a,b],t>0&&t<3.81?p:[157,122]);
+    if(t>1.66&&t<1.98){
+      const r=8+32*ease(1.66,1.98,t);
+      ripples(169,280,r,3.29,4.49,2);
+    }
+    mouth(elbow,39,true);
+  }
+  function foldingCrew(){
+    const p=key(paperKeys), catchIt=gate(3.13,3.69,4.87,5.16);
+    const grab=(id,rest)=>{
+      const side=id===1||id===2?-1:1,up=id>=2?-1:1;
+      const f=ease(3.93+id*.247,4.175+id*.247);
+      const contact=corner(p,-side*78,-up*78);
+      const tip=tweenPoint(contact,[264+side*8,483+up*9],f);
+      tip[1]-=sin(f*PI)*17;
+      const on=gate(id===1||id===2?3.19:3.41,3.8,4.15+id*.247,4.48+id*.247);
+      return tweenPoint(rest,tip,on);
+    };
+    const flinch=hump(5.12,5.62),look=gate(4.93,5.28,5.83,6.4);
+    const bounce=sin(T*PI*2),nod=sin(4*PI*T+.8);
+    const left=hump(4.13,4.86),right=hump(3.94,4.31)+hump(4.63,5.02);
+    const strain=hump(3.64,4.21);
+    const attention=T>3.01&&T<3.78?p:T>9?[264,400+83*ease(11.1,11.99)]:[264,483-38*look];
+    const point=gate(5.5,5.9,6.35,6.95);
+    worker(1,85+25*catchIt-7*flinch,622,1.135,1,.015+.21*catchIt+.12*left-.14*flinch,
+      .23+.6*strain+.45*left+.14*nod,catchIt*.63+flinch,
+      [grab(2,[146+7*bounce,487-20*point+10*nod]),grab(1,[140+5*nod,553+7*bounce-33*flinch])],attention);
+    worker(2,454-27*catchIt+5*flinch,612,1.158,-1,.035+.17*catchIt+.16*right-.16*flinch,
+      .15+.47*strain+.46*right+.14*bounce,.64*catchIt+flinch,
+      [grab(3,[393-6*nod,469+8*bounce-11*flinch]),grab(0,[397+6*bounce,523-21*point+7*nod])],attention);
+  }
+  function scatter(x,y,n,phase,r,kind){
+    if(phase<=0||phase>=1)return;
+    const rng=random(kind+372);
+    for(let i=0;i<n;i++){
+      const a=rng()*TAU,l=(.21+.79*rng())*r*phase;
+      const dx=cos(a)*l,dy=sin(a)*l+phase**2*r*.39;
+      group(x+dx,y+dy,a+phase*8,.12+sin(PI*phase)**.54*(.55+rng()*.95));
+      if(i%3)path([-5,-3,5,-5,3,4,-6,2,'Z'],[gold,red,moss][i%3],1.46);
+      else line([-6,0,7,0],2.2);
+      end();
+    }
+  }
+  function strike(){
+    const hit=ease(5.11,5.62);
+    if(hit>0&&hit<1){
+      for(let j=0;j<11;j++){
+        group(264,483,j*TAU/11);
+        const r=18+hit*83;
+        line([r,0,r+25*sin(hit*PI),.7],2.45);
+        end();
+      }
+      scatter(264,483,13,hit,131,21);
+    }
+  }
+  function windTrails(x,y,r,speed){
+    if(speed<.01)return;
+    for(let i=0;i<4;i++){
+      const a=spin*.42+i*PI/2;
+      arc(x,y,r+i%2*4,r,a,a+.74*speed,1.75);
+      arc(x+2,y-1,r+6,r+5,a+.16,a+.55*speed+.16,1.25);
+      if(i%2)arc(x,y,r+11,r+10,a+.3,a+.3+.25*speed,.92);
+    }
+  }
+  // In the last pull the ink plate runs ahead of the pigment plates.
+  // Fragments of the same wheel rims and ribs open out behind the pockets.
+  function exploded(x,y,angle,m){
+    if(m<.004)return;
+    group(x,y,angle*-.31);
+    for(let j=0;j<4;j++){
+      group(0,0,j*PI*.5+.18*sin(j+T*3));
+      const r=126+223*m;
+      group(r*.34,0,.21*m,.6+m*1.7);
+      const c=[moss,red,gold,wine][j];
+      fill([0,1,'Q',12,-87,137,-73,178,-53,'Q',70,-61,38,0,'Z'],c);
+      path([7,-4,'C',15,-51,88,-86,154,-67],null,2.65);
+      line([16,0,'C',33,-63,102,-73,154,-62],1.44);
+      hatch(100,-66,17,2.8,.14,1,10,1.06);
+      for(let k=0;k<9;k++)stud(44+12*k,-47-7*sin(k*.57),2.87);
+      end();
+      arc(0,0,r-18,r-21,-.44,.68,4.85);
+      arc(0,0,r-29,r-35,-.5,.8,2.42);
+      for(let k=0;k<19;k++){
+        group(0,0,-.42+k*.05);
+        line([r-32,0,r-14,2],1.3);
+        if(k%4===0)stud(r-7,0,4.7);end();
+      }
+      end();
+    }
+    end();
+  }
+  function product(){
+    if(T<3.93||T>=11.98)return;
+    const release=ease(8.39,9.69);
+    const leave=ease(11.03,11.975);
+    const big=ease(9.07,10.91);
+    const x=264+18*release*sin((T-8.38)*4.2)+leave*745;
+    const y=483-37*release+34*big-565*leave*leave;
+    const size=1-.09*hump(5,5.45)+.076*hump(5.41,6.04)+.26*release+2.89*big-.75*leave;
+    const fold=ease(3.93,4.917)*.15+.85*sat((T-3.93)/.987);
+    const energy=gate(5.24,5.92,9.91,10.75);
+    if(release>.003){
+      group(x,y,release*.27+leave*.45);
+      const d=175*size*ease(8.39,8.82);
+      path([-6,0,-5,d,6,d,7,0],gold,2.8);
+      line([2,12,3,d],1.47);hatch(-5,d-32,9,0,3.3,9,-4,1.3);end();
+    }
+    exploded(x,y,spin,split);
+    windTrails(x,y,125*size,energy);
+    rotor(x,y,size,spin,fold);
+    if(split>.01){
+      group(x,y,spin+split*.26,size);
+      for(let i=0;i<4;i++){
+        group(0,0,PI/2*i);
+        line([6,-4,'C',-27,-35,1,-82,91,-92,'Q',73,-66,89,9],1.14);
+        line([15,3,'Q',70,46,92,2],.77);
+        flecks(40,-33,28,19,37,ink);end();
+      }
+      arc(-2,0,24,24,1.3,5.86,1.56);arc(1,-3,26,28,.46,4.1,.76);
+      end();
+    }
+    scatter(264,477,25,ease(8.57,10.23),406,19);
+    scatter(253,465,32,ease(10.24,11.91),543,11);
+  }
+  // Cache the fixed machinery on three slightly different ink drawings.
+  const backgrounds=[];
+  function back(which){
+    if(!backgrounds[which]){
+      const layer=sheet(1440,2280), oldState=state, dest=ctx;
+      state=63071+which*1091;
+      base(layer.getContext('2d'));ctx.translate(90,90);frameBack();
+      backgrounds[which]=layer;state=oldState;ctx=dest;
+    }
+    ctx.drawImage(backgrounds[which],-90,-90,W+180,H+180);
+  }
+  const camera=[
+    [0,261,336,1.46],[.77,261,336,1.46],[1.97,245,353,1.42],
+    [3.1,214,409,1.29],[4.06,261,463,1.255],[5.06,264,468,1.19],
+    [5.92,270,480,1],[7.04,270,480,1],[8.38,271,557,1.18],
+    [9.47,268,491,1.19],[10.8,266,480,1.095],[11.33,266,480,1.095],[11.98,261,336,1.46]
+  ];
+  function draw(frame){
+    T=frame/24;
+    tick=floor(frame/2);
+    const phase=tick%3;
+    state=3926+phase*917;
+    drive=T/12+ease(1.64,3.68)+2*ease(5.23,10.84);
+    puff=.5+.5*sin(T*PI*3-.87);
+    const dt=max(0,T-5.24);
+    spin=TAU*(.41*dt*dt/(.57+dt)+.105*dt*dt)+.061*hump(4.87,5.14);
+    split=gate(9.22,10.74,11.1,11.83);
+    const [cx,cy,zoom]=key(camera);
+    base(out);
+    ctx.fillStyle=paper;ctx.fillRect(0,0,W,H);
+    group(W/2,H/2,0,zoom);ctx.translate(-cx,-cy);
+    group(264,483,-split*.54,1+.48*split);
+    ctx.translate(-264,-483);
+    back(phase);packing();beltBed();pedestal();pump();
+    intake();
+    if(T>=3.93&&T<5.17)product();
+    foldingCrew();
+    if(T>=5.17&&T<5.54)product();
+    press();strike();
+    end();
+    if(T>=5.54)product();
+    end();
+    // Screen stays in paper coordinates, with no per-frame pixel reads.
+    ctx.drawImage(grain,0,0,W,H);
+  }
+  const frameAt = ms => floor(max(0,ms)*.024 + 1e-7) % 288;
+  // Every pose can be drawn independently. Paint only the requested frame
+  // while the shared seek / reduced-motion clocks advance to their stop.
+  const raw=(new URLSearchParams(location.search).get('t') || '').trim();
+  const requested=parseFloat(raw);
+  const reduced=!raw && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  const still=reduced ? Number(document.documentElement.dataset.reducedMotionT) : requested;
+  if(Number.isFinite(still) && still >= 0){
+    draw(frameAt(still*1000));
+    return;
+  }
+  const start=performance.now();
+  let last=-1;
+  function loop(stamp){
+    const frame=frameAt(stamp-start);
+    if(frame!==last){draw(frame);last=frame}
+    requestAnimationFrame(loop);
+  }
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>

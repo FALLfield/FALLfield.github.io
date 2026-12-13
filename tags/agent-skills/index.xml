@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8" standalone="yes"?>
+<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom">
+  <channel>
+    <title>Agent Skills on FALLfield blog</title>
+    <link>https://fall-f.com/tags/agent-skills/</link>
+    <description>Recent content in Agent Skills on FALLfield blog</description>
+    <generator>Hugo</generator>
+    <language>zh-Hans</language>
+    <lastBuildDate>Sat, 12 Dec 2026 20:51:00 +0800</lastBuildDate>
+    <atom:link href="https://fall-f.com/tags/agent-skills/index.xml" rel="self" type="application/rss+xml" />
+    <item>
+      <title>Skills Collection</title>
+      <link>https://fall-f.com/projects/skills-collection/</link>
+      <pubDate>Sat, 12 Dec 2026 20:51:00 +0800</pubDate>
+      <guid>https://fall-f.com/projects/skills-collection/</guid>
+      <description>一套可复用的 AI Agent Skills 合集，涵盖参考文献核查、视频分镜阅读、毕业论文格式自查、LaTeX 转可编辑 Word、聊天截图本地打码 5 个独立技能。</description>
+    </item>
+  </channel>
+</rss>

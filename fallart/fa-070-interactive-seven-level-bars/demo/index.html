@@ -1,0 +1,810 @@
+<!doctype html>
+<html lang="en" data-reduced-motion-t="6">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#050201">
+  <title>Listen in Color</title>
+  <style>
+* {
+  box-sizing: border-box;
+}
+
+html, body {
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+  background: #000;
+}
+
+body {
+  display: grid;
+  place-items: center;
+  color: #ffb400;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+main {
+  width: min(100vw, 56.25vh);
+  width: min(100vw, 56.25dvh);
+  aspect-ratio: 9 / 16;
+  background: #050201;
+  touch-action: manipulation;
+  cursor: pointer;
+}
+
+svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+text {
+  font-family: ui-monospace, monospace;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.counter {
+  fill: #fff8eb;
+  font-size: 30px;
+}
+
+#time, #sound {
+  fill: currentColor;
+}
+
+#switchText {
+  font-size: 26px;
+  font-weight: 700;
+  letter-spacing: -.25px;
+}
+
+.corners, .speaker-lines {
+  stroke: currentColor;
+  fill: none;
+  stroke-width: 3.2;
+  stroke-linecap: round;
+}
+
+.corners {
+  stroke-width: 2;
+  stroke-linecap: butt;
+  opacity: .56;
+}
+
+.hit {
+  fill: transparent;
+  pointer-events: all;
+}
+
+#sound[aria-pressed="false"] #loud,
+#sound[aria-pressed="true"] #quiet {
+  display: none;
+}
+
+#sound:hover .corners, #sound:focus-visible .corners {
+  opacity: 1;
+}
+
+[role="button"] {
+  cursor: pointer;
+  outline: none;
+}
+
+#sound:focus-visible .corners, .band:focus-visible .bar {
+  stroke: #fff;
+  stroke-width: 4;
+}
+
+#headline {
+  fill: #fff;
+  pointer-events: none;
+}
+
+#notes {
+  pointer-events: none;
+}
+</style>
+</head>
+<body>
+  <main aria-label="Listen in color">
+    <svg id="stage" viewBox="0 0 1080 1920" role="group" aria-label="Seven tones. Select with the pointer or keys 1 to 7. Press M to toggle sound.">
+      <defs>
+        <radialGradient id="warmth" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="1">
+          <stop stop-color="#351304"/>
+          <stop offset=".32" stop-color="#2e1003"/>
+          <stop offset=".59" stop-color="#1c0a02"/>
+          <stop offset=".84" stop-color="#0d0704"/>
+          <stop offset="1" stop-color="#050201"/>
+        </radialGradient>
+        <g id="eighth">
+          <path d="M2.8 1V-26H5.5C6-19 19-16 14-5C14-12 9-13 5.5-16V1Z"/>
+          <ellipse cx="-2.7" cy="2" rx="8.6" ry="5.8" transform="rotate(-26 -2.7 2)"/>
+        </g>
+        <g id="pair">
+          <path d="M-9 2V-19L13-25V-4H10.5V-18L-6.5-13.5V2Z"/>
+          <ellipse cx="-13" cy="2" rx="7" ry="4.8" transform="rotate(-26 -13 2)"/>
+          <ellipse cx="6.5" cy="-4" rx="7" ry="4.8" transform="rotate(-26 6.5 -4)"/>
+        </g>
+
+        <!-- Original capitals drawn on a 100-unit cap line. Curves overshoot by two. -->
+        <path id="L" d="M0 0H29V76H66V100H0Z"/>
+        <path id="I" d="M0 0H29V100H0Z"/>
+        <path id="S" d="M73 30H46C46 23 42.8 19 36.6 19C31.2 19 28.1 21.9 28.1 26.6C28.1 32 33.1 34.4 46.9 40C66.9 48.1 74 56.2 74 71.3C74 90.6 59.8 102 37.4 102C13.2 102 0 90.4 0 68.8H27.8C27.8 77.3 31.9 81 38.6 81C44 81 47.1 78.2 47.1 73.2C47.1 67.4 43.1 65.1 29.6 59.7C10.7 52.3 1.4 44.3 1.4 28.5C1.4 9.5 15.2-2 37.5-2C60.3-2 73 9.7 73 30Z"/>
+        <path id="T" d="M0 0H74V24H51.5V100H22.5V24H0Z"/>
+        <path id="E" d="M0 0H66V23H28V39H61V60H28V77H66V100H0Z"/>
+        <path id="N" d="M0 0H26L55 51L54.6 0H81V100H55.3L26 49L26.4 100H0Z"/>
+        <path id="C" d="M84 41H55.4C54.8 28.3 51 22.5 42.6 22.5C33.3 22.5 29.4 31.6 29.4 50C29.4 68.5 33.3 77.5 42.6 77.5C50.9 77.5 54.5 71.5 55.4 59H84C83 86 68.3 102 42.2 102C14.9 102 0 82.9 0 50S15.3-2 42.2-2C68.5-2 83 13.8 84 41Z"/>
+        <path id="O" fill-rule="evenodd" d="M42-2C69.3-2 84 17.2 84 50C84 82.7 69.3 102 42 102C14.7 102 0 82.7 0 50C0 17.2 14.7-2 42-2ZM42 22.3C33 22.3 29.4 31.9 29.4 50S33 77.7 42 77.7S54.6 68.1 54.6 50S51 22.3 42 22.3Z"/>
+        <path id="R" fill-rule="evenodd" d="M0 0H40.5C63.5 0 76.8 12.2 76.8 34.1C76.8 47.6 71.8 57.5 61.6 63.5L80.5 100H49.5L35.2 69.1H28.6V100H0ZM28.6 22.5V47.3H36.6C44.4 47.3 48.4 42.9 48.4 34.7C48.4 26.6 44.4 22.5 36.6 22.5Z"/>
+        <path id="H" d="M0 0H29V37H52V0H81V100H52V61H29V100H0Z"/>
+        <path id="A" fill-rule="evenodd" d="M0 100L27 0H61L88 100H58L55 85H32.5L29.5 100ZM37 64H50.5L44 30Z"/>
+      </defs>
+
+      <rect width="1080" height="1920" fill="#050201"/>
+      <rect id="halo" width="1080" height="1920" fill="url(#warmth)"/>
+      <g id="notes" aria-hidden="true"></g>
+      <g id="controls">
+        <g aria-hidden="true">
+          <circle cx="62" cy="94" r="6" fill="#ffb400"/>
+          <text x="86" y="105" class="counter">00:00<tspan id="time">:00:00</tspan></text>
+          <g id="ruler"></g>
+        </g>
+        <g id="sound" role="button" aria-pressed="false" aria-label="Sound" aria-keyshortcuts="M" tabindex="0">
+          <rect class="hit" x="776" y="25" width="304" height="140"/>
+          <path class="corners" d="M801 71V54H818 M1008 54H1025V71 M1025 117V134H1008 M818 134H801V117"/>
+          <path d="M824 87H832L844 77V111L832 101H824Z"/>
+          <path class="speaker-lines" id="quiet" d="M851 88L863 100M863 88L851 100"/>
+          <path class="speaker-lines" id="loud" d="M851 87Q857 94 851 101M857 81Q870 94 857 107"/>
+          <text id="switchText" x="943" y="104" text-anchor="middle">SOUND OFF</text>
+        </g>
+      </g>
+
+      <g id="bands" role="group" aria-label="Choose a tone"></g>
+
+      <g id="headline" role="img" aria-label="Listen in color. Choose a tone.">
+        <g id="listen">
+          <g transform="translate(171 1468) skewX(-7) scale(1.85 1.96)">
+            <use href="#L"/><use href="#I" x="71"/><use href="#S" x="105"/>
+            <use href="#T" x="181"/><use href="#E" x="260"/><use href="#N" x="331"/>
+          </g>
+        </g>
+        <g transform="translate(74 1679) skewX(-7) scale(1.755 1.96)">
+          <g id="in"><use href="#I"/><use href="#N" x="35"/></g>
+          <g id="color">
+            <use href="#C" x="139"/><use href="#O" x="226"/><use href="#L" x="315"/>
+            <use href="#O" x="380"/><use href="#R" x="469"/>
+          </g>
+        </g>
+        <g id="caption">
+          <rect x="337" y="1641.5" width="406" height="60" fill="#030201"/>
+          <g transform="translate(357 1653) skewX(-7) scale(.39 .37)" fill="#ffb800">
+            <use href="#C"/><use href="#H" x="90"/><use href="#O" x="177"/>
+            <use href="#O" x="265"/><use href="#S" x="353"/><use href="#E" x="433"/>
+            <use href="#A" x="523"/>
+            <use href="#T" x="631"/><use href="#O" x="706"/><use href="#N" x="796"/><use href="#E" x="885"/>
+          </g>
+        </g>
+      </g>
+    </svg>
+  </main>
+  <script>
+/* FallArt 约定：URL 参数 ?t=<秒> 跳到该时间点并暂停；?t= 不带值或没有该参数时正常播放。
+   做法：接管 performance.now 与 requestAnimationFrame，用虚拟时钟从 0 快进到 t（不改 demo 自身逻辑）。 */
+(function () {
+  var q = new URLSearchParams(location.search);
+  if (!q.has('t')) return;
+  var raw = (q.get('t') || '').trim();
+  if (raw === '') return;
+  var target = parseFloat(raw);
+  if (!isFinite(target) || target < 0) return;
+  var STEP = 1000 / 30, targetMs = target * 1000;
+  var vnow = 0, frozen = false, cbs = new Map(), nextId = 1;
+  var nativeRAF = window.requestAnimationFrame.bind(window);
+  performance.now = function () { return vnow; };
+  if (window.Date) { var base = Date.now(); Date.now = function () { return base + vnow; }; }
+  window.requestAnimationFrame = function (cb) { var id = nextId++; cbs.set(id, cb); return id; };
+  window.cancelAnimationFrame = function (id) { cbs.delete(id); };
+  function runFrame() { var list = Array.from(cbs.values()); cbs.clear(); list.forEach(function (cb) { try { cb(vnow); } catch (e) { console.error(e); } }); }
+  function advance() {
+    if (vnow >= targetMs) { frozen = true; runFrame(); return; }
+    vnow = Math.min(targetMs, vnow + STEP);
+    runFrame();
+    setTimeout(advance, 0);
+  }
+  function start() { setTimeout(advance, 0); }
+  if (document.readyState === 'complete') start(); else window.addEventListener('load', start);
+})();
+</script>
+  <script>
+/* FallArt 约定：响应 prefers-reduced-motion。
+   系统开启「减弱动效」时：demo 停在代表帧（data-reduced-motion-t，默认 6 秒）并暂停；未开启时不改变 demo 行为。
+   做法与 seek.js 相同：接管 performance.now / requestAnimationFrame，用虚拟时钟从 0 快进到代表帧后冻结。
+   若 URL 带 ?t=<秒>（seek.js 接管），本脚本不介入。 */
+(function () {
+  var q = new URLSearchParams(location.search);
+  if (q.has('t') && (q.get('t') || '').trim() !== '') return;
+  var mq = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+  if (!mq || !mq.matches) return;
+  var attr = document.documentElement.getAttribute('data-reduced-motion-t');
+  var target = parseFloat(attr);
+  if (!isFinite(target) || target < 0) target = 6;
+  var STEP = 1000 / 30, targetMs = target * 1000;
+  var vnow = 0, cbs = new Map(), nextId = 1;
+  performance.now = function () { return vnow; };
+  window.requestAnimationFrame = function (cb) { var id = nextId++; cbs.set(id, cb); return id; };
+  window.cancelAnimationFrame = function (id) { cbs.delete(id); };
+  function runFrame() { var list = Array.from(cbs.values()); cbs.clear(); list.forEach(function (cb) { try { cb(vnow); } catch (e) { console.error(e); } }); }
+  function markPausedUI() {
+    // 统一把播放控件显示成暂停态（各 demo 的控件写法不同，这里按常见约定逐一设置）
+    try {
+      document.body.classList.add('paused');
+      var btns = document.querySelectorAll('#play, #playback, .play-toggle');
+      btns.forEach(function (b) {
+        b.classList.add('paused');
+        b.setAttribute('data-paused', 'true');
+        var zh = /[\u4e00-\u9fff]/.test(b.getAttribute('aria-label') || '');
+        var lab = zh ? '继续播放' : 'Play';
+        b.setAttribute('aria-label', lab); b.title = lab;
+      });
+      document.querySelectorAll('#status, .status, #live-label, #play-label').forEach(function (el) {
+        el.setAttribute('data-paused', '');
+        var leaf = el.children.length ? el.lastElementChild : el;
+        var t = (leaf.textContent || '').trim();
+        if (/^(Playing|Live|PLAYING)$/i.test(t)) leaf.textContent = 'Paused';
+        else if (/^(Pause|PAUSE)$/.test(t)) leaf.textContent = 'Still';
+      });
+    } catch (e) { console.error(e); }
+  }
+  function advance() {
+    if (vnow >= targetMs) { runFrame(); document.documentElement.setAttribute('data-reduced-motion', 'frozen'); markPausedUI(); return; }
+    vnow = Math.min(targetMs, vnow + STEP);
+    runFrame();
+    setTimeout(advance, 0);
+  }
+  function start() { setTimeout(advance, 0); }
+  if (document.readyState === 'complete') start(); else window.addEventListener('load', start);
+})();
+</script>
+  <script>
+'use strict';
+
+// Each row is a 16-step phrase. Events are [sixteenth, MIDI pitch, accent].
+const ToneEngine = (() => {
+  const patterns = [
+    [[0, 33, 1], [5, 33, .65], [8, 31, .94], [10, 31, .38], [14, 36, .74]],
+    [[0, 40, .94], [3, 45, .72], [6, 43, 1], [9, 40, .8], [12, 36, .91], [15, 38, .47]],
+    [[0, 57, 1], [2, 64, .58], [4, 60, .83], [7, 67, 1], [10, 64, .67], [12, 62, .82]],
+    [[0, 76, 1], [5, 79, .75], [8, 72, .86], [14, 74, .48]],
+    [[0, 50, 1], [7, 48, .82], [12, 45, .86]],
+    [[0, 50, 1], [3, 52, .32], [6, 55, .8], [8, 50, .95], [11, 52, .48], [13, 57, .6]],
+    [[0, 91, .86], [2, 96, .48], [4, 91, .78], [5, 98, .27], [7, 96, .57],
+      [8, 94, .86], [10, 99, .42], [12, 91, 1], [14, 95, .6], [15, 97, .3]]
+  ];
+  const edges = [25, 105, 245, 520, 1100, 2400, 5400, 17500];
+  const stepDuration = .15;
+
+  return class ToneEngine {
+    static get names() {
+      return ['Deep kick', 'Rubber bass', 'Wood keys', 'Glass bell',
+        'Soft chords', 'Paper clap', 'Brushed hat'];
+    }
+
+    constructor() {
+      const Audio = window.AudioContext || window.webkitAudioContext;
+      this.ctx = new Audio();
+      const ctx = this.ctx;
+      this.mix = ctx.createDynamicsCompressor();
+      this.mix.threshold.value = -11;
+      this.mix.knee.value = 6;
+      this.mix.ratio.value = 4;
+      this.mix.attack.value = .004;
+      this.mix.release.value = .12;
+
+      // Both windows see precisely the mix sent to the speakers. The long
+      // window separates low notes, the short one catches high transients.
+      this.low = this.analyser(4096);
+      this.high = this.analyser(1024);
+      this.mix.connect(this.low.node);
+      this.low.node.connect(this.high.node);
+      this.high.node.connect(ctx.destination);
+      this.noise = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
+      const samples = this.noise.getChannelData(0);
+      let seed = 17613;
+      for (let n = 0; n < samples.length; n++) {
+        seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+        samples[n] = seed / 2147483648 - 1;
+      }
+    }
+
+    analyser(size) {
+      const node = this.ctx.createAnalyser();
+      node.fftSize = size;
+      node.smoothingTimeConstant = 0;
+      return {
+        node, data: new Float32Array(node.frequencyBinCount),
+        hz: this.ctx.sampleRate / size
+      };
+    }
+
+    spectrum() {
+      this.low.node.getFloatFrequencyData(this.low.data);
+      this.high.node.getFloatFrequencyData(this.high.data);
+      return ToneEngine.names.map((_, i) => {
+        const {data, hz} = i < 3 ? this.low : this.high;
+        const end = Math.min(data.length, Math.ceil(edges[i + 1] / hz));
+        let power = 0;
+        for (let bin = Math.ceil(edges[i] / hz); bin < end; bin++) {
+          power += 10 ** (data[bin] / 10);
+        }
+        const db = 10 * Math.log10(power + 1e-12);
+        return Math.max(0, Math.min(1, (db + 72 + i * .7) / 53)) ** 1.55;
+      });
+    }
+
+    start(index) {
+      const ready = this.ctx.resume();
+      this.choose(index);
+      return ready;
+    }
+
+    release() {
+      clearInterval(this.clock);
+      const bus = this.bus;
+      if (!bus) return;
+      bus.gain.setTargetAtTime(0, this.ctx.currentTime, .008);
+      setTimeout(() => bus.disconnect(), 80);
+      this.bus = null;
+    }
+
+    stop() {
+      this.release();
+      setTimeout(() => {
+        if (!this.bus && this.ctx.state === 'running') this.ctx.suspend();
+      }, 100);
+    }
+
+    choose(index) {
+      this.release();
+      this.bus = this.ctx.createGain();
+      this.bus.connect(this.mix);
+      const pattern = patterns[index];
+      let origin = this.ctx.currentTime + .012;
+      let event = 0;
+      const schedule = () => {
+        const now = this.ctx.currentTime;
+        if (origin + stepDuration * 16 < now - .2) {
+          origin = now + .012;
+          event = 0;
+        }
+        while (origin + pattern[event][0] * stepDuration < now + .12) {
+          const [step, pitch, accent] = pattern[event];
+          const time = origin + stepDuration * step;
+          if (time > now - .015) this.strike(index, pitch, accent, time);
+          if (++event === pattern.length) {
+            origin += stepDuration * 16;
+            event = 0;
+          }
+        }
+      };
+      schedule();
+      this.clock = setInterval(schedule, 30);
+    }
+
+    strike(index, pitch, accent, at) {
+      const ctx = this.ctx, output = this.bus;
+      const f = 440 * 2 ** ((pitch - 69) / 12);
+      function shape(node, gain, attack, decay, t, destination) {
+        const envelope = ctx.createGain();
+        const level = gain * accent;
+        envelope.gain.setValueAtTime(0, t);
+        envelope.gain.linearRampToValueAtTime(level, t + attack);
+        envelope.gain.exponentialRampToValueAtTime(level * .0005, t + attack + decay);
+        node.connect(envelope);
+        envelope.connect(destination);
+      }
+      function tone(type, hz, gain, decay, attack = .003, bend = 1, glide = .05,
+                    offset = 0, destination = output) {
+        const osc = ctx.createOscillator();
+        const t = at + offset;
+        osc.type = type;
+        osc.frequency.setValueAtTime(hz * bend, t);
+        if (bend !== 1) osc.frequency.exponentialRampToValueAtTime(hz, t + glide);
+        shape(osc, gain, attack, decay, t, destination);
+        osc.start(t);
+        osc.stop(t + attack + decay + .01);
+      }
+      const hiss = (type, hz, q, gain, decay, offset = 0) => {
+        const source = ctx.createBufferSource();
+        const filter = ctx.createBiquadFilter();
+        source.buffer = this.noise;
+        filter.type = type;
+        filter.frequency.value = hz;
+        filter.Q.value = q;
+        source.connect(filter);
+        const t = at + offset;
+        shape(filter, gain, .002, decay, t, output);
+        source.start(t, (t * .41) % .36);
+        source.stop(t + decay + .01);
+      };
+
+      switch (index) {
+        case 0:
+          tone('sine', f, .52, .73, .002, 3.8, .068);
+          tone('sine', f * 2, .13, .33, .002, 2.3, .047);
+          hiss('lowpass', 1900, .7, .2, .05);
+          break;
+        case 1: {
+          const sweep = ctx.createBiquadFilter();
+          sweep.type = 'lowpass';
+          sweep.Q.value = 4;
+          sweep.frequency.setValueAtTime(2300, at);
+          sweep.frequency.exponentialRampToValueAtTime(f * 2.3, at + .19);
+          sweep.connect(output);
+          tone('sawtooth', f, .17, .54, .008, 1.21, .05, 0, sweep);
+          tone('sine', f, .22, .72, .013);
+          break;
+        }
+        case 2:
+          tone('sine', f, .34, .74);
+          tone('sine', f * 3.96, .14, .26, .001);
+          tone('sine', f * 8.37, .055, .135, .001);
+          hiss('bandpass', 1130, 1.4, .27, .085);
+          break;
+        case 3:
+          tone('sine', f, .17, 2.4, .006);
+          tone('sine', f * 1.004, .08, 1.65, .009);
+          tone('sine', f * 2.73, .063, .87);
+          tone('sine', f * 5.42, .032, .52);
+          tone('sine', f * 8.17, .013, .22);
+          hiss('bandpass', 3900, 2.4, .084, .068);
+          break;
+        case 4:
+          [1, 1.5, 2.24, 3].forEach((ratio, i) => {
+            tone('triangle', f * ratio, .125 - i * .014, 2.34, .068, .991, .15, i * .038);
+            tone('sine', f * ratio * 1.006, .053, 1.9, .09, 1, .05, i * .038);
+          });
+          break;
+        case 5:
+          for (const offset of [0, .017, .032]) {
+            hiss('bandpass', 1520, .76, .38, .074, offset);
+          }
+          hiss('bandpass', 2480, 1.32, .3, .38, .046);
+          tone('triangle', f * 1.6, .16, .23, .002, 1.6, .056);
+          break;
+        case 6:
+          hiss('highpass', 6100, .45, .155, accent > .8 ? .48 : .14);
+          hiss('bandpass', 8200, 2.6, .13, .21, .025);
+          tone('square', f * 2.97, .017, .103, .002);
+          tone('sine', f * 1.49, .021, .097);
+          break;
+      }
+    }
+  };
+})();
+</script>
+  <script>
+(() => {
+  'use strict';
+
+  const LOOP = 12;
+  const CY = 846, WIDTH = 130, REST = 64;
+  const center = i => 120 + 140 * i;
+  const clamp = x => Math.min(1, Math.max(0, x));
+  const smooth = x => clamp(x) ** 2 * (3 - 2 * clamp(x));
+  const colors = [
+    ['#ff9600', '#ffba00'], ['#ff7000', '#ff9800'],
+    ['#ff5722', '#ff9b13'], ['#ef4514', '#ff892b'],
+    ['#ff5d39', '#ffb400'], ['#ff9c2c', '#ffcb49'],
+    ['#ffb550', '#ffda7c'], ['#ffdaa4', '#ffe8c1']
+  ];
+
+  // Each accent has its own peak time, decay half-life and seven peak heights.
+  // Short offbeats replace only the tails they rise above.
+  const accents = [
+    [0.60, .48, [ 78, 154, 306, 638, 306, 154,  78]],
+    [0.90, .24, [104, 239, 169, 110, 121, 302, 206]],
+    [1.20, .19, [185, 110, 105, 164, 380, 232, 106]],
+    [1.50, .45, [334, 566, 364, 143,  88, 148, 218]],
+    [1.80, .16, [ 80, 115, 228, 266, 188,  92, 107]],
+    [2.10, .31, [224, 323, 392, 140, 297, 386, 215]],
+    [2.55, .19, [117, 174, 122, 420, 146,  98, 118]],
+    [2.70, .20, [ 72, 157, 239, 119, 310, 110, 326]],
+    [3.00, .46, [109, 238,  91, 306, 589, 417, 160]],
+    [3.45, .28, [215, 138, 392,  85, 186, 251, 109]],
+    [3.75, .31, [338, 237, 156, 364, 472, 100,  89]],
+    [4.05, .18, [135, 183, 311,  92, 206, 189, 306]],
+    [4.50, .48, [491, 593, 256, 147, 240, 132,  83]],
+    [4.80, .21, [114,  99, 174, 298,  86, 122, 172]],
+    [5.10, .32, [354, 237, 407, 166, 107, 230, 148]],
+    [5.40, .22, [143, 380, 190, 115, 334, 130, 214]],
+    [6.00, .52, [104, 371, 478, 500, 292, 112,  82]],
+    [6.45, .16, [251,  99, 232, 192, 184, 334, 158]],
+    [6.60, .29, [144, 219, 496, 203, 136, 185, 238]],
+    [7.05, .26, [ 82, 338, 239, 438, 298,  89, 181]],
+    [7.50, .44, [100, 186, 335,  81, 212, 424, 530]],
+    [7.80, .21, [ 94, 125, 106, 193, 458, 122, 162]],
+    [8.10, .34, [240, 311, 133,  88, 199, 272, 434]],
+    [8.55, .20, [ 79, 118, 402, 243, 153, 225,  93]],
+    [9.00, .41, [215, 124, 356, 604, 203, 156, 320]],
+    [9.30, .21, [ 88, 124, 110, 176, 386, 210, 128]],
+    [9.60, .34, [142, 484, 318, 409, 198, 104, 144]],
+    [10.05,.23, [210, 197, 148, 202, 413, 208,  86]],
+    [10.35,.16, [106, 121, 281, 112, 182, 310, 187]],
+    [10.80,.46, [180,  90, 120, 202, 442, 631, 329]],
+    [11.10,.22, [ 92, 109, 153, 290, 119, 101, 441]],
+    [11.40,.22, [107, 175, 291, 414, 232, 149,  91]]
+  ];
+
+  // Selection and level are separate: the cream key need not be the tallest.
+  const cues = [[0, 3], [1.48, 1], [2.98, 4], [4.48, 0], [5.82, 2],
+                [7.48, 6], [8.98, 3], [10.32, 5], [11.82, 3]];
+  function autoTone(t) {
+    let index = 3;
+    for (const [at, key] of cues) if (t >= at) index = key;
+    return index;
+  }
+
+  function score(t) {
+    const heights = [];
+    for (let i = 0; i < 7; i++) {
+      if (t < .6) {
+        const delay = .10 * Math.abs(i - 3);
+        const x = clamp((t - delay) / (.6 - delay)) - 1;
+        const spring = 1 + 2.95 * x ** 3 + 1.95 * x ** 2;
+        heights.push(REST + spring * (accents[0][2][i] - REST));
+        continue;
+      }
+      let level = 0;
+      for (const [at, halfLife, peaks] of accents) {
+        const age = t - at;
+        const rise = .15 - .01 * i;
+        if (age < -rise) break;
+        if (age > 2.5) continue;
+        const envelope = age < 0
+          ? smooth(1 + age / rise)
+          : 2 ** (-((age / (halfLife * (1.12 - .04 * i))) ** 1.55));
+        level = Math.max(level, (peaks[i] - REST) * envelope);
+      }
+      heights.push(REST + level * (1 - smooth((t - 11.5) / .5)));
+    }
+    return heights;
+  }
+
+  const byId = id => document.getElementById(id);
+  const stage = byId('stage');
+  function make(parent, name, attrs) {
+    const element = document.createElementNS(stage.namespaceURI, name);
+    for (const [key, value] of Object.entries(attrs)) element.setAttribute(key, value);
+    parent.appendChild(element);
+    return element;
+  }
+
+  colors.forEach(([top, bottom], i) => {
+    const paint = make(stage.querySelector('defs'), 'linearGradient',
+      { id: 'paint' + i, x1: 0, x2: 0, y1: 0, y2: 1 });
+    make(paint, 'stop', {offset: 0, 'stop-color': top});
+    if (i === 7) make(paint, 'stop', {offset: .5, 'stop-color': '#ffe1af'});
+    make(paint, 'stop', {offset: 1, 'stop-color': bottom});
+  });
+  const keys = ToneEngine.names.map((name, i) => {
+    const x = center(i) - WIDTH / 2;
+    const group = make(byId('bands'), 'g', {
+      class: 'band', role: 'button', tabindex: 0, 'data-key': i,
+      'aria-label': (i + 1) + ' · ' + name, 'aria-keyshortcuts': i + 1
+    });
+    const bar = make(group, 'rect', {class: 'bar', x, width: WIDTH});
+    const hit = make(group, 'rect', {class: 'hit', x: x - 4, width: WIDTH + 8});
+    return {group, bar, hit};
+  });
+
+  const ticks = Array.from({length: 49}, (_, i) => {
+    const x = 343 + i * 8.25;
+    const length = i % 4 === 0 ? 10 : 5;
+    return make(byId('ruler'), 'path', {
+      d: 'M' + x + ' ' + (94 - length) + 'v' + (2 * length),
+      stroke: '#f7d396', 'stroke-width': 2
+    });
+  });
+  const needle = make(byId('ruler'), 'rect', {
+    y: 76, width: 4, height: 36, rx: 2, fill: '#ffb400'
+  });
+  const two = value => String(value).padStart(2, '0');
+  const entrance = [
+    ['controls', 0, .27, -42], ['listen', .09, .32, 72],
+    ['in', .16, .29, 35], ['color', .23, .29, 35], ['caption', .31, .29, 24]
+  ];
+  let lastFrame = -1, litTicks = -1;
+  function typeAndScale(t, live) {
+    const frames = Math.min(359, Math.floor(t * 30 + .00001));
+    if (lastFrame !== frames) {
+      byId('time').textContent = ':' + two(Math.floor(frames / 30)) + ':' + two(frames % 30);
+      lastFrame = frames;
+    }
+    const position = t / LOOP * 48;
+    needle.setAttribute('x', 341 + position * 8.25);
+    if (litTicks !== Math.ceil(position)) {
+      litTicks = Math.ceil(position);
+      ticks.forEach((tick, i) => tick.setAttribute('opacity', i < litTicks ? .56 : .21));
+    }
+    for (const [id, delay, duration, distance] of entrance) {
+      const f = live ? 1 : Math.min(clamp((t - delay) / duration),
+        clamp((LOOP - t - delay * .46) / .26));
+      byId(id).setAttribute('opacity', smooth(f));
+      byId(id).setAttribute('transform', 'translate(0 ' + distance * (1 - f) ** 3 + ')');
+    }
+  }
+
+  function meter(heights) {
+    let total = 0, moment = 0;
+    heights.forEach((h, i) => {
+      total += h - REST;
+      moment += (h - REST) * (i - 3);
+      const {bar, hit} = keys[i];
+      bar.setAttribute('y', CY - h / 2);
+      bar.setAttribute('height', h);
+      bar.setAttribute('rx', Math.min(h, WIDTH) / 2);
+      const target = Math.max(132, h);
+      hit.setAttribute('y', CY - target / 2);
+      hit.setAttribute('height', target);
+    });
+    const energy = clamp(total / 1570);
+    const x = 540 + 35 * moment / Math.max(300, total);
+    const sx = 660 + 192 * energy, sy = 820 + 237 * energy;
+    byId('warmth').setAttribute('gradientTransform',
+      'translate(' + x + ' ' + CY + ') scale(' + sx + ' ' + sy + ')');
+    byId('halo').setAttribute('opacity', .54 + .46 * energy);
+  }
+
+  // A note is emitted at a transient, then moves independently of the falling bar.
+  const demoNotes = [
+    [.13, 3, 650], [.34, 2, 340], [1.43, 1, 580], [2.02, 5, 400],
+    [2.94, 4, 590], [3.67, 3, 465], [4.43, 0, 540], [5.01, 2, 470],
+    [5.36, 1, 395], [5.85, 3, 525], [6.54, 2, 497], [7.43, 6, 540],
+    [7.75, 4, 451], [8.49, 2, 409], [8.97, 3, 621], [9.52, 1, 489],
+    [10.01, 4, 462], [10.52, 5, 630], [11.04, 6, 453]
+  ];
+  const glyphs = Array.from({length: 4}, () => make(byId('notes'), 'use', {}));
+  let liveNotes = [], lastNote = -1;
+  function floatNotes(now, live, heights, velocity) {
+    if (live && velocity > 10 && now - lastNote > .44) {
+      const peak = Math.max(...heights);
+      const i = heights.indexOf(peak);
+      liveNotes.push([now, i, Math.min(680, peak + 145)]);
+      liveNotes = liveNotes.slice(-4);
+      lastNote = now;
+    }
+    let n = 0;
+    for (const [birth, band, size] of live ? liveNotes : demoNotes) {
+      const u = (now - birth) / 1.62;
+      if (u < 0 || u >= 1 || n >= glyphs.length) continue;
+      const note = glyphs[n++];
+      const phase = band * 2.4 + birth * 3;
+      const x = center(band) + 54 * Math.sin(phase + 3.7 * u) + 31 * u;
+      const y = CY - size / 2 - 28 - 278 * u;
+      const tilt = 16 * Math.sin(phase + 5 * u);
+      const scale = .72 + .29 * Math.cos(phase) + .18 * u;
+      const alpha = smooth(u / .16) * (1 - smooth((u - .36) / .64));
+      note.setAttribute('href', band % 3 === 2 ? '#pair' : '#eighth');
+      note.setAttribute('fill', band % 2 ? '#ff7936' : '#ffb400');
+      note.setAttribute('opacity', .35 * alpha * (live ? 1 : clamp((11.9 - now) / .5)));
+      note.setAttribute('transform', 'translate(' + x + ' ' + y + ') rotate(' +
+        tilt + ') scale(' + scale + ')');
+    }
+    for (; n < glyphs.length; n++) glyphs[n].setAttribute('opacity', 0);
+  }
+
+  const sound = byId('sound');
+  let synth, audible = false, selected = -1, hovered = -1;
+  let currentTime = 0;
+  function select(i) {
+    if (selected === i) return;
+    selected = i;
+    keys.forEach(({group, bar}, j) => {
+      group.setAttribute('aria-pressed', i === j);
+      bar.setAttribute('fill', 'url(#paint' + (i === j ? 7 : j) + ')');
+    });
+    if (audible) synth.choose(i);
+  }
+  function soundState(value) {
+    audible = value;
+    sound.setAttribute('aria-pressed', value);
+    byId('switchText').textContent = value ? 'SOUND ON' : 'SOUND OFF';
+    liveNotes = [];
+    lastNote = -1;
+  }
+  function audioError(error) {
+    console.warn('Sound unavailable', error);
+    if (synth) synth.stop();
+    soundState(false);
+    byId('switchText').textContent = 'NO AUDIO';
+  }
+  function enable() {
+    if (audible) return;
+    try {
+      if (!synth) synth = new ToneEngine();
+      synth.start(selected).catch(audioError);
+      soundState(true);
+    } catch (error) {
+      audioError(error);
+    }
+  }
+  function toggle() {
+    if (!audible) return enable();
+    synth.stop();
+    soundState(false);
+    hovered = -1;
+    select(autoTone(currentTime));
+  }
+
+  stage.addEventListener('pointermove', event => {
+    if (event.pointerType !== 'mouse') return;
+    const key = event.target.closest('.band');
+    hovered = key ? Number(key.dataset.key) : -1;
+    if (hovered >= 0) select(hovered);
+  });
+  stage.addEventListener('pointerleave', () => { hovered = -1; });
+  stage.addEventListener('click', event => {
+    if (event.target.closest('#sound')) return toggle();
+    const key = event.target.closest('.band');
+    if (key) select(Number(key.dataset.key));
+    enable();
+  });
+  document.addEventListener('keydown', event => {
+    if (event.altKey || event.ctrlKey || event.metaKey || event.repeat) return;
+    const key = event.key.toLowerCase();
+    const target = event.target.closest('.band');
+    if (key === 'm' || key === ' ' || (key === 'enter' && !target)) {
+      event.preventDefault();
+      toggle();
+      return;
+    }
+    let i;
+    if (/^[1-7]$/.test(key)) i = Number(key) - 1;
+    else if (key === 'arrowright' || key === 'arrowleft') {
+      i = (selected + (key === 'arrowright' ? 1 : 6)) % 7;
+    } else if (key === 'enter' && target) i = Number(target.dataset.key);
+    else return;
+    event.preventDefault();
+    select(i);
+    keys[i].group.focus({preventScroll: true});
+    enable();
+  });
+
+  const start = performance.now();
+  let previous = start;
+  const levels = new Array(7).fill(0);
+  function frame(stamp) {
+    const elapsed = Math.max(0, (stamp - start) / 1000);
+    const dt = Math.max(0, Math.min(.1, (stamp - previous) / 1000));
+    previous = stamp;
+    currentTime = elapsed % LOOP;
+    let heights, velocity = 0;
+    if (audible) {
+      const signal = synth.spectrum();
+      heights = signal.map((strength, i) => {
+        const delta = strength - levels[i];
+        const tau = delta > 0 ? .022 : .25 - i * .016;
+        const change = delta * (1 - Math.exp(-dt / tau));
+        levels[i] += change;
+        velocity = Math.max(velocity, change * 610);
+        return REST + 610 * levels[i];
+      });
+    } else {
+      levels.fill(0);
+      select(hovered < 0 ? autoTone(currentTime) : hovered);
+      heights = score(currentTime);
+    }
+    typeAndScale(currentTime, audible);
+    meter(heights);
+    floatNotes(audible ? elapsed : currentTime, audible, heights, velocity);
+    requestAnimationFrame(frame);
+  }
+  frame(start);
+})();
+</script>
+</body>
+</html>

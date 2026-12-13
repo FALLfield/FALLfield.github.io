@@ -2,52 +2,40 @@
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"
   xmlns:xhtml="http://www.w3.org/1999/xhtml">
   <url>
-    <loc>https://fall-f.com/projects/fairyfield/</loc>
-    <lastmod>2026-05-09T00:00:00+00:00</lastmod>
+    <loc>https://fall-f.com/projects/skills-collection/</loc>
+    <lastmod>2026-12-12T20:51:00+08:00</lastmod>
+  </url><url>
+    <loc>https://fall-f.com/posts/how-humans-create-with-ai/</loc>
+    <lastmod>2026-12-12T20:51:00+08:00</lastmod>
   </url><url>
     <loc>https://fall-f.com/posts/building-multi-agent-chat/</loc>
     <lastmod>2026-04-09T00:00:00+00:00</lastmod>
   </url><url>
-    <loc>https://fall-f.com/projects/multi-agent-chat/</loc>
-    <lastmod>2026-04-09T00:00:00+00:00</lastmod>
-  </url><url>
-    <loc>https://fall-f.com/projects/my-first-projects/</loc>
-    <lastmod>2026-04-09T00:00:00+00:00</lastmod>
+    <loc>https://fall-f.com/tags/agent-skills/</loc>
+    <lastmod>2026-12-12T20:51:00+08:00</lastmod>
   </url><url>
     <loc>https://fall-f.com/tags/ai/</loc>
-    <lastmod>2026-05-09T00:00:00+00:00</lastmod>
-  </url><url>
-    <loc>https://fall-f.com/tags/desktop/</loc>
-    <lastmod>2026-05-09T00:00:00+00:00</lastmod>
+    <lastmod>2026-12-12T20:51:00+08:00</lastmod>
   </url><url>
     <loc>https://fall-f.com/</loc>
-    <lastmod>2026-05-09T00:00:00+00:00</lastmod>
+    <lastmod>2026-12-12T20:51:00+08:00</lastmod>
+  </url><url>
+    <loc>https://fall-f.com/posts/</loc>
+    <lastmod>2026-12-12T20:51:00+08:00</lastmod>
   </url><url>
     <loc>https://fall-f.com/projects/</loc>
-    <lastmod>2026-05-09T00:00:00+00:00</lastmod>
-  </url><url>
-    <loc>https://fall-f.com/tags/rust/</loc>
-    <lastmod>2026-05-09T00:00:00+00:00</lastmod>
+    <lastmod>2026-12-12T20:51:00+08:00</lastmod>
   </url><url>
     <loc>https://fall-f.com/tags/</loc>
-    <lastmod>2026-05-09T00:00:00+00:00</lastmod>
+    <lastmod>2026-12-12T20:51:00+08:00</lastmod>
   </url><url>
-    <loc>https://fall-f.com/tags/tauri/</loc>
-    <lastmod>2026-05-09T00:00:00+00:00</lastmod>
+    <loc>https://fall-f.com/tags/%E5%88%9B%E4%BD%9C/</loc>
+    <lastmod>2026-12-12T20:51:00+08:00</lastmod>
   </url><url>
-    <loc>https://fall-f.com/tags/voice/</loc>
-    <lastmod>2026-05-09T00:00:00+00:00</lastmod>
-  </url><url>
-    <loc>https://fall-f.com/tags/vrm/</loc>
-    <lastmod>2026-05-09T00:00:00+00:00</lastmod>
-  </url><url>
-    <loc>https://fall-f.com/tags/vue/</loc>
-    <lastmod>2026-05-09T00:00:00+00:00</lastmod>
+    <loc>https://fall-f.com/tags/%E6%80%9D%E8%80%83/</loc>
+    <lastmod>2026-12-12T20:51:00+08:00</lastmod>
   </url><url>
     <loc>https://fall-f.com/about/</loc>
-    <lastmod>2026-04-09T00:00:00+00:00</lastmod>
-  </url><url>
-    <loc>https://fall-f.com/tags/blog/</loc>
     <lastmod>2026-04-09T00:00:00+00:00</lastmod>
   </url><url>
     <loc>https://fall-f.com/tags/dart/</loc>
@@ -62,19 +50,10 @@
     <loc>https://fall-f.com/tags/flutter/</loc>
     <lastmod>2026-04-09T00:00:00+00:00</lastmod>
   </url><url>
-    <loc>https://fall-f.com/tags/hugo/</loc>
-    <lastmod>2026-04-09T00:00:00+00:00</lastmod>
-  </url><url>
     <loc>https://fall-f.com/tags/llm/</loc>
     <lastmod>2026-04-09T00:00:00+00:00</lastmod>
   </url><url>
     <loc>https://fall-f.com/tags/multi-agent/</loc>
-    <lastmod>2026-04-09T00:00:00+00:00</lastmod>
-  </url><url>
-    <loc>https://fall-f.com/posts/</loc>
-    <lastmod>2026-04-09T00:00:00+00:00</lastmod>
-  </url><url>
-    <loc>https://fall-f.com/tags/web/</loc>
     <lastmod>2026-04-09T00:00:00+00:00</lastmod>
   </url><url>
     <loc>https://fall-f.com/tags/first/</loc>

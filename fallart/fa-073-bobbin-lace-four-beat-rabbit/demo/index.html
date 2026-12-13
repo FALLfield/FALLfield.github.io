@@ -1,0 +1,770 @@
+<!doctype html>
+<html lang="zh-CN" data-reduced-motion-t="6">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>织物习作</title>
+  <style>
+html, body {
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #050505;
+}
+body {
+  display: grid;
+  place-items: center;
+}
+canvas {
+  display: block;
+  width: min(100vw, 56.25vh);
+  height: min(177.777778vw, 100vh);
+  width: min(100vw, 56.25dvh);
+  height: min(177.777778vw, 100dvh);
+}
+</style>
+</head>
+<body>
+  <canvas width="2160" height="3840" aria-label="深色布面上，一只用密针织成的短袜随着风向左右摆动"></canvas>
+  <script>
+/* FallArt 约定：URL 参数 ?t=<秒> 跳到该时间点并暂停；?t= 不带值或没有该参数时正常播放。
+   做法：接管 performance.now 与 requestAnimationFrame，用虚拟时钟从 0 快进到 t（不改 demo 自身逻辑）。 */
+(function () {
+  var q = new URLSearchParams(location.search);
+  if (!q.has('t')) return;
+  var raw = (q.get('t') || '').trim();
+  if (raw === '') return;
+  var target = parseFloat(raw);
+  if (!isFinite(target) || target < 0) return;
+  var STEP = 1000 / 30, targetMs = target * 1000;
+  var vnow = 0, frozen = false, cbs = new Map(), nextId = 1;
+  var nativeRAF = window.requestAnimationFrame.bind(window);
+  performance.now = function () { return vnow; };
+  if (window.Date) { var base = Date.now(); Date.now = function () { return base + vnow; }; }
+  window.requestAnimationFrame = function (cb) { var id = nextId++; cbs.set(id, cb); return id; };
+  window.cancelAnimationFrame = function (id) { cbs.delete(id); };
+  function runFrame() { var list = Array.from(cbs.values()); cbs.clear(); list.forEach(function (cb) { try { cb(vnow); } catch (e) { console.error(e); } }); }
+  function advance() {
+    if (vnow >= targetMs) { frozen = true; runFrame(); return; }
+    vnow = Math.min(targetMs, vnow + STEP);
+    runFrame();
+    setTimeout(advance, 0);
+  }
+  function start() { setTimeout(advance, 0); }
+  if (document.readyState === 'complete') start(); else window.addEventListener('load', start);
+})();
+</script>
+  <script>
+/* FallArt 约定：响应 prefers-reduced-motion。
+   系统开启「减弱动效」时：demo 停在代表帧（data-reduced-motion-t，默认 6 秒）并暂停；未开启时不改变 demo 行为。
+   做法与 seek.js 相同：接管 performance.now / requestAnimationFrame，用虚拟时钟从 0 快进到代表帧后冻结。
+   若 URL 带 ?t=<秒>（seek.js 接管），本脚本不介入。 */
+(function () {
+  var q = new URLSearchParams(location.search);
+  if (q.has('t') && (q.get('t') || '').trim() !== '') return;
+  var mq = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+  if (!mq || !mq.matches) return;
+  var attr = document.documentElement.getAttribute('data-reduced-motion-t');
+  var target = parseFloat(attr);
+  if (!isFinite(target) || target < 0) target = 6;
+  var STEP = 1000 / 30, targetMs = target * 1000;
+  var vnow = 0, cbs = new Map(), nextId = 1;
+  performance.now = function () { return vnow; };
+  window.requestAnimationFrame = function (cb) { var id = nextId++; cbs.set(id, cb); return id; };
+  window.cancelAnimationFrame = function (id) { cbs.delete(id); };
+  function runFrame() { var list = Array.from(cbs.values()); cbs.clear(); list.forEach(function (cb) { try { cb(vnow); } catch (e) { console.error(e); } }); }
+  function markPausedUI() {
+    // 统一把播放控件显示成暂停态（各 demo 的控件写法不同，这里按常见约定逐一设置）
+    try {
+      document.body.classList.add('paused');
+      var btns = document.querySelectorAll('#play, #playback, .play-toggle');
+      btns.forEach(function (b) {
+        b.classList.add('paused');
+        b.setAttribute('data-paused', 'true');
+        var zh = /[\u4e00-\u9fff]/.test(b.getAttribute('aria-label') || '');
+        var lab = zh ? '继续播放' : 'Play';
+        b.setAttribute('aria-label', lab); b.title = lab;
+      });
+      document.querySelectorAll('#status, .status, #live-label, #play-label').forEach(function (el) {
+        el.setAttribute('data-paused', '');
+        var leaf = el.children.length ? el.lastElementChild : el;
+        var t = (leaf.textContent || '').trim();
+        if (/^(Playing|Live|PLAYING)$/i.test(t)) leaf.textContent = 'Paused';
+        else if (/^(Pause|PAUSE)$/.test(t)) leaf.textContent = 'Still';
+      });
+    } catch (e) { console.error(e); }
+  }
+  function advance() {
+    if (vnow >= targetMs) { runFrame(); document.documentElement.setAttribute('data-reduced-motion', 'frozen'); markPausedUI(); return; }
+    vnow = Math.min(targetMs, vnow + STEP);
+    runFrame();
+    setTimeout(advance, 0);
+  }
+  function start() { setTimeout(advance, 0); }
+  if (document.readyState === 'complete') start(); else window.addEventListener('load', start);
+})();
+</script>
+  <script>
+(() => {
+  'use strict';
+
+  const canvas = document.querySelector('canvas');
+  const screen = canvas.getContext('2d', { alpha: false });
+  const W = 1080, H = 1920, S = 2;
+  const COLS = 44, ROWS = 32, DX = 20.8, DY = 20.6;
+  const SEED = 0x731c0fe;
+  const TAU = 2 * Math.PI;
+  const { abs, min, max, hypot, sin, cos, floor, sqrt } = Math;
+  const clamp = (x, a = 0, b = 1) => max(a, min(x, b));
+  const mix = (a, b, t) => a + (b - a) * t;
+  const smooth = t => t * t * (3 - 2 * t);
+  const point = (a, b, t) => [mix(a[0], b[0], t), mix(a[1], b[1], t), mix(a[2], b[2], t)];
+
+  function sheet(w, h) {
+    const el = document.createElement('canvas');
+    el.width = w;
+    el.height = h;
+    return el;
+  }
+
+  // Independent streams keep the yarn identical for direct seeks and repeated gusts.
+  let state = SEED;
+  function random() {
+    state ^= state << 13;
+    state ^= state >>> 17;
+    state ^= state << 5;
+    return (state >>> 0) / 4294967296;
+  }
+  const vary = s => (random() * 2 - 1) * s;
+  const noise = Float32Array.from({ length: 65536 }, () => vary(1));
+  function field(x, y) {
+    const ix = floor(x), iy = floor(y);
+    const u = smooth(x - ix), v = smooth(y - iy);
+    const i = (ix + 257 * iy) & 65535;
+    return mix(mix(noise[i], noise[(i + 1) & 65535], u),
+      mix(noise[(i + 257) & 65535], noise[(i + 258) & 65535], u), v);
+  }
+
+  function ground() {
+    const cloth = sheet(W, H);
+    const c = cloth.getContext('2d');
+    const pixels = c.createImageData(W, H);
+    const data = pixels.data;
+    const threads = Float32Array.from({ length: 4096 }, () => vary(1.25));
+    for (let y = 0, i = 0; y < H; y++) {
+      for (let x = 0; x < W; x++, i += 4) {
+        const u = x * 0.91 + y * 0.41, v = y * 0.91 - x * 0.41;
+        const vignette = (x / W - 0.47) ** 2 + (y / H - 0.48) ** 2;
+        const weave = threads[floor(u)] + threads[2048 + floor(v)];
+        const n = 14 - 17 * vignette + field(x / 96, y / 100) * 1.75
+          + field(u / 9, v / 4) * 1.6 + weave + vary(2.5);
+        data[i] = n;
+        data[i + 1] = n;
+        data[i + 2] = n + 0.65;
+        data[i + 3] = 255;
+      }
+    }
+    c.putImageData(pixels, 0, 0);
+    screen.drawImage(cloth, 0, 0, canvas.width, canvas.height);
+  }
+
+  // Height and incident light of the nearest visible fibre, at twice design size.
+  function relief(w, h, x = 0, y = 0) {
+    return { w, h, x, y, z: new Float32Array(w * h), light: new Uint8ClampedArray(w * h) };
+  }
+  let surface;
+  const nap = [];
+
+  function ply(x, y, z, radius, tint) {
+    const s = surface;
+    x = x * S - s.x;
+    y = y * S - s.y;
+    const r = radius * S, rr = r * r, inv = 1 / r;
+    const xmin = max(0, Math.ceil(x - r)), xmax = min(s.w - 1, floor(x + r));
+    const ymax = min(s.h - 1, floor(y + r));
+    for (let yy = max(0, Math.ceil(y - r)); yy <= ymax; yy++) {
+      const dy = yy - y, row = yy * s.w;
+      for (let xx = xmin; xx <= xmax; xx++) {
+        const dx = xx - x;
+        const d = rr - dx * dx - dy * dy;
+        if (d <= 0) continue;
+        const i = row + xx, nz = sqrt(d);
+        const height = z + nz / S;
+        if (height <= s.z[i]) continue;
+        s.z[i] = height;
+        s.light[i] = 102 + tint + 97 * (0.72 * nz - 0.36 * dx - 0.59 * dy) * inv;
+      }
+    }
+  }
+
+  // A Catmull-Rom centreline carries three helices. Their phases follow arc length.
+  function yarn(path, weight = 1) {
+    const twist = TAU / (7.45 * weight + vary(0.5));
+    const gauge = weight * (1 + vary(0.055));
+    const tint = vary(9);
+    let angle = random() * TAU;
+    let px = path[0][0], py = path[0][1], pz = path[0][2];
+    for (let k = 1; k < path.length; k++) {
+      const a = path[k - 2] || path[0], b = path[k - 1], c = path[k], d = path[k + 1] || c;
+      const bx = (c[0] - a[0]) * 0.5, by = (c[1] - a[1]) * 0.5, bz = (c[2] - a[2]) * 0.5;
+      const cx = 3 * (c[0] - b[0]) - 2 * bx - (d[0] - b[0]) * 0.5;
+      const cy = 3 * (c[1] - b[1]) - 2 * by - (d[1] - b[1]) * 0.5;
+      const cz = 3 * (c[2] - b[2]) - 2 * bz - (d[2] - b[2]) * 0.5;
+      const dx = c[0] - b[0] - bx - cx, dy = c[1] - b[1] - by - cy, dz = c[2] - b[2] - bz - cz;
+      const count = 1 + Math.ceil(hypot(c[0] - b[0], c[1] - b[1], c[2] - b[2]) * 2.55);
+      for (let j = k === 1 ? 0 : 1; j <= count; j++) {
+        const t = j / count;
+        const x = b[0] + t * (bx + t * (cx + t * dx));
+        const y = b[1] + t * (by + t * (cy + t * dy));
+        const z = b[2] + t * (bz + t * (cz + t * dz));
+        const vx = x - px, vy = y - py, vz = z - pz;
+        angle += sqrt(vx * vx + vy * vy + vz * vz) * twist;
+        px = x; py = y; pz = z;
+        const tx = bx + t * (2 * cx + t * 3 * dx), ty = by + t * (2 * cy + t * 3 * dy);
+        const inv = gauge / max(0.01, sqrt(tx * tx + ty * ty));
+        const nx = -ty * inv, ny = tx * inv;
+        let p = cos(angle), q = sin(angle);
+        for (let h = 0; h < 3; h++) {
+          const lateral = 0.59 * p + vary(0.065);
+          ply(x + lateral * nx, y + lateral * ny, z + 0.56 * q * gauge,
+            (0.68 + vary(0.045)) * gauge, tint + h * 4 - 4);
+          const prev = p;
+          p = -p * 0.5 - q * 0.8660254;
+          q = prev * 0.8660254 - q * 0.5;
+        }
+        if (random() < 0.0035) {
+          const side = random() < 0.5 ? -1 : 1;
+          nap.push([x, y, nx * side, ny * side, 1.1 + random() * 2.7, vary(4.2)]);
+        }
+      }
+    }
+  }
+
+  function looseFibres(ctx, x0, y0) {
+    ctx.beginPath();
+    for (const [x, y, u, v, r, t] of nap) {
+      const px = x * S - x0, py = y * S - y0;
+      ctx.moveTo(px, py);
+      ctx.quadraticCurveTo(px + (u * r - v * t * 0.4) * S, py + (v * r + u * t * 0.4) * S,
+        px + (u * r * 0.6 - v * t) * S, py + (v * r * 0.6 + u * t) * S);
+    }
+    ctx.strokeStyle = 'rgba(226,214,185,0.24)';
+    ctx.lineWidth = 0.63;
+    ctx.stroke();
+    nap.length = 0;
+  }
+
+  // Combine the normals of a whole cord and a single ply. Higher wraps cast a
+  // directional shadow on the ones underneath, including the previously tied net.
+  function expose(s, image, base) {
+    const pixels = image.data, w = s.w, z = s.z, light = s.light;
+    const up = w * 3 + 2, far = w * 6 + 4;
+    for (let y = 6; y < s.h - 6; y++) {
+      const bi = base ? (y + s.y - base.y) * base.w + s.x - base.x : 0;
+      for (let x = 4, i = w * y + 4; x < w - 4; x++, i++) {
+        const h = z[i], j = 4 * i;
+        const l = z[i - 1], r = z[i + 1], u = z[i - w], d = z[i + w];
+        if (light[i] === 0) {
+          if (base && h && light[i - up] && z[i - up] > h) {
+            pixels[j + 3] = clamp((z[i - up] - h) * 0.28) * 88;
+          } else if (!h) {
+            const fringe = (l > 0) + (r > 0) + (u > 0) + (d > 0);
+            if (fringe && (!base || light[i - 1] || light[i + 1] || light[i - w] || light[i + w])) {
+              const v = noise[(i * 7 + bi) & 65535];
+              pixels[j] = 159; pixels[j + 1] = 148; pixels[j + 2] = 128;
+              pixels[j + 3] = (32 + 21 * v) * min(fringe, 2);
+            } else if (z[i - far] && (!base || light[i - far])) {
+              pixels[j + 3] = 93;
+            } else if (z[i - up] && (!base || light[i - up])) {
+              pixels[j + 3] = 61;
+            }
+          }
+          continue;
+        }
+        const nx = clamp(l - r, -1.8, 1.8), ny = clamp(u - d, -1.8, 1.8);
+        const diffuse = (0.74 - 0.36 * nx - 0.56 * ny) / sqrt(1 + nx * nx + ny * ny);
+        const shade = clamp((z[i - up] - h - 0.36) * 0.58)
+          + 0.6 * clamp((z[i - far] - h - 1.6) * 0.5);
+        const occlusion = clamp((max(0, z[i + 4] - h) + max(0, z[i - 4] - h)
+          + max(0, z[i + 4 * w] - h) + max(0, z[i - 4 * w] - h)) / 5);
+        const micro = (light[i] - 102) / 97;
+        const deep = clamp(0.65 - diffuse * 0.45 + shade * 0.4 + occlusion * 0.45);
+        const grain = noise[(bi + x + y * 241) & 65535] * 9;
+        const wx = (x + s.x) / S, wy = (y + s.y) / S;
+        const falloff = 1.025 - 0.055 * ((wx - 393) / 645) ** 2 - 0.042 * ((wy - 835) / 508) ** 2;
+        const glint = 14 * clamp((micro - 0.9) * 7) * max(0, diffuse);
+        const tone = (139 + 48 * diffuse + 58 * micro + glint + grain - 40 * shade - 29 * occlusion) * falloff;
+        const cool = base ? 0 : deep * 0.68;
+        // Oat highlights, umber crevices and a little reflected slate in the open work.
+        pixels[j] = tone - cool * 11;
+        pixels[j + 1] = tone - 8.5 - deep * 1.8 + cool * 2;
+        pixels[j + 2] = tone - 29 + deep * 4 + cool * 24;
+        pixels[j + 3] = 255;
+      }
+    }
+  }
+
+  // Long waves in tension move several courses together. Short ones move one knot.
+  function loom(x, y) {
+    const u = x / COLS, v = y / ROWS;
+    const edge = min(x, y, COLS - x, ROWS - y);
+    const k = 0.68 + 0.32 * clamp(edge * 0.6);
+    const X = W / 2 + (x - 22) * DX + 11 * (v - 0.5) + 4.6 * (u - 0.5) * (v - 0.4)
+      + 3.45 * field(x / 6 + 55, y / 4) + 2.5 * field(x * 0.73, y / 4 + 42)
+      + k * (2.35 * field(x * 1.43, y * 1.4) + 1.1 * field(x / 3, y / 0.75 + 6));
+    const Y = H / 2 + 3 + (y - 16) * DY - 5 * (u - 0.5)
+      + (1 - (u * 2 - 1) ** 2) * (11 - 14 * v)
+      + 3.2 * field(x / 6 + 42, y / 5) + 2.75 * field(x / 4, y * 0.81 + 15)
+      + k * (2.45 * field(x * 1.31, y * 1.7 + 64) + 1.1 * field(x, y * 0.25 + 12));
+    return [X, Y, 5 + 0.75 * field(x * 0.6, y * 0.81)];
+  }
+  const knots = Array.from({ length: ROWS + 1 },
+    (_, y) => Array.from({ length: COLS + 1 }, (_, x) => loom(x, y)));
+  const knot = (x, y) => knots[y][x];
+
+  // Local coordinates along, across and above an actual (warped) stitch.
+  function axis(a, b) {
+    const dx = b[0] - a[0], dy = b[1] - a[1], len = max(hypot(dx, dy), 0.01);
+    const nx = -dy / len, ny = dx / len;
+    return (t, side, z) => [
+      a[0] + dx * t + nx * side, a[1] + dy * t + ny * side, mix(a[2], b[2], t) + z
+    ];
+  }
+
+  // Interlocked chain. The returning end crosses above the previous loop.
+  function chain(a, b, count, weight = 1, bow = 0) {
+    const f = axis(a, b), slack = bow + vary(0.65);
+    let prev = a;
+    for (let j = 0; j < count; j++) {
+      const t = (j + 1) / count;
+      const next = j === count - 1 ? b : f(t, slack * sin(t * Math.PI) + vary(0.5), vary(0.45));
+      const p = axis(prev, next);
+      const spread = (1.22 + vary(0.22)) * weight;
+      yarn([p(-0.15, 0.22, -0.86), p(0.2, -spread * 0.85, 0.12),
+        p(0.72, -spread, 0.62), p(1.09, -0.4, 0.08), p(1.1, 0.54, -0.82),
+        p(0.78, spread, -0.55), p(0.29, spread * 0.82, 0.62),
+        p(0.03, -0.53, 1.13), p(-0.13, -1.04, 0.62)], weight);
+      prev = next;
+    }
+  }
+
+  // A pulled loop, stem and two turns of a double crochet. The side of the
+  // pull is reversed on the way back across the mesh.
+  function post(a, b, hand, weight = 1, bend = 0, tall = true) {
+    const f = axis(a, b);
+    const lean = vary(0.78) + bend, grip = (1.04 + vary(0.16)) * weight;
+    const p = (t, x, z) => f(t, lean * sin(t * Math.PI) + x * grip * hand, z);
+    yarn([p(1.05, -1.22, 0.28), p(0.91, 0.32, -1.15), p(0.64, 1.04, -0.3),
+      p(0.32, 0.84, 0.22), p(0.03, 1.65, -0.32), p(-0.09, 0.6, -0.76),
+      p(-0.03, -1.32, 0.27), p(0.26, -1.11, 0.78), p(0.56, -0.94, -0.22),
+      p(0.81, -1.12, 0.16), p(0.98, 0.5, 1.31), p(1.08, 1.54, 0.1)], weight);
+    if (tall) {
+      const h = 0.48 + vary(0.07);
+      yarn([p(0.87, -0.85, -0.73), p(0.74, 1.45, 0.92), p(h + 0.07, 0.16, 1.42),
+        p(h - 0.04, -1.62, 0.51), p(h - 0.13, 0.31, -1.1), p(0.24, 1.47, -0.38),
+        p(0.17, 0.22, 1.0), p(0.1, -1.85, 1.22), p(-0.02, -1.1, -0.32)], weight * 0.96);
+    } else {
+      yarn([p(0.82, -1.12, -0.67), p(0.55, -1.62, 0.72), p(0.31, 0.31, 1.2),
+        p(0.18, 1.53, 0.87), p(0.05, 0.76, -0.28)], weight);
+    }
+  }
+
+  // Six double-width bays at each corner. Mark their shared boundary once.
+  const scallop = [10, 6, 4, 2, 2, 2];
+  function laceCell(i, j) {
+    if (i < 0 || j < 0 || i >= COLS || j >= ROWS) return false;
+    const u = min(i, COLS - 1 - i), v = min(j, ROWS - 1 - j);
+    return v < (scallop[u >> 1] || 0);
+  }
+  function ordinary(i, j) {
+    return i >= 0 && j >= 0 && i < COLS && j < ROWS && !laceCell(i, j);
+  }
+  function net() {
+    for (let j = 0; j <= ROWS; j++) {
+      const hand = j % 2 ? 1 : -1;
+      for (let i = 0; i <= COLS; i++) {
+        const a = knot(i, j);
+        if (i < COLS && (ordinary(i, j) || ordinary(i, j - 1))) {
+          const b = knot(i + 1, j);
+          chain(hand > 0 ? a : b, hand > 0 ? b : a, 2, 0.99);
+        }
+        if (j < ROWS && (ordinary(i, j) || ordinary(i - 1, j))) {
+          post(a, knot(i, j + 1), hand, 1.02);
+        }
+      }
+    }
+  }
+
+  // Each wide loop shares a midpoint with the little corner ties. The tips
+  // of a five-post fan all return to a single chain on the small mesh.
+  function corner(sx, sy) {
+    const at = (i, j) => knot(sx > 0 ? i : COLS - i, sy > 0 ? j : ROWS - j);
+    const hand = sx * sy;
+    function bridge(a, mid, b, dir) {
+      const p = axis(a, b), flex = vary(1.3);
+      const head = p(0.25, dir * 2.7 + flex, 0.28);
+      const foot = p(0.75, -dir * 2.1 + flex, 0.2);
+      chain(a, head, 1, 0.95);
+      chain(head, mid, 1, 1.02);
+      chain(mid, foot, 1, 1.02);
+      chain(foot, b, 1, 0.94);
+      yarn([p(-0.02, 0, -1), p(0.08, dir * 4.4, 0.3), head, p(0.32, dir * 1.2, -1)], 0.94);
+    }
+    for (let k = 0; k < scallop.length; k++) {
+      const i = k * 2;
+      for (let j = 0; j < scallop[k]; j += 2) {
+        const a = at(i, j), b = at(i + 2, j), c = at(i, j + 2);
+        if (i > 0) bridge(a, at(i, j + 1), c, hand * (j % 4 ? 1 : -1));
+        if (j > 0) bridge(a, at(i + 1, j), b, hand * (i % 4 ? -1 : 1));
+        const p = axis(at(i + 1, j), at(i, j + 1));
+        const tuck = p(0.5, 5.15 * hand, 0.04);
+        chain(a, tuck, 1, 0.91);
+        chain(tuck, at(i, j + 1), 1, 0.91);
+        chain(tuck, at(i + 1, j), 1, 0.91);
+        // A shallow arch rounds the opposite inner corner of each opening.
+        chain(at(i + 1, j + 2), at(i + 2, j + 1), 3, 0.92, hand * 6.7);
+      }
+    }
+    function fan(hub, e, f, n) {
+      chain(e, f, n - 1);
+      for (let m = 0; m < n; m++) {
+        const end = point(e, f, m / (n - 1));
+        const q = axis(hub, end);
+        post(q(0, (m - n / 2) * 0.89, 0.26), end, hand, 0.99, vary(0.48));
+      }
+    }
+    // A row of wheat ears just beyond the steps, in the same yarn as the net.
+    for (const [i, j] of [[1, 10], [2, 8], [3, 6], [4, 5], [5, 4], [6, 3], [8, 2], [10, 2], [12, 1]]) {
+      const hub = at(i, j);
+      fan(hub, at(i, j + 1), at(i + 1, j), 5);
+    }
+  }
+
+  // Two concentric rows of close stitches with a braided outside return.
+  // The end intervals open slightly so that the four mitres stay covered.
+  function edge(side) {
+    const n = side % 2 ? ROWS : COLS;
+    function rail(t, r) {
+      const v = t * n + r * (clamp((t * n - n + 3) / 3) - clamp(1 - t * n / 3));
+      if (side === 0) return loom(v, -r);
+      if (side === 1) return loom(COLS + r, v);
+      if (side === 2) return loom(COLS - v, ROWS + r);
+      return loom(-r, ROWS - v);
+    }
+    const count = (n + 2) * 4;
+    for (let j = 0; j < count; j++) {
+      const t = j / count, t1 = (j + 1) / count;
+      const a = rail(t, 0), b = rail(t, 0.47), c = rail(t, 0.9);
+      const d = rail(t, 1.105 + vary(0.035)), e = rail(t1, 1.105 + vary(0.035));
+      post(a, rail(t + 0.4 / count, 0.47), 1, 1.04, 0, false);
+      post(c, rail(t + 0.45 / count, 0.47), -1, 1.04, 0, false);
+      chain(c, e, 1, 0.96);
+      if (j % 2 === 0) {
+        const end = t + 2 / count;
+        chain(rail(end, 0), a, 1, 1);
+        chain(b, rail(end, 0.47), 1, 1.08);
+        chain(rail(end, 0.92), c, 1, 1);
+        chain(d, rail(end, 1.105), 1, 1.04, vary(0.62));
+      }
+    }
+  }
+
+  function tieLace() {
+    const netSurface = relief(W * S, 840 * S, 0, 540 * S);
+    surface = netSurface;
+    net();
+    for (const sx of [-1, 1]) for (const sy of [-1, 1]) corner(sx, sy);
+    for (let i = 0; i < 4; i++) edge(i);
+    const lace = sheet(surface.w, surface.h);
+    const c = lace.getContext('2d');
+    const pixels = c.createImageData(surface.w, surface.h);
+    expose(surface, pixels, null);
+    c.putImageData(pixels, 0, 0);
+    looseFibres(c, surface.x, surface.y);
+    screen.drawImage(lace, surface.x, surface.y);
+    return netSurface;
+  }
+
+  const BODY = 1, TURN = 2, EYE = 3, WELT = 4, RIB = 5, FURROW = 6;
+
+  function fillCell(i, j, stitch) {
+    const a = knot(i, j), b = knot(i + 1, j), c = knot(i, j + 1), d = knot(i + 1, j + 1);
+    const hand = j % 2 ? 1 : -1;
+    function at(x, y, z = 0) {
+      const p = point(point(a, b, x), point(c, d, x), y);
+      p[2] += z;
+      return p;
+    }
+    if (stitch === EYE || stitch === FURROW) {
+      // Two split clusters leave real negative space down the centre.
+      const eye = stitch === EYE;
+      for (const dir of [-1, 1]) {
+        const x = 0.5 + dir * (eye ? 0.21 : 0.285);
+        post(at(x, 0), at(x, 1), dir, 1, -dir * (eye ? 2.15 : 0.8));
+        const l = 0.5 + dir * 0.11, r = 0.5 + dir * 0.41;
+        yarn([at(l, 0.02, -0.5), at(r, 0.28, 1.35), at(r, 0.7, 0.96),
+          at(l, 1, 0.1)], 0.96);
+      }
+      if (eye) {
+        chain(at(0.15, 0.13), at(0.85, 0.14), 2, 0.92);
+        chain(at(0.85, 0.88), at(0.15, 0.86), 2, 0.92);
+      }
+      return;
+    }
+
+    // On turning the heel or closing the toe, work across the row instead.
+    const turn = stitch === TURN;
+    const sign = turn ? (i % 2 ? -1 : 1) : hand;
+    for (let k = 1; k < 4; k++) {
+      const x = 0.25 * k + vary(0.014), slip = sign * (0.048 + vary(0.02));
+      if (turn) post(at(0, x + slip), at(1, x - slip), sign, 1.025);
+      else post(at(x + slip, 0), at(x - slip * 0.45, 1), sign, 1.055);
+    }
+    if (stitch === WELT) {
+      chain(at(0, 0.28, 0.9), at(1, 0.28, 1), 3, 1.01);
+      chain(at(1, 0.72, 0.7), at(0, 0.72, 0.9), 3, 1.04);
+    } else if (stitch === RIB) {
+      chain(at(0.35, 0, 0.55), at(0.35, 1, 0.78), 2, 1.07);
+      chain(at(0.67, 1, 0.75), at(0.67, 0, 0.9), 2, 1);
+    } else {
+      for (let m = 0; m < 2; m++) {
+        const x = 0.5 * m, h = 0.45 + vary(0.064);
+        const stitchAt = (u, v, z) => turn ? at(v, u, z) : at(u, v, z);
+        yarn([stitchAt(x - 0.03, h, -0.46), stitchAt(x + 0.09, h + sign * 0.07, 1.35),
+          stitchAt(x + 0.31, h + sign * 0.035, 1.65),
+          stitchAt(x + 0.5, h - sign * 0.1, -0.67)], 1);
+      }
+    }
+  }
+
+  // Memoize individual stitches at their actual knots. The tile inherits the
+  // height of the foundation, so that a strand can go under it and back over it.
+  const TILE = 72, ACROSS = 16;
+  function makeCache(base) {
+    const tile = relief(TILE, TILE);
+    const stamp = sheet(TILE, TILE), ctx = stamp.getContext('2d');
+    const image = ctx.createImageData(TILE, TILE);
+    const saved = new Map();
+    let atlas, painter;
+    return function getStitch(i, j, stitch) {
+      const id = (j * COLS + i) * 8 + stitch;
+      if (saved.has(id)) return saved.get(id);
+      const p = point(point(knot(i, j), knot(i + 1, j + 1), 0.5),
+        point(knot(i + 1, j), knot(i, j + 1), 0.5), 0.5);
+      tile.x = Math.round(p[0] * S) - TILE / 2;
+      tile.y = Math.round(p[1] * S) - TILE / 2;
+      for (let y = 0; y < TILE; y++) {
+        const start = (y + tile.y - base.y) * base.w + tile.x;
+        tile.z.set(base.z.subarray(start, start + TILE), y * TILE);
+      }
+      tile.light.fill(0);
+      image.data.fill(0);
+      surface = tile;
+      state = SEED ^ Math.imul(id + 1, 0x9e3779b1);
+      fillCell(i, j, stitch);
+      expose(tile, image, base);
+      ctx.putImageData(image, 0, 0);
+      looseFibres(ctx, tile.x, tile.y);
+
+      const spot = saved.size % (ACROSS * ACROSS);
+      if (spot === 0) {
+        atlas = sheet(TILE * ACROSS, TILE * ACROSS);
+        painter = atlas.getContext('2d');
+      }
+      const u = spot % ACROSS * TILE, v = floor(spot / ACROSS) * TILE;
+      painter.drawImage(stamp, u, v);
+      const entry = { atlas, u, v, x: tile.x, y: tile.y };
+      saved.set(id, entry);
+      return entry;
+    };
+  }
+
+  // Four three-second phrases. The heel leads and the toe catches up.
+  // Seconds, heel x/y, ball x/y, bow of the leg, extra fullness (mesh units).
+  const PERIOD = 12;
+  const keys = [
+    [ 0.00, 15.30, 18.85, 23.45, 25.10, -0.18, 0.03],
+    [ 0.36, 17.02, 19.48, 25.52, 25.00,  0.09, 0.07],
+    [ 0.60, 17.60, 19.65, 26.75, 24.85,  0.16, 0.05],
+    [ 0.80, 17.60, 19.65, 26.75, 24.85,  0.16, 0.05],
+    // Light puff.
+    [ 1.13, 19.33, 19.42, 27.82, 24.44,  0.73, 0.22],
+    [ 1.64, 20.65, 18.68, 31.25, 21.25,  1.22, 0.31],
+    [ 2.04, 19.77, 18.44, 32.35, 18.84,  0.62, 0.11],
+    [ 2.21, 19.43, 18.59, 32.24, 18.77,  0.51, 0.04],
+    [ 2.66, 16.82, 19.11, 28.76, 22.45, -0.65, 0.24],
+    [ 3.13, 14.42, 18.58, 22.94, 25.18, -0.57, 0.04],
+    [ 3.46, 14.42, 18.58, 22.94, 25.18, -0.57, 0.04],
+    [ 3.80, 16.65, 19.43, 25.38, 25.05,  0.02, 0.09],
+    // Long gust. A lifted toe leaves a deep notch above the instep.
+    [ 4.21, 19.14, 19.65, 28.40, 24.14,  0.84, 0.19],
+    [ 4.75, 21.05, 19.50, 32.95, 21.38,  1.44, 0.38],
+    [ 5.18, 20.07, 20.14, 34.03, 18.42,  0.87, 0.26],
+    [ 5.62, 18.87, 20.31, 34.48, 15.31,  0.30, 0.13],
+    [ 5.88, 18.52, 20.10, 34.60, 14.46, -0.10, 0.12],
+    [ 6.15, 18.52, 20.10, 34.60, 14.46, -0.10, 0.12],
+    [ 6.51, 16.28, 19.64, 31.95, 18.21, -0.83, 0.22],
+    [ 6.80, 14.83, 18.63, 26.70, 23.62, -1.03, 0.12],
+    // The leg swings back first, then a shorter kick at the toe.
+    [ 7.11, 14.32, 18.25, 22.85, 25.14, -0.38, 0.03],
+    [ 7.36, 14.32, 18.25, 22.85, 25.14, -0.38, 0.03],
+    [ 7.81, 16.34, 19.80, 28.08, 22.43,  0.63, 0.39],
+    [ 8.22, 15.37, 19.51, 29.33, 17.49, -0.46, 0.26],
+    [ 8.42, 15.17, 19.12, 29.41, 17.07, -0.90, 0.10],
+    [ 8.90, 18.65, 19.53, 29.75, 21.51,  0.84, 0.27],
+    [ 9.34, 17.46, 19.55, 27.57, 24.38,  0.16, 0.14],
+    [ 9.58, 17.46, 19.55, 27.57, 24.38,  0.16, 0.14],
+    [ 9.80, 16.08, 19.00, 26.26, 24.82, -0.37, 0.10],
+    // Reverse gust and a longer rest on the return.
+    [10.24, 11.76, 16.41, 20.65, 24.45, -1.13, 0.29],
+    [10.68,  9.55, 15.85, 12.95, 25.25, -0.81, 0.15],
+    [11.03,  9.55, 15.85, 12.95, 25.25, -0.81, 0.15],
+    [11.42, 12.95, 17.64, 19.74, 25.09,  0.09, 0.21],
+    [11.73, 13.95, 18.11, 21.07, 25.04,  0.14, 0.12],
+    [12.00, 15.30, 18.85, 23.45, 25.10, -0.18, 0.03]
+  ];
+
+  // Shape-preserving cubic interpolation with the same tangents at 0 and 12.
+  function sample(t) {
+    let k = 0;
+    while (keys[k + 1][0] <= t) k++;
+    const a = keys[k], b = keys[k + 1];
+    const prev = keys[k - 1] || keys[keys.length - 2], next = keys[k + 2] || keys[1];
+    const dt = b[0] - a[0], u = (t - a[0]) / dt;
+    const before = a[0] - prev[0] + (k === 0 ? PERIOD : 0);
+    const after = next[0] - b[0] + (k === keys.length - 2 ? PERIOD : 0);
+    const slope = (x, y) => x * y <= 0 ? 0 : 2 * x * y / (x + y);
+    const out = [];
+    for (let n = 1; n < a.length; n++) {
+      const s = (b[n] - a[n]) / dt;
+      const m0 = slope((a[n] - prev[n]) / before, s);
+      const m1 = slope(s, (next[n] - b[n]) / after);
+      out.push(mix(a[n], b[n], smooth(u)) + dt * u * (1 - u) * ((1 - u) * m0 - u * m1));
+    }
+    return out;
+  }
+
+  const add = (a, b, t) => [a[0] + t * b[0], a[1] + t * b[1]];
+  const sub = (a, b) => [a[0] - b[0], a[1] - b[1]];
+  const dot = (a, b) => a[0] * b[0] + a[1] * b[1];
+  const unit = v => [v[0] / hypot(...v), v[1] / hypot(...v)];
+  const normal = v => [-v[1], v[0]];
+  const PIN = [19, 8];
+
+  // Geometry is used solely to select occupied holes. No silhouette is painted.
+  function pattern(t) {
+    const [hx, hy, tx, ty, bow, puff] = sample(t);
+    const heel = [hx, hy], toe = [tx, ty];
+    const leg = unit(sub(heel, PIN)), foot = unit(sub(toe, heel));
+    const back = normal(leg), sole = normal(foot);
+    const bisector = add(back, sole, 1), heelAxis = unit(bisector);
+    const instep = add(heel, bisector, -(4.08 + puff) / (1 + dot(back, sole)));
+    const r = 4.86 + puff, width = 4.04 + puff;
+    const outside = add(heel, back, r);
+    const inside = add(instep, leg, -1.95);
+    const legStart = [PIN[0] - 4, PIN[1]], legEnd = [PIN[0] + 4, PIN[1]];
+    const outline = [legStart];
+
+    function curve(p, q, end) {
+      const a = outline[outline.length - 1];
+      for (let i = 1; i <= 10; i++) {
+        const s = i / 10, h = 1 - s;
+        const coord = k => h ** 3 * a[k] + 3 * s * h * h * p[k]
+          + 3 * s * s * h * q[k] + s ** 3 * end[k];
+        outline.push([coord(0), coord(1)]);
+      }
+    }
+    curve([legStart[0] + bow + 0.27 * (hx - PIN[0]), 8 + (outside[1] - 8) * 0.38],
+      add(add(outside, leg, -3.1), back, -bow * 0.64), outside);
+    const a0 = Math.atan2(back[1], back[0]);
+    let a1 = Math.atan2(sole[1], sole[0]);
+    if (a1 > a0) a1 -= TAU;
+    for (let i = 1; i <= 16; i++) {
+      const a = mix(a0, a1, i / 16);
+      outline.push(add(heel, [cos(a), sin(a)], r));
+    }
+    const span = hypot(tx - hx, ty - hy);
+    curve(add(add(heel, sole, r + 0.15), foot, span * 0.32),
+      add(add(toe, sole, width + 0.38 + puff), foot, -span * 0.32), add(toe, sole, width));
+    for (let i = 1; i <= 18; i++) {
+      const a = Math.PI * i / 18;
+      outline.push(add(add(toe, sole, width * cos(a)), foot, 4.18 * sin(a) ** 0.89));
+    }
+    const top = add(instep, foot, 1.95);
+    curve(add(add(toe, sole, -width - 0.48), foot, -span * 0.24),
+      add(add(top, sole, 0.55 - puff), foot, 1.83), top);
+    curve(add(instep, foot, 0.18), add(instep, leg, -0.18), inside);
+    curve(add(add(inside, leg, -1.88), back, -0.6 * bow - puff),
+      [legEnd[0] + bow + 0.12 * (hx - PIN[0]), 8 + (inside[1] - 8) * 0.34], legEnd);
+
+    const cells = new Uint8Array(COLS * ROWS);
+    for (let j = PIN[1] - 4; j < PIN[1]; j++) {
+      for (let i = PIN[0] - 5; i < PIN[0] + 5; i++) {
+        const delta = i + 0.5 - PIN[0];
+        const groove = abs(delta) === 1.5 || abs(delta) === 3.5;
+        cells[j * COLS + i] = j === 4 || j === 7 ? WELT : groove ? FURROW : RIB;
+      }
+    }
+
+    const heelTangent = normal(heelAxis);
+    for (let j = PIN[1]; j < ROWS; j++) {
+      const y = j + 0.5, cuts = [];
+      let a = outline[outline.length - 1];
+      for (const b of outline) {
+        if ((a[1] > y) !== (b[1] > y)) cuts.push(mix(a[0], b[0], (y - a[1]) / (b[1] - a[1])));
+        a = b;
+      }
+      cuts.sort((a, b) => a - b);
+      for (let k = 0; k < cuts.length; k += 2) {
+        for (let i = Math.ceil(cuts[k] - 0.5); i + 0.5 < cuts[k + 1]; i++) {
+          const p = [i + 0.5, y], h = sub(p, heel), f = sub(p, toe);
+          const miter = dot(h, heelAxis) - 1.6 - 0.046 * dot(h, heelTangent) ** 2;
+          const cap = dot(f, foot) + 1.18 - 0.074 * dot(f, sole) ** 2;
+          const seam = max(miter, cap);
+          cells[j * COLS + i] = abs(seam) < 0.49 ? EYE : seam > 0 ? TURN : BODY;
+        }
+      }
+    }
+    return cells;
+  }
+
+  ground();
+  const base = tieLace();
+  const getStitch = makeCache(base);
+  const background = sheet(base.w, base.h);
+  background.getContext('2d', { alpha: false }).drawImage(canvas, 0, -base.y);
+  let previous = new Uint8Array(COLS * ROWS);
+
+  function draw(time) {
+    const cells = pattern(time);
+    if (!cells.some((kind, id) => kind !== previous[id])) return;
+    // Finish all atlas writes before sampling any page on the display canvas.
+    const stamps = [];
+    for (let id = 0; id < cells.length; id++) {
+      if (cells[id]) stamps.push(getStitch(id % COLS, floor(id / COLS), cells[id]));
+    }
+    screen.drawImage(background, 0, base.y);
+    for (const s of stamps) {
+      screen.drawImage(s.atlas, s.u, s.v, TILE, TILE, s.x, s.y, TILE, TILE);
+    }
+    previous = cells;
+  }
+
+  draw(0);
+  const start = performance.now();
+  const RATE = 30;
+  let last = 0;
+  function animate(now) {
+    const frame = floor(max(0, now - start) * RATE / 1000 + 1e-7) % (PERIOD * RATE);
+    if (last !== frame) {
+      draw(frame / RATE);
+      last = frame;
+    }
+    requestAnimationFrame(animate);
+  }
+  requestAnimationFrame(animate);
+})();
+</script>
+</body>
+</html>
