@@ -1,0 +1,1160 @@
+<!doctype html>
+<html lang="zh-CN" data-reduced-motion-t="6">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>FA-078</title>
+  <style>
+html, body {
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #14161c;
+}
+body { display: grid; place-items: center; }
+canvas {
+  display: block;
+  width: min(100vw, 56.25vh);
+  height: min(100vh, 177.777778vw);
+  background: #4369af;
+}
+</style>
+</head>
+<body>
+  <canvas width="1440" height="2560" aria-label="戴礼帽的骑手与五匹交替奔跑的马"></canvas>
+  <script>
+/* FallArt 约定：URL 参数 ?t=<秒> 跳到该时间点并暂停；?t= 不带值或没有该参数时正常播放。
+   做法：接管 performance.now 与 requestAnimationFrame，用虚拟时钟从 0 快进到 t（不改 demo 自身逻辑）。 */
+(function () {
+  var q = new URLSearchParams(location.search);
+  if (!q.has('t')) return;
+  var raw = (q.get('t') || '').trim();
+  if (raw === '') return;
+  var target = parseFloat(raw);
+  if (!isFinite(target) || target < 0) return;
+  var STEP = 1000 / 30, targetMs = target * 1000;
+  var vnow = 0, frozen = false, cbs = new Map(), nextId = 1;
+  var nativeRAF = window.requestAnimationFrame.bind(window);
+  performance.now = function () { return vnow; };
+  if (window.Date) { var base = Date.now(); Date.now = function () { return base + vnow; }; }
+  window.requestAnimationFrame = function (cb) { var id = nextId++; cbs.set(id, cb); return id; };
+  window.cancelAnimationFrame = function (id) { cbs.delete(id); };
+  function runFrame() { var list = Array.from(cbs.values()); cbs.clear(); list.forEach(function (cb) { try { cb(vnow); } catch (e) { console.error(e); } }); }
+  function advance() {
+    if (vnow >= targetMs) { frozen = true; runFrame(); return; }
+    vnow = Math.min(targetMs, vnow + STEP);
+    runFrame();
+    setTimeout(advance, 0);
+  }
+  function start() { setTimeout(advance, 0); }
+  if (document.readyState === 'complete') start(); else window.addEventListener('load', start);
+})();
+</script>
+  <script>
+/* FallArt 约定：响应 prefers-reduced-motion。
+   系统开启「减弱动效」时：demo 停在代表帧（data-reduced-motion-t，默认 6 秒）并暂停；未开启时不改变 demo 行为。
+   做法与 seek.js 相同：接管 performance.now / requestAnimationFrame，用虚拟时钟从 0 快进到代表帧后冻结。
+   若 URL 带 ?t=<秒>（seek.js 接管），本脚本不介入。 */
+(function () {
+  var q = new URLSearchParams(location.search);
+  if (q.has('t') && (q.get('t') || '').trim() !== '') return;
+  var mq = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+  if (!mq || !mq.matches) return;
+  var attr = document.documentElement.getAttribute('data-reduced-motion-t');
+  var target = parseFloat(attr);
+  if (!isFinite(target) || target < 0) target = 6;
+  var STEP = 1000 / 30, targetMs = target * 1000;
+  var vnow = 0, cbs = new Map(), nextId = 1;
+  performance.now = function () { return vnow; };
+  window.requestAnimationFrame = function (cb) { var id = nextId++; cbs.set(id, cb); return id; };
+  window.cancelAnimationFrame = function (id) { cbs.delete(id); };
+  function runFrame() { var list = Array.from(cbs.values()); cbs.clear(); list.forEach(function (cb) { try { cb(vnow); } catch (e) { console.error(e); } }); }
+  function markPausedUI() {
+    // 统一把播放控件显示成暂停态（各 demo 的控件写法不同，这里按常见约定逐一设置）
+    try {
+      document.body.classList.add('paused');
+      var btns = document.querySelectorAll('#play, #playback, .play-toggle');
+      btns.forEach(function (b) {
+        b.classList.add('paused');
+        b.setAttribute('data-paused', 'true');
+        var zh = /[\u4e00-\u9fff]/.test(b.getAttribute('aria-label') || '');
+        var lab = zh ? '继续播放' : 'Play';
+        b.setAttribute('aria-label', lab); b.title = lab;
+      });
+      document.querySelectorAll('#status, .status, #live-label, #play-label').forEach(function (el) {
+        el.setAttribute('data-paused', '');
+        var leaf = el.children.length ? el.lastElementChild : el;
+        var t = (leaf.textContent || '').trim();
+        if (/^(Playing|Live|PLAYING)$/i.test(t)) leaf.textContent = 'Paused';
+        else if (/^(Pause|PAUSE)$/.test(t)) leaf.textContent = 'Still';
+      });
+    } catch (e) { console.error(e); }
+  }
+  function advance() {
+    if (vnow >= targetMs) { runFrame(); document.documentElement.setAttribute('data-reduced-motion', 'frozen'); markPausedUI(); return; }
+    vnow = Math.min(targetMs, vnow + STEP);
+    runFrame();
+    setTimeout(advance, 0);
+  }
+  function start() { setTimeout(advance, 0); }
+  if (document.readyState === 'complete') start(); else window.addEventListener('load', start);
+})();
+</script>
+  <script>
+(() => {
+  'use strict';
+
+  // FA-078 版面坐标以底纸左上角为原点。每张剪片只在装版时印一次。
+  const W = 720, H = 1280, scale = 2;
+  const stage = document.querySelector('canvas').getContext('2d', {alpha: false});
+  let c, seed;
+  function random() {
+    seed ^= seed << 13;
+    seed ^= seed >>> 17;
+    seed ^= seed << 5;
+    return (seed >>> 0) / 4294967296;
+  }
+  const tau = Math.PI * 2;
+  function save(fn) { c.save(); fn(); c.restore(); }
+  function local(x, y, angle, fn) {
+    save(() => { c.translate(x, y); c.rotate(angle); fn(); });
+  }
+  function stops(g, colors) {
+    colors.forEach((col, i) => g.addColorStop(i / (colors.length - 1), col));
+    return g;
+  }
+  const L = (x,y,u,v,...colors) => stops(c.createLinearGradient(x,y,u,v), colors);
+  const R = (x,y,r,...colors) => stops(c.createRadialGradient(x,y,0,x,y,r), colors);
+  const asPath = d => typeof d === 'string' ? new Path2D(d) : d;
+  function P(d, fill, edge, width = 1) {
+    const p = asPath(d);
+    if (fill) { c.fillStyle = fill; c.fill(p); }
+    if (edge) { c.strokeStyle = edge; c.lineWidth = width; c.stroke(p); }
+    return p;
+  }
+  const S = (d, col, w) => P(d,null,col,w);
+  function E(x,y,a,b,col,rot=0,edge,width) {
+    const p = new Path2D();
+    p.ellipse(x,y,a,b,rot,0,tau);
+    return P(p,col,edge,width);
+  }
+  function clip(d,fn) { save(() => { c.clip(asPath(d)); fn(); }); }
+  function glaze(x,y,w,h,col,rot=0) {
+    local(x,y,rot,() => {
+      c.scale(w,h);
+      c.fillStyle = R(0,0,1,col,col.slice(0,7)+'00');
+      c.fillRect(-1,-1,2,2);
+    });
+  }
+  function dash(d,ink,w,len,gap) {
+    save(() => { c.setLineDash([len,gap]); S(d,ink,w); });
+  }
+  function hatch(x,y,w,h,angle,space,color,weight) {
+    local(x,y,angle,() => {
+      const p = new Path2D();
+      for (let j=-h;j<h;j+=space) { p.moveTo(-w,j); p.lineTo(w,j); }
+      S(p,color,weight);
+    });
+  }
+  // 两条三次曲线之间织出一束有方向的细线，用于鬃丝、织线、肌理。
+  function strands(a,b,n,inks,weight=0.6,jitter=0.3) {
+    for (let k=0;k<n;k++) {
+      const t = (k+random()*0.7)/n;
+      const q = a.map((e,i)=> e+(b[i]-e)*t+(random()-0.5)*jitter);
+      c.beginPath();
+      c.moveTo(q[0],q[1]); c.bezierCurveTo(...q.slice(2));
+      c.lineWidth = weight*(0.35+random());
+      c.strokeStyle = inks[Math.floor(random()*inks.length)];
+      c.stroke();
+    }
+  }
+  function chips(x,y,w,h,n,light,dark,size=1) {
+    for (let i=0;i<n;i++) {
+      const u=x+random()*w, v=y+random()*h, r=(0.12+random()**4)*size;
+      E(u,v,r,r*(0.12+random()*0.52),random()<0.66?light:dark,random()*3);
+    }
+  }
+  // 两个尺度的色斑，避免缩小后只剩一层均匀的细噪声。
+  function mottling(w,h,span) {
+    const stride=Math.ceil(w/span)+1;
+    const values=new Float32Array(stride*(Math.ceil(h/span)+1));
+    for(let k=0;k<values.length;k++) values[k]=random()-0.5;
+    return (x,y)=>{
+      const u=x/span, v=y/span, i=Math.floor(u), j=Math.floor(v);
+      const s=u-i,t=v-j,p=j*stride+i;
+      return (1-t)*(values[p]*(1-s)+values[p+1]*s)
+              +t*(values[p+stride]*(1-s)+values[p+stride+1]*s);
+    };
+  }
+  // 干版颗粒和半像素内的纸纤维。装版结束后不再取样。
+  function print(grain,rough,opaqueCut) {
+    const w=c.canvas.width,h=c.canvas.height;
+    const im=c.getImageData(0,0,w,h), data=im.data;
+    const original = rough ? data.slice() : data;
+    const pits=rough && mottling(w,h,5);
+    const tint=rough && mottling(w,h,27);
+    for (let y=1;y<h-1;y++) {
+      let streak=0;
+      for (let x=1,i=(y*w+1)*4;x<w-1;x++,i+=4) {
+        if (!original[i+3] && !original[i-1] && !original[i+7]) continue;
+        const u=random(), v=random();
+        let j=i;
+        if (rough && u<rough) j+=v<0.5?(v<0.25?-4:4):(v<0.75?-4*w:4*w);
+        streak=streak*0.77+(random()-0.5)*0.23;
+        const patina=rough ? tint(x,y)*grain : 0;
+        const fibers=rough ? pits(x,y)*grain : 0;
+        const a=(random()+random()-1+streak*1.4)*grain+patina*0.72+fibers*0.88;
+        const fleck=fibers>grain*0.315 && v>0.78 ? (255-original[j])*0.31 : 0;
+        data[i]=original[j]+a+fleck;
+        data[i+1]=original[j+1]+a*0.96+fleck*0.93;
+        data[i+2]=original[j+2]+a*0.91+fleck*0.79-patina*0.33;
+        // 骑手切边在双倍分辨率上定版，手和靴边也不混入下层的新颜色。
+        data[i+3]=opaqueCut ? (original[j+3]>=118?255:0) : original[j+3];
+      }
+    }
+    c.putImageData(im,0,0);
+  }
+  function plate(draw,x,y,w,h,key,grain,rough) {
+    const sheet=document.createElement('canvas');
+    sheet.width=w*scale; sheet.height=h*scale;
+    c=sheet.getContext('2d',{willReadFrequently:true});
+    c.setTransform(scale,0,0,scale,-x*scale,-y*scale);
+    c.lineJoin='round'; c.lineCap='round';
+    seed=key;
+    draw();
+    print(grain,rough,draw===rider);
+    return () => stage.drawImage(sheet,x*scale,y*scale);
+  }
+
+  function background() {
+    c.fillStyle='#4369af'; c.fillRect(0,0,W,H);
+    const ochre='#aaae38', red='#e54b40';
+    P('M-18 304 Q31 272 59 234 L97 190 Q127 148 149 103 L171 51 Q180 16 183 -15 L319 -15 Q319 37 304 81 L282 146 Q245 232 187 293 L149 333 Q100 381 54 403 Q12 422 -20 413Z',red);
+    P('M408 -9 C413 22 431 51 452 63 Q482 84 513 80 L538 74 C580 58 600 22 604 -12Z',ochre);
+    P('M740 105 L685 115 Q622 129 560 152 L508 171 L420 207 Q389 221 368 240 C342 268 346 309 364 332 C382 357 417 368 452 355 L555 311 Q603 289 656 274 L688 264 L739 253Z','#efb9b3');
+    P('M-16 484 Q17 456 58 458 Q101 455 128 484 Q155 513 158 547 L158 577 Q151 623 129 656 C99 695 57 710 18 703 L-12 697Z',ochre);
+    P('M737 392 L685 403 Q654 413 623 417 L548 431 L462 440 Q421 443 413 451 C388 464 386 503 398 523 Q412 547 444 548 L516 544 Q615 537 661 523 L740 504Z','#b8b5da');
+    P('M742 657 Q690 659 661 670 L591 693 L516 722 Q433 753 413 778 C375 824 392 883 438 905 L485 928 L573 957 L646 988 L567 1026 L497 1056 Q427 1089 419 1120 Q398 1176 434 1214 C456 1239 490 1248 530 1234 L621 1197 L599 1263 L590 1298 L735 1298 L746 928 L720 883 Q691 853 653 841 L628 831 L737 797Z',ochre);
+    P('M-21 793 C6 769 45 771 70 796 Q96 820 91 851 L84 891 L73 941 Q62 986 69 1037 C73 1063 84 1085 100 1086 Q121 1089 151 1049 L196 991 Q218 961 242 951 C281 934 324 956 334 998 L340 1048 Q344 1112 378 1174 L415 1237 L456 1298 L304 1298 L274 1244 Q254 1206 241 1150 L214 1179 Q160 1233 89 1223 L60 1217 Q6 1200 -24 1158Z',red);
+    S('M48 883.2 L680 883.2','#151315',2.25);
+  }
+
+  const cream='#fff2cc', dark='#261827';
+  function brass(x,y,r) {
+    E(x,y+0.7,r+0.6,r+0.5,'#321814c4');
+    E(x,y,r,r,L(x-r,y-r,x+r,y+r,'#71341b','#fff0a5','#e0a044','#603311','#ffcf6c'),0,'#703e1e',0.45);
+    E(x-r*0.24,y-r*0.48,r*0.41,r*0.2,'#fff9cb',-0.4);
+  }
+
+  function rider() {
+    // 后衣袖与远手
+    P('M345 468 Q361 467 362 491 L377 536 L408 560 L403 573 L356 550 L335 504Z',L(345,522,373,512,'#12252d','#438379','#1c4141'));
+    P('M400 559 Q412 557 419 560 L427 570 Q425 575 412 570 L399 568Z','#612532');
+    // 马裤。前侧膝下的靴口盖住裤脚。
+    const pants=P('M306 537 Q333 536 354 548 L364 559 Q388 566 415 572 C432 577 443 583 438 601 L430 627 L401 621 L406 603 C379 603 361 605 340 601 Q311 598 309 572 Q303 555 306 537Z',
+      L(374,552,366,606,'#b3816c','#ebc599','#fff0d1','#dfba99','#fff2d8','#aa7365'),'#744b42',0.7);
+    clip(pants,()=>{
+      glaze(411,584,35,20,'#fffce4');
+      glaze(319,560,18,32,'#853923b5');
+      P('M297 562 Q318 544 354 559 Q338 551 327 538 L298 538Z','#5e322cb0');
+      P('M314 576 Q350 582 399 576 Q375 578 349 581Z M324 589 Q350 596 410 582 Q380 593 353 595Z M346 600 Q366 598 395 598 L415 593 L405 607Z M404 602 L434 592 L409 606 L431 603 L405 609Z','#985e50a1');
+      S('M314 579 Q351 588 414 576 M325 588 Q359 596 412 581 M374 600 Q413 592 428 594 M408 609 Q415 607 435 606','#fffde2b5',1.9);
+      S('M322 551 Q323 568 357 571 L416 575 Q437 580 434 593','#ae6448',1.4);
+      dash('M324 552 Q325 567 356 569 L414 573 Q435 578 436 592','#ffefd8',0.8,2,1.5);
+      hatch(367,578,90,60,-0.12,1.65,'#8a46393d',0.38);
+    });
+    P('M404 612 L431 617 C427 633 419 647 419 665 Q423 676 441 682 Q448 688 440 690 L411 688 L405 685 L405 689 L390 688 Q388 679 393 668 L397 653Z',
+      L(395,645,422,651,'#241321','#532a33','#804337','#291723','#160f19','#381e23'),dark,0.8);
+    P('M403 612 Q415 612 432 617 L428 631 Q412 625 399 627Z',L(400,621,430,625,'#54222c','#ba5737','#773022','#44131b'));
+    S('M403 613 Q415 613 432 618 M400 626 Q415 624 428 630','#efb56d',0.95);
+    P('M406 628 Q408 646 401 658 L399 664 L402 644Z M397 668 Q403 675 416 665 Q409 672 400 673Z M416 673 Q422 678 438 682 Q427 683 415 679Z','#f0cda8a6');
+    S('M396 664 Q406 670 414 663 M397 660 Q402 665 407 662 M393 679 Q407 681 416 673','#100e18',2.1);
+    P('M390 681 L405 682 Q425 688 443 685 L443 690 L410 689 L405 686 L405 690 L389 689Z','#160e18');
+    S('M393 687 L402 687 M413 687 L441 688','#c58458',0.85);
+    S('M394 672 Q406 677 418 669','#ab6e41',2.5); brass(403,674,2.4);
+    // 海绿色短上衣与收腰的明线
+    const coat=P('M330 449 Q313 461 304 479 C293 500 293 527 290 552 L307 549 L314 555 Q335 543 363 552 L358 524 Q354 490 358 469 L347 454Z',
+      L(296,499,360,510,'#c1d7ae','#71b0a3','#317675','#255650','#163e43','#6aa191'),'#314a46',0.7);
+    clip(coat,()=>{
+      glaze(322,472,34,25,'#ddf2c5a6');
+      P('M308 489 L317 514 L295 502 L311 521 L296 513 L315 531 L308 535 L300 522 Q308 539 336 538 L329 508Z','#17454c7d');
+      S('M299 495 Q293 511 318 529 M297 514 Q302 523 314 528 M294 540 Q305 530 321 537','#ceebc3a6',1.4);
+      for (let i=0;i<15;i++) {
+        const x=289+i*5.9;
+        S('M'+(x+17)+' 454 Q'+(x-4)+' 484 '+x+' 529 l-4 29','#e0e7bb50',0.9);
+      }
+      hatch(324,508,65,68,0.33,1.6,'#072f393e',0.55);
+      P('M290 537 L356 529 L359 537 L291 544Z','#173b42');
+      S('M293 543 L318 538 M333 459 Q349 468 356 495 L357 532','#ffe3a0',1.2);
+      P('M340 466 L347 484 L355 476 L347 503 L327 470Z','#10353d');
+      S('M328 466 L346 493 L351 483','#c8965e',1.7);
+      for(let i=0;i<4;i++) brass(353+i*0.8,493+i*12,1.9);
+    });
+    P('M335 437 L328 458 L352 470 L357 452Z',L(330,448,353,461,'#ab6650','#f3cb98','#a6634f'));
+    P('M327 447 Q344 463 358 459 L358 468 L350 473 L339 463 L320 459Z',L(345,451,337,469,'#571729','#d93e33','#772133','#e55232'));
+    S('M328 452 L352 467 L356 465 M323 457 L334 458','#f99862',1);
+    P('M328 456 Q319 467 295 460 L304 467 L296 469 Q315 472 333 459Z','#a5292c');
+    // 微微前倾的瓷偶侧脸
+    const face=P('M329 423 C334 406 360 405 369 418 L373 433 L372 437 Q375 442 379 445 Q378 447 373 447 L373 451 L371 453 Q373 460 366 462 Q355 462 345 455 Q339 451 337 446 L329 444Z',
+      R(361,432,28,'#fff9de','#f4d5ad','#cc886a','#773f39'),'#773927',0.55);
+    clip(face,()=>{
+      glaze(360,445,11,10,'#ce5446db');
+      glaze(365,451,7,9,'#fff6d18f');
+      P('M340 427 L368 422 L376 434 L346 431 L345 443Z','#7d332455');
+      S('M348 453 Q356 459 365 459 M372 438 L377 444','#fff3d1',1.2);
+      S('M359 432 Q365 429 368 433','#60362c',1.25);
+      P('M360 437 Q365 434 369 437 Q365 441 360 437Z','#fff6db');
+      E(366,437,1.7,2.1,'#311920'); E(366.6,436.5,0.65,0.6,'#fffdeb');
+      S('M359 436 Q365 435 369 437 M371 446 L374 446','#492624',0.8);
+      P('M366 451 L371 449 L375 451 L371 453Z','#ae3938');
+      S('M367 451 L373 451','#55202b',0.65);
+      E(358,442,2.5,1,'#fff7e2ae',0.2);
+    });
+    P('M327 419 Q349 410 354 426 L348 431 L346 443 L338 444 L334 450 C324 450 321 444 324 438 Q318 436 327 419Z',L(322,420,348,439,'#211620','#784029','#24141d'));
+    for (const [x,y,r] of [[327,432,5],[330,441,6],[339,434,7],[333,426,6],[345,428,5]]) {
+      E(x,y,r,r,R(x-2,y-1,r,'#ae6540','#55241c','#1d111a'));
+      S('M'+(x-3)+' '+(y+1)+' q0 -4 4 -4','#e3985b99',0.8);
+    }
+    E(345,440,4.2,5.7,'#e7a37d',-0.3,'#974431',0.7);
+    S('M345 442 Q341 436 346 438','#a46351',0.9); brass(345,445,1.8);
+    // 天鹅绒小礼帽
+    local(345,418,0.115,()=>{
+      P('M-23 -3 L-25 -26 Q-25 -34 -5 -34 Q16 -35 20 -29 L23 -2Z',L(-25,0,23,0,'#161421','#50505b','#222135','#0e1122','#343242'),'#130e1e',1);
+      E(-2,-29,22.7,4.4,L(-23,-32,21,-29,'#827a72','#383342','#1d1622'),0,'#8e7961',0.5);
+      S('M-20 -24 L-18 -11 M-17 -23 L-16 -12','#e7e2c24d',1.25);
+      P('M-24 -13 Q-1 -9 22 -13 L23 -4 Q-3 1 -23 -4Z',L(-22,-8,20,-8,'#6e1b1e','#f5703b','#a62a22','#571426'));
+      S('M-23 -13 Q-1 -9 22 -13','#f5bf65',1.2);
+      P('M-17 -5 Q-34 -13 -35 -29 Q-21 -24 -17 -5Z M-15 -8 Q-18 -23 -12 -31 Q-8 -18 -15 -8Z',L(-34,-22,-15,-16,'#fff5c7','#d29341','#fff2b3'));
+      S('M-32 -25 L-16 -5 M-13 -27 L-15 -6','#926331',0.7);
+      brass(-15,-7,3.7);
+      P('M-33 -4 Q-5 0 33 -5 Q40 -5 37 -1 Q31 5 -21 5 Q-39 4 -33 -4Z',L(0,-4,0,5,'#63525a','#28202b','#0c0e19'));
+      S('M-32 -3 Q-9 1 35 -4','#dfc58a',1.1);
+    });
+    // 手套压住缰环，袖口为独立剪片
+    S('M413 569 Q411 550 418 553 Q425 558 416 570','#44222b',2.1);
+    S('M414 562 Q413 552 419 554','#d39a65',0.85);
+    P('M387 554 L402 560 Q412 559 415 561 L423 566 L424 574 L418 578 L408 575 L403 573 L389 570Z',L(408,558,404,575,'#411425','#c65844','#882932','#391321'));
+    P('M401 564 Q409 561 414 564 L418 568 L416 570 L407 568Z','#a53e35');
+    S('M404 563 Q413 561 417 567 M420 568 L421 572 M416 570 L418 574 M412 570 L414 574','#e18a63',1);
+    const sleeve=P('M306 486 Q308 470 323 471 Q336 472 340 489 L350 526 Q356 535 375 546 L397 558 L388 573 Q363 567 338 550 Q324 544 320 532 L307 501Z',
+      L(310,523,346,507,'#17313f','#578c83','#8ebbae','#346467','#153540'),'#23363c',0.8);
+    clip(sleeve,()=>{
+      P('M342 521 Q352 536 397 555 L387 577 L329 548Z',L(363,542,352,562,'#2f6668','#87b5a0','#396563','#152937'));
+      hatch(349,521,86,74,-0.4,1.75,'#15363f69',0.52);
+      hatch(345,523,86,74,1.12,2.4,'#f5e2a046',0.65);
+      for(let i=0;i<4;i++) {
+        const d='M302 '+(495+i*8)+' q19 -11 46 -9';
+        S(d,'#123041',4.8); S(d,'#e3b565',1);
+      }
+      P('M321 532 L341 524 L328 534 L347 529 L336 537 L352 534 L340 546Z','#17354195');
+      S('M312 481 Q327 468 336 487 M325 533 L341 525 M340 543 L347 534 M343 546 Q363 551 378 560','#fff1b7ab',1.4);
+      P('M373 573 L385 548 L400 553 L391 579Z','#172438');
+      S('M376 571 L387 550 M386 574 L396 555','#e7b35c',1.9);
+      brass(383,565,1.8);
+    });
+  }
+
+  function lock(a,b,colors,n,inks) {
+    const [x,y,u,v,h,k,m,l]=a;
+    const [p,q,i,j,r,s,t,z]=b;
+    const d='M'+x+' '+y+' C'+[u,v,h,k,m,l]+' L'+[t,z]+' C'+[r,s,i,j,p,q]+'Z';
+    P(d,L((u+h)/2,(v+k)/2,(i+r)/2,(j+s)/2,...colors));
+    strands(a,b,n,inks,0.7,0.85);
+  }
+  function woodgrain(d,x,y,w,h,angle) {
+    clip(d,()=>{
+      local(x,y,angle,()=>{
+        for(let k=-h;k<h;k+=1.2+random()*1.9) {
+          let u=3+random()*11;
+          S('M'+[-w,k]+' c'+[w*0.7,-u,w*1.2,u,w*2,random()*7-3],
+            random()<0.55?'#6a241253':'#ffeda950',random()*0.8+0.22);
+        }
+        chips(-w,-h,w*2,h*2,w*h/14,'#f6dc9ba6','#3d160f80',1.9);
+      });
+    });
+  }
+
+  function lacquer() {
+    const wine='#411b14', umber='#632515', bone='#ffe6ab';
+    const gilt=['#55200f','#b14a16','#e18a32','#ffcf72','#c25c20','#712418','#3c1612'];
+    const hoof=L(0,794,0,842,'#19151b','#604032','#231620','#090e16');
+    const hair=(a,b,n=21)=>lock(a,b,['#733116','#e59c42','#ffedac','#ffd57c','#8b4019'],n,['#6e3318a8','#fff2bb9e','#fffbd9b0','#7d321478']);
+    // 远后腿折入腹下
+    const rear=P('M245 648 L303 674 Q309 699 282 719 L241 751 Q261 790 275 806 L286 813 L293 830 L282 841 L266 836 L260 821 L249 811 L213 765 Q201 752 216 730Z',
+      L(225,765,254,745,'#331816','#a14c22','#d88336','#77311d','#3c170e'),wine,1.2);
+    clip(rear,()=>{
+      P('M236 795 Q251 794 263 782 L292 829 L260 832Z',L(249,808,271,792,'#764432','#e9c98e','#a06a45'));
+      P('M260 816 L282 806 L303 836 L275 851Z',hoof);
+      S('M216 747 Q210 751 225 767 L253 800 M274 819 L280 835','#ffe498ae',2);
+    });
+    woodgrain(rear,256,745,112,96,0.94);
+    // 远前腿回勾
+    const backFore=P('M436 632 Q479 632 490 672 L510 721 L547 758 Q555 773 539 783 L486 809 L474 821 L451 831 L430 813 L447 798 L464 799 L518 764 Q483 746 448 717 L420 689Z',
+      L(480,745,519,703,'#441716','#9d451e','#de8535','#8a3313','#401213'),wine,1);
+    clip(backFore,()=>{
+      P('M476 782 Q488 793 501 810 L447 833 L420 801Z',L(456,788,476,825,'#833f29','#e6c98d','#a67d4d','#48261c'));
+      P('M454 792 L467 829 L447 840 L424 815Z',hoof);
+      S('M452 801 L437 813 M485 719 Q504 743 536 759 Q550 766 540 776','#f3bd69',2.2);
+    });
+    woodgrain(backFore,493,735,145,92,0.85);
+    // 尾巴由几绺方向相反的雕花组成
+    hair([224,610,155,527,64,649,27,571],[220,636,163,587,77,715,27,571],41);
+    hair([209,614,156,540,99,584,57,548],[217,631,158,552,90,626,57,548],24);
+    hair([205,619,142,586,95,660,42,632],[210,634,158,597,105,702,42,632],31);
+    hair([192,625,124,617,117,676,66,673],[198,634,140,634,119,692,66,673]);
+    // 连续的背线和颈脊
+    const body=P('M193 612 C225 570 262 580 301 586 Q350 593 385 586 C457 579 471 524 522 504 Q568 481 608 513 L606 572 C562 567 552 608 515 655 Q505 682 485 700 Q458 731 384 717 C335 711 292 690 256 696 L220 698 Q174 671 193 612Z',
+      L(368,565,358,721,'#501808','#a34a14','#f4ac48','#e5872e','#b54715','#74220e','#3b110b'),wine,0.95);
+    clip(body,()=>{
+      glaze(521,558,89,45,'#ffce69',-0.7);
+      glaze(412,665,121,55,'#ffd666',-0.1);
+      glaze(300,623,55,100,'#611609b3',0.14);
+      P('M444 606 C487 540 528 505 588 511 Q551 516 536 530 Q482 559 465 617Z',L(497,541,511,558,'#b3561c','#ffda79','#733218'));
+      P('M467 612 Q504 547 575 528 Q522 553 502 603 L486 632Z',L(501,560,525,585,'#ffe080','#ffa937','#af4618','#671708'));
+      P('M498 631 C541 606 530 556 586 546 Q551 563 524 627Z','#63230f9c');
+      S('M479 607 Q516 546 566 535 M492 624 L535 569 M301 689 Q355 703 375 704','#ffe399ba',2.3);
+      S('M491 614 Q516 599 536 556 M316 692 Q354 704 402 709','#63200fa6',1.35);
+      for (let i=0;i<27;i++) {
+        const x=492+random()*61;
+        E(x,557+(545-x)*0.73+random()*22,1+random()*2,1.2,'#ffeb9d80',-0.8);
+      }
+    });
+    woodgrain(body,385,634,270,166,-0.23);
+
+    // 后蹄向后蹬开。白袜和蹄铁均按同一条轮廓裁切。
+    const butt=P('M290 606 C248 560 195 583 181 622 Q174 640 183 670 L167 707 L145 729 L120 762 L80 787 L66 788 L55 799 L34 807 L30 831 L52 839 L68 820 Q78 820 83 808 L143 781 L173 754 Q187 750 196 735 Q235 713 261 706 Q281 695 283 665 Q299 638 290 606Z',
+      R(214,613,109,'#ffdd86','#f0a144','#be551d','#823012','#54140b'));
+    clip(butt,()=>{
+      P('M192 648 Q223 717 266 660 Q256 703 221 707 L171 747 L59 827 L23 824 L36 740Z',
+        L(124,752,149,788,...gilt));
+      glaze(202,617,22,36,'#fff3b6cc',0.64);
+      glaze(236,595,24,10,'#fff6bea1',-0.15);
+      P('M249 601 Q298 625 267 675 Q248 700 206 692 Q241 690 252 663 Q268 631 249 601Z',L(232,666,283,650,'#9d3b14','#ffbb4e','#7f250a'));
+      S('M181 654 Q203 706 248 679 M184 687 L165 725 L139 758 M243 593 Q212 584 193 615','#ffe593b5',2.4);
+      S('M183 663 Q209 706 246 685 M177 710 Q163 736 143 748','#49110e8c',2);
+      P('M87 766 Q137 770 126 805 L63 839 L32 832 L38 796Z',L(82,776,108,812,'#874e23','#ffe8ac','#fff2c3','#c59254','#69361d'));
+      P('M29 800 L56 797 L68 823 L50 845 L24 833Z',L(39,802,57,833,'#110f17','#47312b','#93674c','#28171a','#160f16'));
+      S('M54 797 L66 822 M32 807 L31 830 L54 837','#eaa952',1.9);
+      S('M45 813 L56 808 M77 795 L106 782','#fff0bdb0',2.4);
+      for(let i=0;i<40;i++) {
+        const a=random()*2.9, t=32+random()*17;
+        E(229+Math.cos(a)*t,636+Math.sin(a)*t,0.9+random()*2.8,1+random(),random()>0.2?'#fdd681a3':'#81281273',a);
+      }
+    });
+    woodgrain(butt,165,701,214,148,-0.69);
+    // 近肩和向前伸出的腕节
+    const fore=P('M420 612 Q462 579 490 610 C515 629 498 668 523 694 L548 718 L600 742 Q617 744 620 760 L643 784 L657 788 L678 810 L663 833 L640 816 L636 805 L608 779 L594 767 L531 754 L481 728 C462 721 431 719 417 690 Q395 644 420 612Z',
+      L(427,704,500,625,...gilt));
+    clip(fore,()=>{
+      glaze(458,634,47,62,'#ffc45b',0.12);
+      P('M467 692 Q513 659 552 704 L607 737 L598 771 L533 755 L479 729Z',L(525,702,509,747,...gilt));
+      P('M594 744 Q611 735 618 753 L667 789 L687 841 L641 816 L606 781Z',L(624,791,649,763,...gilt));
+      P('M624 761 Q619 779 603 783 L640 827 L675 804Z',L(622,806,649,773,'#56321c','#c18649','#ffe2a4','#fff3ba','#b67638'));
+      P('M631 810 L656 786 L689 809 L665 844Z',L(642,819,669,797,'#140f12','#4c2d22','#9b6245','#2d1e21','#180f16'));
+      S('M637 811 L657 790 M663 831 L677 810','#f2b967',2);
+      S('M646 813 L661 821 M624 781 L642 796 M527 720 L545 731 L585 746 M598 750 Q610 746 614 761','#fff0b5cc',2.6);
+      P('M442 606 Q467 591 486 621 Q455 601 432 639 Q417 676 465 703 Q411 694 416 645Z',L(417,621,453,671,'#752109','#ffe599','#f4982d','#652009'));
+      S('M430 681 Q413 651 444 621 Q467 603 487 625','#ffdc7f',2.2);
+      glaze(474,626,18,6,'#fffed7b3',0.6);
+      S('M465 697 Q485 686 484 657 Q501 692 526 709','#6e240b96',2.4);
+    });
+    woodgrain(fore,526,710,199,103,0.8);
+    for (const [x,y] of [[229,638],[459,656]]) {
+      E(x,y,13,13,'#882d1291',0,'#ffc466',1.5);
+      E(x,y,10,10,'#4b1b13'); brass(x,y,8.7);
+      S('M'+[x-4,y+3]+' l8 -6','#522f1a',1.7);
+    }
+
+    // 镂金鞍毯和皮革搭带
+    const rug=P('M280 581 Q347 595 414 576 L430 682 Q394 697 368 692 Q320 677 269 663 Q281 623 280 581Z',
+      L(292,576,395,690,'#12252d','#287270','#0a383e','#0f1d29'),wine,1.3);
+    clip(rug,()=>{
+      hatch(353,643,145,103,0.84,6,'#abc2a14c',0.72);
+      hatch(353,643,145,104,-0.84,6,'#e7c58b4a',0.7);
+      S('M288 583 Q291 616 280 658 Q318 664 369 683 Q398 689 429 672','#ffd470',12);
+      S('M288 583 Q291 616 280 658 Q318 664 369 683 Q398 689 429 672','#a5261c',8);
+      dash('M288 583 Q291 616 280 658 Q318 664 369 683 Q398 689 429 672','#ffe084',2.9,1,5);
+      for (let i=0;i<6;i++) {
+        const x=296+i*17,y=651+i*5;
+        P('M'+[x,y]+' l-3 -7 l6 -4 l2 7Z','#eeb454');
+      }
+      local(338,628,0.15,()=>{
+        for(let i=0;i<12;i++) {
+          c.rotate(tau/12); P('M0 -8 L-3 -14 L0 -23 L3 -14Z',i%2?'#eab44f':'#fff0a5');
+        }
+        E(0,0,10,10,'#a1201c',0,'#ffda82',1.5); brass(0,0,5.2);
+      });
+      P('M367 587 L383 589 L375 703 L361 703Z',L(361,661,380,662,'#6c170d','#e25c28','#8d150e','#3b0e0c'));
+      dash('M371 593 L365 694',bone,1.1,2,3);
+    });
+    P('M278 579 Q295 572 314 581 L408 580 Q428 564 440 575 Q439 594 408 603 Q353 616 305 596 Q280 596 278 579Z',
+      L(344,579,342,609,'#4f0e0c','#de5329','#a52314','#380d0b'),wine,1);
+    S('M281 583 Q317 610 398 600 Q428 597 438 578','#ffcc64',2.6);
+
+    // 颈部逐片翻卷的鬃毛
+    for(let i=0;i<9;i++) {
+      const x=462+i*14,y=581-12*i+0.44*i*i;
+      hair([x,y-4,x-22,y-9,x-47,y-11,x-67,y+6],
+           [x+6,y+4,x-24,y+18,x-42,y+2,x-67,y+6],14);
+    }
+    hair([574,515,515,452,465,537,419,507],[579,517,542,494,473,579,419,507],35);
+    hair([574,504,522,466,482,516,459,476],[578,520,531,482,477,542,459,476],25);
+    // 耳、颊与吻部
+    P('M578 514 Q564 489 578 467 Q593 491 589 511Z',L(572,480,589,483,...gilt),wine,0.8);
+    const head=P('M556 531 Q558 503 581 499 Q609 496 625 516 L646 541 Q654 548 671 555 Q683 562 686 576 Q682 593 674 595 L663 595 Q659 605 646 597 L627 580 L608 569 C571 582 548 563 556 531Z',
+      L(638,526,591,584,'#63240d','#e6812b','#ffd375','#ce6720','#a34311','#4e180b'),wine,1);
+    clip(head,()=>{
+      glaze(582,533,36,35,'#ffe183');
+      P('M600 501 Q624 517 629 538 L661 568 L675 586 L683 558 L629 502Z',L(636,525,625,537,'#b76e33','#f4d290','#fff2c4','#ffd993'));
+      P('M644 594 Q657 575 660 561 Q674 554 685 572 L692 600 L657 607Z',L(676,561,652,599,'#421716','#a95828','#643221','#290f17'));
+      S('M624 574 Q641 581 661 589 Q674 595 683 580','#31131a',2.6);
+      S('M647 589 Q657 600 664 594 M633 548 L652 565 M565 540 Q566 560 581 561','#ffdf89',2);
+      E(671,573,7.2,4.5,'#f3bb67',0.87);
+      E(672,574,6.3,3.6,'#2c1113',0.78);
+      E(671,571,2.5,1.25,'#fff0c9',0.65);
+      glaze(571,517,14,7,'#fffac9b0',-0.77);
+    });
+    woodgrain(head,619,554,98,78,0.61);
+    P('M561 516 Q548 509 545 475 Q571 486 580 508Z',L(548,505,569,490,...gilt),wine,0.7);
+    P('M551 483 Q554 502 571 509 Q565 492 551 483Z','#702218');
+    S('M552 490 L565 506','#fab64b',1.55);
+    hair([584,499,608,480,631,515,644,503],[581,505,608,499,624,535,644,503],17);
+    P('M589 530 Q598 512 618 526 Q611 545 589 530Z','#401510');
+    E(604,528,8.6,7.6,'#fbe7a8',0.24);
+    E(606,528,7.3,7.4,R(607,532,7,'#943c15','#190d13','#060a0d'));
+    E(609,525,2.4,2.15,'#fffbea');
+    S('M589 523 Q604 512 617 524 M594 535 Q605 544 614 534',umber,1.4);
+    S('M591 521 Q603 512 615 522','#ffde87',1.7);
+    const harness='M588 497 Q566 519 577 569 M580 543 Q618 551 648 582 M636 579 Q644 562 659 552';
+    S(harness,'#46171a',10); S(harness,'#bc241b',7.5);
+    dash(harness,'#ffbf57',1.05,2,2);
+    E(575,539,13,13,'#702014',0,'#f9c758',2);
+    brass(575,539,9.6);
+    E(575,539,4,4,'#a62218'); brass(643,579,5.6);
+    E(637,587,8,8,null,0,'#582b1e',3.5);
+    E(637,587,8,8,null,0,'#ffce63',1.7);
+    S('M631 589 C573 630 487 607 417 564','#40131a',4);
+    S('M631 588 C573 629 487 606 417 563','#d27839',1.35);
+  }
+
+  function machine() {
+    const navy='#071d38', mid='#174d70', cyan='#7cdbdf', white='#daf8ef', copper='#efb563';
+    const enamel=['#061629','#0c3254','#247899','#1d5b83','#092440'];
+    function panel(d,paint,lines=true) {
+      const path=P(d,paint,navy,2.3);
+      if(lines) clip(path,()=>{
+        hatch(354,658,360,248,0,9,'#a6eaff55',0.47);
+        hatch(354,658,249,365,Math.PI/2,9,'#bce7fe50',0.5);
+      });
+      S(path,white,1.13);
+      return path;
+    }
+    function screw(x,y,r=3) {
+      E(x,y,r+0.6,r+0.6,navy,0,cyan,0.7);
+      E(x,y,r*0.8,r*0.8,L(x-r,y-r,x+r,y+r,white,cyan,mid));
+      S('M'+[x-r*0.6,y-r*0.4]+' l'+[r*1.2,r*0.8],navy,0.9);
+    }
+    function gear(x,y,r,n,col,angle=0) {
+      local(x,y,angle,()=>{
+        const rim=new Path2D();
+        for(let k=0;k<n;k++) for (const [f,l] of [[0,0.85],[0.24,0.85],[0.31,1],[0.79,1],[0.85,0.85]]) {
+          const a=tau*(k+f)/n;
+          rim.lineTo(Math.cos(a)*r*l,Math.sin(a)*r*l);
+        }
+        rim.closePath();
+        P(rim,col,navy,0.9);
+        E(0,0,r*0.69,r*0.69,navy,0,white,0.65);
+        for(let i=0;i<6;i++){
+          c.rotate(tau/6);
+          S('M0 0 L0 '+(r*0.72),col,r*0.14);
+        }
+        E(0,0,r*0.32,r*0.32,col,0,navy,0.95);
+        screw(0,0,r*0.16);
+      });
+    }
+    function dial(x,y,r,count) {
+      E(x,y,r,r,navy,0,white,1.45);
+      E(x,y,r-3,r-3,mid,0,cyan,0.8);
+      E(x,y,r*0.71,r*0.71,navy,0,white,0.6);
+      local(x,y,0,()=>{
+        for(let i=0;i<count;i++){
+          c.rotate(tau/count);
+          S('M0 '+(r-4)+' V'+(r*(i%4?0.82:0.73)),i%4?cyan:white,i%4?0.6:1.25);
+        }
+      });
+      gear(x,y,r*0.69,16,copper);
+    }
+    function hinge(x,y,r) {
+      E(x,y,r,r,navy,0,white,1.5);
+      E(x,y,r*0.78,r*0.78,L(x-r,y,x+r,y,navy,mid,navy),0,cyan,0.8);
+      brass(x,y,r*0.48);
+      S('M'+[x-2,y+2]+' l4 -4',navy,1.4);
+    }
+    function piston(x,y,x1,y1,r) {
+      const len=Math.hypot(y1-y,x1-x);
+      local(x,y,Math.atan2(y1-y,x1-x),()=>{
+        const a=len*0.53;
+        P('M0 '+(-r*0.6)+' H'+len+' v'+(1.2*r)+' H0Z',L(0,-r*0.6,0,r*0.6,mid,white,'#488ca2',navy),navy,2);
+        P('M0 '+(-r)+' H'+a+' v'+(r*2)+' H0Z',L(0,-r,0,r,navy,'#337996',mid,navy),cyan,1);
+        for(let k=7;k<a;k+=4) S('M'+[k,-r+1]+'v'+(2*r-2),cyan,0.7);
+        S('M'+[a,-r]+'v'+(2*r),copper,3.4);
+        S('M4 '+(-r*0.53)+'H'+(len-4),white,0.7);
+      });
+    }
+    function shoe(d,detail) {
+      panel(d,L(0,792,0,882,'#143957','#09172a','#194167'),false);
+      S(detail,copper,3.2); dash(detail,navy,1,1,3.2);
+    }
+    // 两根深色的远侧连杆
+    panel('M232 643 L283 654 L315 716 L263 770 L242 759 L268 711 L243 695Z',navy);
+    piston(292,714,253,761,10); piston(253,761,319,857,12);
+    hinge(293,715,14); hinge(253,761,13);
+    shoe('M302 855 L324 845 L336 859 L351 864 L363 880 L319 881 L317 871Z','M321 877 L358 877');
+    hinge(319,855,9);
+    panel('M462 639 L507 635 L529 698 L613 726 L608 752 L506 734 L480 713Z',navy);
+    S('M489 672 L515 718 L599 738',cyan,1.4);
+    piston(512,714,605,738,9); piston(605,738,588,809,8);
+    hinge(605,738,14); hinge(513,715,12);
+    shoe('M577 799 L596 810 L590 821 L590 842 L580 848 L555 825 L572 815Z','M561 825 L581 843');
+    hinge(586,809,8);
+
+    // 散开的钢丝尾
+    for(let i=0;i<12;i++) {
+      const t=i/11;
+      const path='M210 '+(597+t*28)+' C141 '+(643-70*t)+' 106 '+(539+t*110)+' '+(32+12*Math.sin(i*2.52))+' '+(605+t*75);
+      S(path,navy,7.5); S(path,i%4?mid:copper,4.2); S(path,i%4?cyan:cream,1);
+    }
+    panel('M216 597 L172 597 Q162 610 168 629 L212 633Z',mid);
+    for(let i=0;i<6;i++) S('M'+(172+i*5)+' 599 q-7 14 -3 29',white,1.1);
+
+    // 颈背上的层叠钢片与脊椎
+    for(let i=0;i<11;i++) {
+      let x=433+i*13,y=603-17.6*i+0.87*i*i;
+      local(x,y,(i-4)*0.075,()=>{
+        panel('M5 6 L-45 -25 L-20 -25 L-16 -34 L18 -17 L20 5Z',L(-32,-29,7,0,'#3887a6',navy),false);
+        S('M-29 -21 L-9 -13 L-8 -22 L6 -16',cyan,1);
+        screw(0,-10,2.2);
+      });
+    }
+    const shell=panel('M188 619 Q204 576 262 582 L311 589 Q369 595 413 581 L451 562 Q510 490 557 492 L604 512 L599 575 L569 582 L539 624 L503 688 L468 723 Q404 745 303 703 L243 674Z',
+      L(350,562,374,728,...enamel));
+    clip(shell,()=>{
+      hatch(390,739,260,48,0.3,3,'#9fdef282',0.8);
+      S('M220 595 L290 599 L310 614 L414 607 L462 578 L493 540 L550 515 M278 676 Q389 732 452 716 L488 673',white,1.1);
+      dash('M224 601 L293 606 L309 621 L421 613 L475 576',white,1.4,3.2,4);
+      P('M275 609 L389 618 L410 698 Q374 715 288 679Z',navy,cyan,1.5);
+      gear(336,659,41,23,copper,0.3); gear(383,679,16,10,cyan);
+      gear(290,637,16,12,white); gear(376,629,15,11,cyan);
+      S('M265 624 L298 674 L394 700 L417 663',navy,10);
+      S('M265 624 L298 674 L394 700 L417 663',white,1.5);
+      for(let i=0;i<6;i++) screw(304+16*i,676+4.1*i,2.5);
+      P('M458 605 L523 528 L579 517 L551 558 L503 641Z',navy,white,1.3);
+      for(let i=0;i<8;i++) S('M'+[487+7*i,574-6.1*i]+' l18 20','#4488a5',3);
+      piston(466,612,549,534,9);
+      S('M488 636 L560 550 L576 547 M506 630 L563 558 L574 557',copper,1.7);
+    });
+    panel('M275 580 L301 587 Q364 602 411 575 L429 586 L393 609 L309 610 L279 598Z',navy,false);
+    S('M284 590 L311 605 L387 605 L416 584',copper,2.4);
+    // 近侧曲柄，后肢负重
+    panel('M189 604 Q207 583 240 586 Q275 587 294 625 L292 666 L282 700 L249 735 L191 774 L170 766 L171 745 L210 697 L186 675 Q161 640 189 604Z',
+      L(186,603,275,695,...enamel));
+    S('M180 637 L191 613 L212 597 L246 595 L272 610 L283 631 L281 670 L256 708 L189 759 L207 720 L226 703',white,1);
+    S('M226 676 L239 703 L186 755 M246 678 L256 701',cyan,3);
+    piston(257,707,183,757,9); piston(183,757,209,836,11);
+    S('M176 762 Q167 789 203 840',copper,2.3);
+    dial(231,638,44,72); hinge(256,707,13); hinge(183,757,14);
+    shoe('M201 829 L220 831 L233 844 L245 849 L261 867 L217 867 L216 856 L204 851Z','M219 863 L254 863');
+    hinge(210,836,9);
+    panel('M409 675 L421 616 L462 582 L497 610 L509 659 L487 717 L535 754 L523 778 L441 735 L419 710Z',
+      L(417,673,502,695,...enamel));
+    S('M419 683 L428 624 L455 598 M467 599 L489 618 L502 657 L479 712 M438 688 L452 724 L498 753',white,1.6);
+    dial(460,650,39,56);
+    piston(461,712,527,763,12); piston(527,763,456,806,9);
+    S('M534 775 L470 814 L449 811',copper,2);
+    shoe('M464 797 L464 815 L441 818 L426 828 L412 793 L436 792 L446 802Z','M418 797 L428 823');
+    hinge(460,711,13); hinge(527,763,14); hinge(456,807,9);
+    for(const [x,y] of [[200,605],[219,691],[267,605],[436,616],[488,688],[489,626],[450,605],[423,685]]) screw(x,y);
+
+    // 分开的口衔、复眼与黄铜轴心
+    panel('M563 510 L555 477 L557 463 L578 481 L585 501 L595 469 L603 492 L597 517Z',navy);
+    S('M560 474 L573 495 L572 506 M596 483 L594 502',cyan,1.7);
+    panel('M535 533 L559 500 L595 497 L621 516 L635 545 L671 582 L670 602 L658 616 L642 609 L625 594 L579 578 L548 576 L532 556Z',L(615,514,566,583,...enamel));
+    panel('M561 511 L593 505 L617 520 L631 552 L655 575 L638 588 L613 567 L579 562 L558 546Z',mid,false);
+    S('M594 555 L623 558 L645 580 M584 566 L619 575 L635 591 M621 542 L615 522 L594 515',cyan,1.4);
+    S('M585 573 L622 586 L649 607 L658 608 L667 599',navy,5);
+    S('M584 572 L623 585 L650 606 L662 604',white,1.2);
+    S('M636 593 L657 576 M642 598 L662 580',copper,2.6);
+    dial(563,541,24,32);
+    P('M584 532 Q596 519 611 531 L602 544 L589 542Z',navy,white,1.2);
+    E(598,533,7,7,copper); E(599,533,4,4,navy); E(601,531,1.6,1.6,white);
+    E(658,592,5,8,navy,-0.48,cyan,1.7);
+    S('M546 517 L526 535 L544 567 M546 576 L510 622',cyan,1.4);
+    for(const [x,y] of [[588,511],[617,551],[540,550],[635,582],[655,607],[574,571]]) screw(x,y,2.6);
+    S('M582 578 Q526 600 417 565',navy,3.4);
+    S('M582 578 Q526 600 417 565',white,0.96);
+  }
+
+  function anatomy() {
+    const ink='#471622', shadow='#62131b', red='#b52826', pulp='#f5e6c9';
+    const bone=['#715042','#c6a88d','#fff7dd','#efe2bf','#967562'];
+    const meat=['#641221','#ad2022','#ea5943','#cc342a','#861b21','#491320'];
+    const contour=(d,w=1)=>S(d,'#4e1f23d0',w);
+    function fiber(a,b,n=22,light=false) {
+      lock(a,b,light?['#732027','#db5443','#ffc89c','#e37d62','#922528']:meat,n,
+        ['#490b1c86','#ffdfb173','#ffd4ae93','#54121cbd','#8d131b9e'],0.72,1.4);
+    }
+    function fascia(a,b,n=13) {
+      lock(a,b,bone,n,['#fff7dfaf','#55222376','#f2b69c9e'],0.68,0.8);
+    }
+    function skeleton(d,detail,x,y,angle) {
+      const path=P(d,L(x-13*Math.cos(angle),y-13*Math.sin(angle),x+13*Math.cos(angle),y+13*Math.sin(angle),...bone),ink,1.1);
+      clip(path,()=>{
+        hatch(x,y,97,114,angle+0.55,2.6,'#6b2a263e',0.65);
+        chips(x-80,y-90,160,180,570,'#fff8dcbb','#582d2488',1);
+      });
+      contour(detail,0.95);
+    }
+    function hoof(d,x,y,a) {
+      const path=P(d,L(x-14,y-7,x+12,y+6,'#2d181d','#ad8b6f','#efe0bb','#aa9074','#523938'),ink,1);
+      clip(path,()=>hatch(x,y,41,36,a,2.1,'#331521b0',0.85));
+    }
+    // 后侧的屈腿和下探的远前蹄
+    P('M222 643 Q275 623 309 681 L296 708 L211 753 L239 790 L226 797 L182 758 Q177 746 191 736 L217 705Z',L(227,676,271,737,...meat),ink,1.2);
+    fiber([297,668,310,701,243,722,202,751],[279,685,271,718,243,725,202,751]);
+    fiber([252,691,236,717,196,727,191,747],[280,689,239,726,215,725,191,747],16);
+    skeleton('M194 740 Q199 750 207 749 Q214 751 214 758 L247 792 Q259 795 254 805 L260 815 L244 821 L238 805 L208 773 Q202 770 195 771 L186 757Z',
+      'M192 750 L200 762 L210 760 M238 798 L249 798 L249 808 L242 806 M204 762 L239 798',226,785,-0.73);
+    hoof('M242 816 L257 810 L274 819 L267 840 L241 833Z',255,821,1.1);
+    P('M441 622 Q482 620 499 661 L496 704 L546 765 L529 780 L484 745 Q456 724 441 694Z',ink);
+    fiber([478,630,518,656,485,690,500,717],[464,632,464,681,474,702,500,717],27);
+    fiber([458,686,489,684,515,745,542,766],[455,687,451,722,505,749,531,779],30);
+    fascia([481,702,504,718,523,751,541,768],[481,702,511,714,536,748,545,764]);
+    skeleton('M530 762 Q538 753 545 760 Q546 770 552 770 L550 777 L581 815 Q593 817 591 829 L602 842 L588 849 L574 833 Q565 832 567 823 L536 788 Q526 789 525 778Z',
+      'M530 768 L540 774 L549 770 M529 779 L545 781 L575 819 M570 824 L582 822 L587 831 L578 834 M584 838 L595 837',559,797,-0.67);
+    hoof('M584 844 L600 836 L620 847 L617 855 L590 862Z',600,850,1.3);
+
+    // 尾部的骨节与细小肌束
+    P('M228 598 Q180 592 122 617 Q76 637 29 625 Q42 647 106 642 Q157 631 211 626Z',pulp,ink,1);
+    fiber([220,600,160,589,82,655,31,627],[216,618,168,598,108,658,31,627],18);
+    S('M207 611 Q175 607 114 630 Q71 646 38 632',ink,5.5);
+    S('M207 611 Q175 607 114 630 Q71 646 38 632',pulp,4.2);
+    dash('M207 611 Q175 607 114 630 Q71 646 38 632',ink,5,0.45,6);
+
+    const body=P('M183 613 Q205 575 253 580 L301 586 Q375 596 422 578 Q493 559 555 549 L585 555 L588 609 Q536 613 501 658 Q489 708 457 722 C404 742 342 701 291 694 Q251 701 219 688 Q173 676 183 613Z',
+      L(382,581,362,713,...meat),ink,1.1);
+    clip(body,()=>{
+      fiber([263,586,328,599,356,627,412,716],[262,593,296,673,359,716,412,716],64);
+      fiber([255,592,273,630,312,682,392,713],[255,592,271,667,278,697,392,717],32);
+      fascia([238,585,274,616,254,659,318,696],[247,584,285,600,262,644,318,696],21);
+      fiber([297,667,355,701,404,711,450,715],[291,669,327,704,421,757,450,715],42);
+      // 肋骨的反白版与偏移的阴影
+      P('M297 596 Q349 596 421 611 Q423 667 380 692 Q318 664 297 596Z',L(353,602,341,691,'#3e111a','#872320','#b94936','#591d1d'));
+      hatch(375,646,77,34,-0.77,3,'#45111965',0.9);
+      for(let i=0;i<9;i++){
+        const x=300+13.5*i, y=634+i*7.7;
+        const rib='M'+[x,600+i*0.7]+' Q'+[x-5+i*1.6,614+4*i,x-18+0.52*i*i,y];
+        S(rib,'#59131d',10.6); S(rib,'#d27752',8.2); S(rib,pulp,6.25);
+        S(rib,'#fff8db',2.6); dash(rib,'#5c242350',6.8,0.46,3);
+      }
+      fascia([269,586,321,590,392,585,444,580],[277,595,320,603,403,638,444,580],24);
+      fiber([405,594,436,639,418,684,391,699],[422,593,447,653,424,693,391,699],25);
+      fiber([425,593,498,560,525,539,598,549],[425,601,495,620,564,586,605,566],37);
+      fascia([414,587,479,555,571,534,604,554],[414,593,475,572,569,537,604,557]);
+      fiber([439,597,472,578,529,579,586,558],[434,600,490,608,565,603,586,558],32);
+      fiber([466,636,477,594,512,600,590,576],[476,650,519,642,506,607,590,587],27,true);
+      fiber([490,661,515,613,568,596,589,589],[490,661,549,638,567,615,590,607],19);
+      S('M488 639 Q522 613 591 592','#fabc94',2.5);
+      contour('M475 607 Q512 613 570 586 M520 615 Q549 606 575 604 M266 672 Q304 707 387 713');
+      chips(194,541,389,191,2600,'#ffedc574','#57112574',1.4);
+    });
+    // 股部肌肉与后伸的跗关节
+    const rump=P('M270 587 Q208 560 178 611 Q167 632 178 664 Q173 681 148 699 L131 703 Q119 708 116 718 L137 737 L203 712 Q252 727 283 682Z',L(202,595,238,715,...meat),ink,1);
+    clip(rump,()=>{
+      fiber([260,588,204,550,159,620,181,685],[260,588,235,625,189,603,181,685],49);
+      fiber([258,587,184,608,218,655,153,709],[258,587,279,643,198,704,153,709],58);
+      fiber([262,592,266,642,222,693,159,712],[256,589,258,676,274,673,159,712],32,true);
+      fiber([254,594,266,642,255,688,224,716],[268,594,314,659,264,717,224,716],33);
+      fascia([258,589,267,629,286,658,275,685],[271,590,306,619,290,665,275,685]);
+      fiber([229,678,189,686,143,700,118,712],[227,689,196,715,170,730,134,733]);
+      fascia([182,659,181,690,145,692,121,708],[183,658,196,681,153,705,121,718]);
+      contour('M244 597 Q197 623 191 667 M254 620 Q242 658 202 681 M222 711 L245 693 M142 722 L210 696');
+    });
+    skeleton('M137 702 L147 709 L145 725 Q142 733 130 730 L121 737 Q112 732 108 735 L69 747 Q63 756 54 754 L49 769 L33 766 L37 748 Q34 736 49 733 L106 718 L113 706Z',
+      'M122 706 L128 715 L124 725 L113 727 L116 718 L109 715 M127 728 L143 714 M113 731 L58 744 M43 740 L56 738 L61 749 L46 753 L42 747 M37 759 L50 761',85,737,1.36);
+    fascia([128,709,99,713,68,726,46,730],[127,719,94,718,86,736,46,736]);
+    hoof('M33 762 L52 766 L58 784 L35 791 L26 778Z',42,775,1.69);
+
+    // 近肩、肱骨外肌和着地的前蹄
+    P('M420 582 Q449 569 466 583 Q507 608 500 655 Q492 695 456 729 L409 790 L385 785 L409 728 Q405 642 420 582Z',L(403,653,493,679,...meat),ink,0.75);
+    fiber([422,584,437,567,495,602,497,659],[422,584,453,605,454,623,497,659],37);
+    fiber([425,581,445,630,437,652,481,680],[425,581,406,619,412,682,481,680],47);
+    fascia([424,587,441,627,441,649,477,674],[428,584,461,617,446,642,477,674],12);
+    fiber([421,604,381,646,411,702,445,725],[423,609,422,679,477,642,445,725],47);
+    fiber([498,650,498,680,459,711,427,756],[498,650,472,701,422,677,427,756],32,true);
+    fascia([404,659,402,708,409,724,394,763],[407,672,434,706,408,750,394,763]);
+    fiber([450,692,423,690,422,743,389,788],[462,695,459,732,420,773,396,792],34);
+    fascia([460,712,453,722,440,756,400,793],[464,709,442,756,444,759,405,797],16);
+    contour('M432 602 Q436 642 457 661 M428 645 Q419 674 445 687 M454 724 L401 788 M488 664 Q466 689 456 705');
+    skeleton('M388 774 L398 778 L411 788 Q412 795 401 802 L386 849 Q390 856 384 860 L391 867 L375 874 L364 860 L363 848 L380 797 Q375 791 381 785Z',
+      'M382 789 L399 796 L404 785 M384 781 L390 792 L384 800 L394 804 L381 843 M388 803 L372 850 M365 851 L380 847 L384 856 L374 861 L366 857 M375 867 L386 862',386,822,0.34);
+    fascia([408,777,422,785,389,842,390,858],[405,785,404,809,389,836,384,850]);
+    hoof('M370 868 L392 862 L408 870 L413 881 L373 881Z',390,874,1.05);
+    S('M374 879 L409 879',ink,2.2);
+
+    // 面颅与咬肌，远耳在后
+    P('M589 557 L580 518 Q594 526 600 552 L622 521 L614 563Z',ink);
+    fascia([599,552,599,542,617,520,622,518],[603,559,617,551,619,533,622,518]);
+    const head=P('M563 562 Q568 541 595 542 Q622 544 637 567 L655 585 L678 598 Q695 611 686 625 L678 633 L665 632 L655 636 L627 620 L597 614 Q575 611 559 589Z',L(621,560,594,616,...bone),ink,1.2);
+    clip(head,()=>{
+      fiber([574,545,563,579,585,607,625,617],[590,535,590,578,612,585,625,617],36);
+      fiber([569,549,550,599,604,626,656,625],[574,557,576,592,609,608,656,625],28,true);
+      fiber([604,553,632,550,643,591,679,599],[610,555,615,578,644,615,678,616],29);
+      fascia([604,576,624,582,641,612,674,620],[605,579,633,615,642,613,674,624]);
+      fiber([602,597,625,616,644,606,674,631],[604,602,634,624,641,615,666,634],17);
+      P('M606 544 Q629 551 657 583 L681 597 L678 607 L642 590 L627 573 L604 559Z',pulp);
+      hatch(647,566,53,15,0.63,2.2,'#78282194',0.57);
+      E(677,614,10.7,8.1,red,0.75,shadow,1);
+      E(679,615,6,4.1,ink,0.84); E(680,615,4,2,'#160e17',0.93);
+      S('M634 610 Q675 634 684 624',ink,2.3);
+      S('M639 615 Q662 628 669 627',pulp,1.6);
+    });
+    P('M597 560 Q611 548 627 564 L620 577 Q603 578 597 560Z',shadow,pulp,2.9);
+    E(613,565,10,6.5,ink,0.12);
+    E(614,565,6.5,6.2,'#c69153'); E(615,565,4.8,5.4,'#16121b');
+    E(617,563,1.7,1.6,'#fffae1');
+    S('M600 558 Q609 550 623 559 M613 579 L623 581',ink,1.25);
+    fiber([580,553,559,551,542,531,537,514],[595,552,579,529,557,525,537,514],23);
+    S('M544 520 L579 545',pulp,1.8);
+  }
+
+  function origami() {
+    // 每个面以第一条边为折轴，按离折轴最远的顶点求纸面明暗。
+    const paper=['#d2beb6','#fff8df','#fffdf0'];
+    const frost=['#9299aa','#dbe7e1','#fff8eb'];
+    const white=['#fffef3','#fff8df','#ead7c6'];
+    const blue=['#72718b','#a5bac6','#c9d2cc'];
+    const lilac=['#63516d','#988a9f','#cac0c8'];
+    const deep=['#3e314d','#716077','#9e8896'];
+    const peach=['#bc6451','#f1a07e','#ffddab'];
+    const gold=['#995628','#fcc461','#ffe295'];
+    const rim='#fff9e9';
+    function fold(colors,points,ruled=false) {
+      const [x,y,u,v]=points;
+      const k=Math.hypot(v-y,u-x);
+      const a=(v-y)/k, b=(x-u)/k;
+      let distance=0;
+      for(let i=4;i<points.length;i+=2) {
+        const m=(points[i]-x)*a+(points[i+1]-y)*b;
+        if(Math.abs(m)>Math.abs(distance)) distance=m;
+      }
+      const d='M'+points.join(' ')+'Z';
+      const path=P(d,L(x,y,x+distance*a,y+distance*b,...colors),'#604b601f',0.9);
+      if(ruled) clip(path,()=>{
+        const theta=Math.atan2(v-y,u-x)+0.24;
+        hatch(x,y,238,158,theta,4.75,'#6440634c',0.58);
+        hatch(x,y,238,158,theta+1.57,19,'#8541693f',0.52);
+      });
+      S('M'+[x,y]+' L'+[u,v],rim,0.87);
+    }
+    // 扇形尾部
+    fold(lilac,[225,613,89,594,34,539,146,565]);
+    fold(paper,[207,607,29,547,105,552,145,566]);
+    fold(white,[215,612,116,568,72,519,164,563]);
+    fold(frost,[164,563,215,612,136,559,72,519],true);
+    fold(peach,[201,614,99,583,46,583,119,609]);
+    fold(paper,[213,619,48,577,89,601,153,624]);
+    fold(blue,[190,618,129,610,65,581]);
+    fold(white,[216,616,86,599,54,616,150,629]);
+    // 折起的远侧腿
+    fold(lilac,[237,655,308,661,321,701,255,753,237,746,268,705]);
+    fold(deep,[321,701,237,746,267,701],true);
+    fold(blue,[241,739,307,767,348,778,330,801,252,764,237,746]);
+    fold(lilac,[252,764,335,793,244,745]);
+    fold(deep,[333,773,358,781,347,805,325,799]);
+    fold(peach,[338,787,358,781,347,805]);
+    fold(blue,[441,629,501,648,520,687,583,708,595,731,556,736,475,708],true);
+    fold(lilac,[475,708,583,708,555,735]);
+    fold(deep,[559,724,583,708,642,781,626,796,608,768]);
+    fold(frost,[583,708,608,768,643,791,621,749]);
+    fold(peach,[620,782,642,769,662,791,650,804]);
+    fold(deep,[620,782,650,804,639,809]);
+    // 白色背折和腹线
+    fold(frost,[181,630,247,573,303,588,377,588,428,573,511,642,464,707,384,717,254,681,188,676]);
+    fold(paper,[247,573,294,622,181,630]);
+    fold(blue,[247,573,344,602,294,622]);
+    fold(paper,[295,621,413,586,427,574,377,588,303,588,247,573]);
+    fold(white,[294,622,393,596,383,717]);
+    fold(frost,[294,622,383,717,254,681],true);
+    fold(blue,[254,681,294,622,246,603]);
+    fold(lilac,[383,717,325,671,266,684]);
+    fold(blue,[383,717,415,601,474,691]);
+    fold(white,[383,717,393,596,415,601]);
+    fold(peach,[296,621,387,604,362,619]);
+    // 三重折回的跗关节
+    fold(white,[216,595,278,628,264,689,186,761,162,745,201,690,181,630]);
+    fold(frost,[216,595,221,658,181,630]);
+    fold(paper,[221,658,278,628,216,595]);
+    fold(blue,[264,689,221,658,278,628]);
+    fold(frost,[181,630,221,658,201,690]);
+    fold(lilac,[201,690,264,689,221,658],true);
+    fold(paper,[201,690,264,689,162,745]);
+    fold(blue,[162,745,253,697,186,761]);
+    fold(white,[162,745,207,773,253,812,221,818,171,765]);
+    fold(lilac,[162,745,243,807,221,818,171,765]);
+    fold(deep,[219,806,249,798,268,821,232,831]);
+    fold(gold,[249,798,268,821,240,813]);
+    // 长颈与交错折扇
+    fold(frost,[407,584,548,490,602,523,571,569,487,667,414,642]);
+    for(let i=0;i<7;i++) {
+      const x=449+17*i, y=568-i*12, length=54+22*Math.sin(i*0.48);
+      fold(blue,[x,y,x-length,y-7,x+8,y-22]);
+      fold(white,[x-length,y-7,x+8,y-22,x-length+19,y-29]);
+      fold(i%2?peach:gold,[x-length+19,y-29,x+8,y-22,x-28,y-33]);
+    }
+    fold(paper,[418,585,556,486,584,510,542,560]);
+    fold(white,[418,585,581,508,481,638]);
+    fold(frost,[481,638,581,508,532,593],true);
+    fold(blue,[481,638,532,593,490,657]);
+    fold(peach,[481,638,569,537,555,566]);
+    // 近侧前肢
+    fold(frost,[402,599,481,588,500,662,479,703,532,765,522,787,454,812,432,802,493,764,421,711,396,665]);
+    fold(white,[407,599,481,588,448,657]);
+    fold(blue,[448,657,407,599,396,665]);
+    fold(paper,[448,657,481,588,500,662]);
+    fold(frost,[448,657,500,662,479,703],true);
+    fold(lilac,[448,657,421,711,396,665]);
+    fold(white,[421,711,479,703,448,657]);
+    fold(lilac,[421,711,503,767,452,704]);
+    fold(white,[452,704,532,765,479,703]);
+    fold(blue,[452,704,532,765,501,774]);
+    fold(paper,[532,765,432,802,455,813,522,787]);
+    fold(lilac,[522,787,455,813,492,791]);
+    fold(deep,[454,794,458,819,424,825,418,804]);
+    fold(peach,[418,804,454,794,433,813]);
+
+    // 长耳、额折、鼻梁与翻出的嘴角
+    fold(lilac,[569,505,606,452,600,513]);
+    fold(peach,[581,501,602,462,593,507]);
+    fold(blue,[546,496,529,447,575,493]);
+    fold(white,[529,447,561,504,569,489]);
+    fold(gold,[536,458,561,504,542,487]);
+    fold(white,[537,509,561,490,600,498,631,530,672,550,681,574,661,589,618,568,567,557]);
+    fold(frost,[537,509,587,522,567,557]);
+    fold(paper,[537,509,561,490,600,498,587,522]);
+    fold(lilac,[567,557,587,522,618,568]);
+    fold(white,[587,522,600,498,631,530,672,550,642,559]);
+    fold(frost,[587,522,642,559,618,568],true);
+    fold(blue,[618,568,642,559,661,589]);
+    fold(peach,[642,559,672,550,681,574,661,589]);
+    fold(lilac,[642,559,681,574,661,589]);
+    fold(gold,[567,494,620,484,603,510]);
+    fold(peach,[567,494,637,501,609,514]);
+    P('M586 520 L610 519 L599 533Z','#4b3548');
+    E(599,524,5,5,'#23182e'); E(601,523,1.9,1.75,rim);
+    P('M662 563 L669 558 L673 569Z M640 573 L668 578 L662 581Z','#453346');
+    S('M543 529 L567 557 L595 561 M596 500 L629 532 L672 550 M181 632 L216 595 M396 665 L419 710 M162 745 L171 765 L219 814',rim,1.7);
+  }
+
+  function pop() {
+    const ink='#241b32', ivory='#fff3cf', cherry='#e63530', mint='#45c6ab';
+    const yellow=['#fff285','#ffcd21','#fba413','#d95325'];
+    const apple=['#ff8d64','#f44232','#ce162c','#711537'];
+    const jade=['#a3f6d7','#44c7b9','#168692','#12315a'];
+    const black=['#49516b','#252441','#16162b'];
+    function tin(d,col,w=2.3) { return P(d,col,ink,w); }
+    function dots(d,x,y,w,h,col,step,r) {
+      clip(d,()=>{
+        for(let j=0;j<h/step;j++) for(let i=0;i<w/step;i++) {
+          E(x+step*(i+(j%2)*0.5),y+j*step,r,r,col);
+        }
+      });
+    }
+    function star(x,y,r,rot,color) {
+      local(x,y,rot,()=>{
+        const p=new Path2D();
+        for(let k=0;k<10;k++) {
+          const a=k*Math.PI/5,radius=k%2?r*0.46:r;
+          p.lineTo(radius*Math.sin(a),-radius*Math.cos(a));
+        }
+        p.closePath(); P(p,color);
+      });
+    }
+    function wheel(x,y,r,col) {
+      E(x+1,y+2,r,r,ink);
+      E(x,y,r,r,R(x-r/3,y-r/3,1.3*r,...col),0,ink,1.8);
+      E(x,y,r*0.73,r*0.73,null,0,ivory,r*0.09);
+      brass(x,y,r*0.43);
+      S('M'+[x-r*0.18,y+r*0.18]+'l'+[r*0.36,-r*0.36],ink,r*0.1);
+    }
+    function shine(d,w=3) { S(d,'#fffad6d4',w); }
+    // 远腿先铆在身后
+    tin('M263 665 Q297 656 306 686 L301 719 L278 752 L340 774 L335 802 L253 779 Q237 776 236 756 L252 725Z',L(248,690,301,792,...jade));
+    tin('M321 766 L350 768 L367 784 L354 817 L327 804 L317 798Z',L(319,789,359,798,...black));
+    S('M343 774 L330 801','#ffc326',5);
+    wheel(258,757,15,yellow);
+    tin('M442 655 L486 670 L502 744 L544 818 L512 832 L462 769 Q440 745 442 715Z',L(516,776,464,799,...apple));
+    tin('M503 816 Q528 805 547 807 L554 825 Q570 828 571 849 L518 854Z',L(523,818,536,851,...black));
+    S('M512 824 Q534 817 548 818',ivory,6);
+    wheel(479,750,17,jade);
+
+    // 印在弯曲铁皮上的多色尾花
+    let tail='M210 632 C147 648 141 569 97 584 C54 593 88 639 45 655 Q65 636 43 612 C6 573 56 524 111 540 C179 553 151 596 219 591Z';
+    tin(tail,R(79,552,95,...apple));
+    clip(tail,()=>{
+      S('M197 622 C149 607 157 551 96 555 Q28 559 57 608',ivory,18);
+      S('M195 626 C141 610 147 565 99 565 Q48 563 57 605',mint,10);
+      dots(tail,31,566,181,91,'#67132c69',4.7,1);
+      glaze(77,550,48,15,'#fff9cf90',-0.3);
+    });
+    shine('M43 566 Q57 539 93 545',3.7);
+    E(109,548,6,2,ivory,0.23);
+    // 波浪鬃条
+    const mane=tin('M409 586 Q412 546 449 544 Q445 515 476 512 Q481 477 518 484 Q533 451 563 474 Q605 463 603 499 L557 543 L468 612Z',
+      L(458,495,520,564,...apple));
+    clip(mane,()=>{
+      dots(mane,424,468,195,120,'#7e182973',5.2,1.45);
+      S('M431 575 Q461 571 461 559 Q457 533 485 533 Q496 534 497 514 Q500 501 524 509 Q543 484 560 494',ivory,9);
+    });
+    shine('M457 535 Q460 522 476 521 M487 503 Q495 485 513 491 M533 479 Q541 468 554 477',3.9);
+
+    // 短背、大胸，黄漆马身上的转印图案顺着曲面裁切
+    const shell=tin('M176 636 C174 593 215 565 265 578 Q371 609 427 569 Q461 554 499 517 Q533 483 577 490 L614 528 L586 584 Q544 583 528 634 Q520 678 488 702 C449 748 351 714 290 703 Q242 713 212 695 Q175 677 176 636Z',
+      L(333,556,308,723,...yellow));
+    clip(shell,()=>{
+      P('M433 546 Q543 533 513 603 Q502 632 451 626 Q463 602 409 573Z',R(468,561,85,...jade));
+      P('M540 522 Q547 619 464 633 Q506 643 532 618 L588 579Z',ivory);
+      dots(shell,197,656,320,69,'#b6342e5a',5.3,1.42);
+      S('M494 543 Q530 545 514 576 M480 554 Q506 555 499 574','#edf7c8',4);
+      P('M276 669 Q361 736 481 700 L440 760 L299 725Z','#ffe485');
+      S('M209 593 Q238 578 272 590 M501 525 Q528 497 558 498','#fff6ce',4.7);
+    });
+    const saddle=tin('M267 572 Q337 603 420 572 L421 638 Q351 710 273 647Z',L(310,576,356,678,...apple));
+    dots(saddle,266,583,160,97,'#7f10336b',4,1);
+    S('M273 587 Q343 608 416 585 M287 648 Q347 691 415 634',ivory,6);
+    P('M282 597 Q340 617 414 597 L409 625 Q363 673 289 642Z',L(353,602,358,655,...black));
+    star(343,631,23,0.08,'#ffda52');
+    star(309,622,8,-0.24,ivory); star(378,626,8,0.23,ivory);
+
+    // 一只伸直的支撑腿
+    const shin=tin('M200 727 L231 745 Q223 778 192 837 L188 859 L150 854 L156 835 Q154 814 178 776Z',L(168,789,212,813,...jade));
+    clip(shin,()=>{
+      S('M151 795 L206 821 M165 778 L213 803',ivory,9);
+      shine('M167 815 L177 796',3);
+    });
+    tin('M151 837 Q170 832 193 844 L197 853 Q219 853 220 880 L145 881 L141 869Z',L(166,838,163,880,...black));
+    S('M149 874 H215',ivory,3); shine('M193 858 Q206 858 210 866');
+    let hip=tin('M198 748 Q188 713 188 685 C145 635 182 581 225 581 C276 580 299 620 289 663 Q281 692 251 706 L231 749 Q213 762 198 748Z',
+      R(212,605,117,...apple));
+    clip(hip,()=>{
+      dots(hip,161,662,147,97,'#5517338f',4.6,1.3);
+      P('M165 649 Q198 701 268 672 Q236 712 189 688Z',ivory);
+      glaze(207,602,28,13,'#fff9da99',-0.48);
+    });
+    shine('M185 618 Q196 592 228 590',5); E(239,591,5,2,ivory,0.18);
+    wheel(232,635,33,jade); wheel(213,742,17,yellow);
+
+    // 高抬的近前膝和向回收的蹄
+    const leg=tin('M548 661 Q573 652 584 669 Q595 688 571 706 L529 758 L498 735 L517 704Z',
+      L(524,693,565,726,...yellow));
+    clip(leg,()=>{
+      S('M498 707 L551 748',ink,12);
+      S('M510 696 L561 735',ivory,10);
+    });
+    tin('M493 728 L536 754 L519 775 Q522 793 503 800 L463 767 Q471 752 485 749Z',L(475,749,508,788,...black));
+    S('M471 766 L502 792',mint,4);
+    shine('M477 759 L487 755');
+    const shoulder=tin('M424 606 Q445 581 476 594 Q509 602 518 627 L580 658 Q583 688 559 698 L496 689 C475 705 446 708 424 691 Q390 659 424 606Z',
+      R(446,620,95,...jade));
+    clip(shoulder,()=>{
+      dots(shoulder,401,662,180,50,'#0d225e8f',4.7,1.35);
+      S('M535 633 L505 707',ivory,17);
+      S('M551 639 L521 708',cherry,10);
+      shine('M422 625 Q437 592 470 602',5);
+    });
+    wheel(461,648,31,apple); wheel(565,675,19,yellow);
+
+    // 胶木耳、凸面玻璃眼与印花鼻套
+    tin('M574 499 Q588 457 607 461 Q624 469 600 510Z',L(579,466,607,495,...apple));
+    const head=tin('M535 533 C538 501 567 481 603 495 Q623 499 637 522 Q644 535 662 542 Q697 554 686 588 Q676 617 649 612 Q627 607 607 585 C571 591 532 576 535 533Z',
+      R(581,514,99,...yellow));
+    clip(head,()=>{
+      P('M595 488 Q603 536 645 559 L666 547 L632 493Z',ivory);
+      E(568,561,16,11,cherry,0.28);
+      dots(head,537,568,164,44,'#a7383855',4.5,1.45);
+      P('M659 536 Q619 559 625 604 L652 632 L697 604 L711 556Z',R(649,558,54,'#fffbd4','#ffdfa5','#e9975e'),ink,2);
+      S('M637 582 Q658 609 679 582',ink,3);
+      E(674,567,5,8,ink,-0.51); E(657,565,3.6,5.4,ink,-0.54);
+      shine('M654 550 Q665 544 679 557',3.5);
+    });
+    tin('M551 515 Q518 484 533 470 Q553 456 574 503Z',L(526,502,557,476,...yellow));
+    E(549,488,6,15,cherry,-0.78); shine('M534 483 Q529 472 540 472');
+    tin('M559 496 Q575 471 604 484 Q627 488 622 511 Q607 504 598 516 Q581 527 566 509Z',L(582,483,593,517,...apple));
+    shine('M579 491 Q592 484 604 493');
+    E(596,539,18,20,ivory,0.17,ink,2);
+    E(601,540,12,15,ink,0.16); E(604,534,4.6,5.1,'#fffdea');
+    E(597,545,2.3,2.5,ivory);
+    S('M554 507 Q540 550 560 579 M554 555 L627 578 M625 588 Q630 557 652 540',ink,12);
+    S('M554 507 Q540 550 560 579 M554 555 L627 578 M625 588 Q630 557 652 540',cherry,8.7);
+    wheel(554,554,12,yellow); wheel(628,578,9,jade);
+  }
+
+  // 印在坐骑内部的接触暗部。裁到马背上，不会把阴影投到蓝纸上。
+  function mount(art,key,grain,rough) {
+    return plate(()=>{
+      art();
+      save(()=>{
+        c.globalCompositeOperation='source-atop';
+        c.shadowColor='#1e0e1a99';
+        c.shadowBlur=6*scale;
+        c.shadowOffsetY=3*scale;
+        P('M309 558 Q310 598 344 600 L409 602 L392 683 L435 687 L413 667 L436 589 L420 572 L390 563Z','#211420a3');
+      });
+    },16,428,688,456,key,grain,rough);
+  }
+
+  const paperLayer=plate(background,0,0,W,H,781,3.4,0);
+  const riderLayer=plate(rider,278,366,184,342,782,23,0.12);
+  const horses=[
+    mount(origami,783,15,0.085),
+    mount(machine,784,18,0.095),
+    mount(pop,785,14,0.09),
+    mount(lacquer,786,27,0.15),
+    mount(anatomy,787,25,0.13)
+  ];
+  c=null;
+
+  // 一行是一个完整步幅，五相依次为收腿、着地、蹬地、腾空、前蹄接地。
+  // 保存绝对切点（毫秒），即使漏掉一拍也不会累积误差。
+  const cycle=12000;
+  const cuts=[
+       0,  350,  850, 1170, 1660,
+    2070, 2570, 3000, 3380, 3910,
+    4350, 4840, 5280, 5730, 6270,
+    6710, 7050, 7530, 7860, 8370,
+    8790, 9220, 9630,10010,10530,
+   10990,11200,11400,11600,11800
+  ];
+  function phase(ms) {
+    const t=ms%cycle;
+    let i=cuts.length-1;
+    while (i>0 && t<cuts[i]) --i;
+    return i%horses.length;
+  }
+  let shown=-1;
+  const start=performance.now();
+  function frame(now) {
+    const index=phase(Math.max(0,now-start));
+    if(index!==shown) {
+      paperLayer();
+      horses[index]();
+      riderLayer();
+      shown=index;
+    }
+    requestAnimationFrame(frame);
+  }
+  frame(start);
+})();
+</script>
+</body>
+</html>

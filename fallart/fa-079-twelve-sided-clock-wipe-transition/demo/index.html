@@ -1,0 +1,723 @@
+<!doctype html>
+<html lang="zh-Hans" data-reduced-motion-t="6">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>FA-079</title>
+  <style>
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  display: grid;
+  place-items: center;
+  height: 100vh;
+  height: 100dvh;
+  background: #131215;
+  overflow: hidden;
+}
+canvas {
+  display: block;
+  width: min(100vw, 56.25vh);
+  width: min(100vw, 56.25dvh);
+  aspect-ratio: 9 / 16;
+  height: auto;
+}
+</style>
+</head>
+<body>
+  <canvas width="1080" height="1920" aria-label="斜线像秒针一样扫过色块，十二瓣开口露出阳光下的泳池"></canvas>
+  <script>
+/* FallArt 约定：URL 参数 ?t=<秒> 跳到该时间点并暂停；?t= 不带值或没有该参数时正常播放。
+   做法：接管 performance.now 与 requestAnimationFrame，用虚拟时钟从 0 快进到 t（不改 demo 自身逻辑）。 */
+(function () {
+  var q = new URLSearchParams(location.search);
+  if (!q.has('t')) return;
+  var raw = (q.get('t') || '').trim();
+  if (raw === '') return;
+  var target = parseFloat(raw);
+  if (!isFinite(target) || target < 0) return;
+  var STEP = 1000 / 30, targetMs = target * 1000;
+  var vnow = 0, frozen = false, cbs = new Map(), nextId = 1;
+  var nativeRAF = window.requestAnimationFrame.bind(window);
+  performance.now = function () { return vnow; };
+  if (window.Date) { var base = Date.now(); Date.now = function () { return base + vnow; }; }
+  window.requestAnimationFrame = function (cb) { var id = nextId++; cbs.set(id, cb); return id; };
+  window.cancelAnimationFrame = function (id) { cbs.delete(id); };
+  function runFrame() { var list = Array.from(cbs.values()); cbs.clear(); list.forEach(function (cb) { try { cb(vnow); } catch (e) { console.error(e); } }); }
+  function advance() {
+    if (vnow >= targetMs) { frozen = true; runFrame(); return; }
+    vnow = Math.min(targetMs, vnow + STEP);
+    runFrame();
+    setTimeout(advance, 0);
+  }
+  function start() { setTimeout(advance, 0); }
+  if (document.readyState === 'complete') start(); else window.addEventListener('load', start);
+})();
+</script>
+  <script>
+/* FallArt 约定：响应 prefers-reduced-motion。
+   系统开启「减弱动效」时：demo 停在代表帧（data-reduced-motion-t，默认 6 秒）并暂停；未开启时不改变 demo 行为。
+   做法与 seek.js 相同：接管 performance.now / requestAnimationFrame，用虚拟时钟从 0 快进到代表帧后冻结。
+   若 URL 带 ?t=<秒>（seek.js 接管），本脚本不介入。 */
+(function () {
+  var q = new URLSearchParams(location.search);
+  if (q.has('t') && (q.get('t') || '').trim() !== '') return;
+  var mq = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+  if (!mq || !mq.matches) return;
+  var attr = document.documentElement.getAttribute('data-reduced-motion-t');
+  var target = parseFloat(attr);
+  if (!isFinite(target) || target < 0) target = 6;
+  var STEP = 1000 / 30, targetMs = target * 1000;
+  var vnow = 0, cbs = new Map(), nextId = 1;
+  performance.now = function () { return vnow; };
+  window.requestAnimationFrame = function (cb) { var id = nextId++; cbs.set(id, cb); return id; };
+  window.cancelAnimationFrame = function (id) { cbs.delete(id); };
+  function runFrame() { var list = Array.from(cbs.values()); cbs.clear(); list.forEach(function (cb) { try { cb(vnow); } catch (e) { console.error(e); } }); }
+  function markPausedUI() {
+    // 统一把播放控件显示成暂停态（各 demo 的控件写法不同，这里按常见约定逐一设置）
+    try {
+      document.body.classList.add('paused');
+      var btns = document.querySelectorAll('#play, #playback, .play-toggle');
+      btns.forEach(function (b) {
+        b.classList.add('paused');
+        b.setAttribute('data-paused', 'true');
+        var zh = /[\u4e00-\u9fff]/.test(b.getAttribute('aria-label') || '');
+        var lab = zh ? '继续播放' : 'Play';
+        b.setAttribute('aria-label', lab); b.title = lab;
+      });
+      document.querySelectorAll('#status, .status, #live-label, #play-label').forEach(function (el) {
+        el.setAttribute('data-paused', '');
+        var leaf = el.children.length ? el.lastElementChild : el;
+        var t = (leaf.textContent || '').trim();
+        if (/^(Playing|Live|PLAYING)$/i.test(t)) leaf.textContent = 'Paused';
+        else if (/^(Pause|PAUSE)$/.test(t)) leaf.textContent = 'Still';
+      });
+    } catch (e) { console.error(e); }
+  }
+  function advance() {
+    if (vnow >= targetMs) { runFrame(); document.documentElement.setAttribute('data-reduced-motion', 'frozen'); markPausedUI(); return; }
+    vnow = Math.min(targetMs, vnow + STEP);
+    runFrame();
+    setTimeout(advance, 0);
+  }
+  function start() { setTimeout(advance, 0); }
+  if (document.readyState === 'complete') start(); else window.addEventListener('load', start);
+})();
+</script>
+  <script>
+(() => {
+  'use strict';
+
+  const canvas = document.querySelector('canvas');
+  const c = canvas.getContext('2d', { alpha: false });
+  const W = 1080, H = 1920, X = W / 2, Y = H / 2;
+  const LOOP = 12, DEG = Math.PI / 180, TURN = 2 * Math.PI;
+  const C = {
+    white: '#fffef9', ink: '#21191e', lime: '#e8ef69', orange: '#ff8129',
+    red: '#f53825', berry: '#94163b', rose: '#ffb4b4', blue: '#376cdd',
+    navy: '#052950', green: '#287609', fir: '#003920', sand: '#f8cda0'
+  };
+
+  const mix = (a,b,u) => a + (b-a)*u;
+  function smooth(a,b,x) {
+    const u = Math.max(0, Math.min(1, (x-a)/(b-a)));
+    return u*u*(3-2*u);
+  }
+  // Each key gives the landing time, destination and duration of its stroke.
+  // The remainder of the beat is a real hold, including when seeking.
+  function tick(t, initial, keys) {
+    let prev = initial;
+    for (const [at, value, travel = .16] of keys) {
+      if (t <= at - travel) return prev;
+      if (t < at) {
+        const u = (t - at + travel) / travel;
+        return mix(prev, value, u*u*(6 - 8*u + 3*u*u));
+      }
+      prev = value;
+    }
+    return prev;
+  }
+  function fill(path, color, rule = 'nonzero') {
+    c.fillStyle = color;
+    c.fill(path, rule);
+  }
+  function box(x,y,w,h,color) {
+    c.fillStyle = color;
+    c.fillRect(x,y,w,h);
+  }
+  function page(color) { box(0,0,W,H,color); }
+  function oval(x,y,rx,ry,color,angle = 0) {
+    c.beginPath();
+    c.ellipse(x,y,rx,ry,angle,0,TURN);
+    c.fillStyle = color;
+    c.fill();
+  }
+  function polygon(color,...points) {
+    c.beginPath();
+    c.moveTo(points[0],points[1]);
+    for (let i = 2; i < points.length; i += 2) c.lineTo(points[i],points[i+1]);
+    c.closePath();
+    c.fillStyle = color;
+    c.fill();
+  }
+  function ramp(x,y,x2,y2,stops) {
+    const g = c.createLinearGradient(x,y,x2,y2);
+    stops.forEach(([pos,col]) => g.addColorStop(pos,col));
+    return g;
+  }
+  function masked(path, paint, rule = 'nonzero') {
+    c.save();
+    c.clip(path,rule);
+    paint();
+    c.restore();
+  }
+  function local(x,y,angle,scale,paint) {
+    c.save();
+    c.translate(x,y);
+    c.rotate(angle*DEG);
+    c.scale(scale,scale);
+    paint();
+    c.restore();
+  }
+
+  // An infinite line through the hub. Only one of the two fields needs an
+  // antialiased boundary. Painting the other one full-bleed prevents seams.
+  function side(angle) {
+    const u = 1400*Math.cos(angle*DEG), v = 1400*Math.sin(angle*DEG);
+    const p = new Path2D();
+    p.moveTo(X-u,Y-v);
+    p.lineTo(X+u,Y+v);
+    p.lineTo(X+u-v,Y+v+u);
+    p.lineTo(X-u-v,Y-v+u);
+    p.closePath();
+    return p;
+  }
+  function split(angle,above,below) {
+    page(above);
+    fill(side(angle),below);
+  }
+  // The two opposite fans contain the *next* artwork. Their trailing edges
+  // stay fixed while one common diameter sweeps over the previous artwork.
+  function wipe(start,span,paint) {
+    if (span <= 0) return;
+    if (span >= 180) { paint(); return; }
+    const p = new Path2D();
+    for (const a of [start, start+180]) {
+      p.moveTo(X,Y);
+      p.arc(X,Y,1300,a*DEG,(a+span)*DEG);
+      p.closePath();
+    }
+    masked(p,paint);
+  }
+
+  // Twelve asymmetrical shoulders, each built from five facets. The bevel
+  // shrinks on the inside of a frame to leave more paper near each valley.
+  function flower(r,angle,root = .887) {
+    const p = new Path2D();
+    for (let i = 0; i < 12; ++i) {
+      const a = angle + i*30;
+      for (const [offset,k] of [[-15,root],[-10.6,.952],[-4.8,1],[3.4,1],[10.3,.964]]) {
+        const x = X + r*k*Math.cos((a+offset)*DEG);
+        const y = Y + r*k*Math.sin((a+offset)*DEG);
+        if (!i && offset === -15) p.moveTo(x,y);
+        else p.lineTo(x,y);
+      }
+    }
+    p.closePath();
+    return p;
+  }
+
+  // Original drawn capitals on a 160-unit cap grid. The open stroke ends and
+  // the angular counters follow the same oblique cut, even at poster size.
+  function glyph(width, outline) { return {width, path: new Path2D(outline)}; }
+  const caps = {
+    N: glyph(103, 'M0 160V0H28L76 94L74 65V7L103 0V160H75L27 66L29 95V153Z'),
+    O: glyph(106, `M53 -2C87 -2 106 18 106 55V105C106 142 87 162 53 162
+      C19 162 0 142 0 105V55C0 18 19 -2 53 -2Z
+      M30 54C30 32 39 24 53 24Q61 24 68 28L76 21V106
+      C76 128 67 136 53 136Q45 136 38 132L30 139Z`),
+    S: glyph(96, `M95 40L67 47C66 30 59 23 47 23C36 23 30 29 30 39
+      C30 50 37 55 52 62L64 68C86 79 96 91 96 115C96 145 78 162 48 162
+      C17 162 1 145 0 115L28 108C29 128 36 137 49 137C61 137 67 130 67 119
+      C67 107 61 102 46 95L33 89C11 78 2 64 2 43C2 16 19 -2 48 -2
+      C77 -2 93 14 95 40Z`),
+    H: glyph(98, 'M0 0H30V65H68V7L98 0V160H68V92H30V160H0Z'),
+    I: glyph(30, 'M0 7L30 0V153L0 160Z'),
+    F: glyph(85, 'M0 0H85L79 27H30V68H77L71 95H30V153L0 160Z'),
+    T: glyph(92, 'M6 0H92V27H61V160H31V27H0Z'),
+    A: glyph(108, 'M0 160L32 0H76L108 154L79 160L73 126H34L28 160Z M38 103L69 98L54 29Z'),
+    L: glyph(83, 'M0 7L30 0V136H83L77 160H0Z'),
+    P: glyph(94, `M0 160V0H44C78 0 94 15 94 48V55C94 87 76 104 46 104H30V154Z
+      M30 82L44 80C58 78 65 72 65 55V48C65 31 60 24 44 24H30Z`)
+  };
+  function word(str,x,y,w,h,gap,color,select = () => true) {
+    const letters = Array.from(str, ch => caps[ch]);
+    const sx = (w-gap*(str.length-1))/letters.reduce((n,l) => n+l.width,0);
+    letters.forEach(({width,path},i) => {
+      if (select(i)) {
+        c.save();
+        c.translate(x,y);
+        c.scale(sx,h/160);
+        fill(path,color,'evenodd');
+        c.restore();
+      }
+      x += width*sx+gap;
+    });
+  }
+
+  // All variation is indexed by a stable seed. There is no frame history.
+  function randomSource(seed) {
+    return () => {
+      seed = (Math.imul(seed,1664525)+1013904223) >>> 0;
+      return seed / 4294967296;
+    };
+  }
+  const random = randomSource(79);
+  const waves = Array.from({length: 540}, () => ({
+    x: random(), y: random(), phase: random()*TURN, length: random(), tint: random()
+  }));
+
+  function glint(x,y,w,h,col) {
+    polygon(col, x-w*.56,y, x-w*.17,y-h*.46, x+w*.11,y-h*.29,
+      x+w*.5,y-h*.67, x+w*.23,y+.1*h, x+w*.09,y+h*.56, x-w*.32,y+h*.36);
+  }
+
+  // The waterline, far shore and colonnade share one vanishing point.
+  function coast(time) {
+    const sky = ramp(0,-530,0,-17,[[0,'#2056c8'],[.68,'#58b4ed'],[1,'#a2dfef']]);
+    box(-1300,-1600,2600,1680,sky);
+    oval(193,-163,61,61,'#fff7c5');
+    polygon('#5476bd',-600,-6, -436,-60,-348,-38,-241,-47,-150,-21,-66,-30,
+      0,-20,135,-24,228,-48,283,-42,433,-105,560,-82,694,-140,1100,-60,1100,4);
+    polygon('#254e9c',163,-11,267,-29,325,-26,381,-54,455,-61,636,-99,900,-44,900,0);
+    polygon('#ffbf77',267,-18,323,-30,383,-35,404,-48,466,-59,415,-16);
+    box(-1300,-18,2600,98,'#125bb5');
+    box(-1300,-18,2600,2.2,'#fff6cf');
+    for (let i = 0; i < 74; i++) {
+      const q = waves[i];
+      const x = i < 24 ? 195+(q.x-.5)*131 : q.x*1200-600;
+      const a = Math.sin(time*2+q.phase);
+      glint(x+5*a,q.y*34-15,q.length*62+10*a,1.5+q.y,i<24?'#fff4ba':'#75cced');
+    }
+  }
+  const project = (u,v) => [350-752/(1+.84*u), -18+(v+18)/(1+.84*u)];
+  function arch(i,dx,dy) {
+    const p = new Path2D();
+    p.moveTo(...project(i+.103+dx,126));
+    for (let j = 0; j <= 48; j++) {
+      const a = Math.PI*j/48;
+      p.lineTo(...project(i+.5+dx-.397*Math.cos(a), -128+dy-214*Math.sin(a)));
+    }
+    p.lineTo(...project(i+.897+dx,126));
+    p.closePath();
+    return p;
+  }
+  function arcade(time) {
+    // Back coping and the sunlit wedge of stone beside the pool.
+    box(-1250,17,2500,51,'#ffe1a3');
+    box(-1250,15,2500,4,'#fff4cc');
+    box(-1250,53,2500,13,'#ed945f');
+    box(-1250,51,2500,4,'#fff1d0');
+    box(-1250,65,2500,6,'#155392');
+    polygon('#ffe4af',-1150,12,216,7,216,22,-1150,420);
+    polygon('#b35444',-1150,389,91,53,91,66,-1150,450);
+    polygon('#fff3c1',-1150,376,85,51,96,55,-1150,404);
+    polygon('#7f4347',...project(-.7,126),...project(5,126),238,18,-1150,356);
+    for (let i = 0; i < 5; i++) {
+      const [x,y] = project(i+.16,126);
+      const [x1,y1] = project(i+.87,126);
+      const d = 88/(1+.84*i);
+      polygon('#ffcc80',x,y, x1,y1, x1+d*.7,y1+d*.11,x+d,y+d*.18);
+    }
+
+    const facade = ramp(-476,-51,215,-197,[[0,'#ffb567'],[.6,'#ffcb87'],[1,'#ffe6af']]);
+    polygon(facade,...project(-.71,-453),...project(5,-453),...project(5,126),...project(-.71,126));
+    polygon('#fff2ba',...project(-.71,-454),...project(5,-454),...project(5,-443),...project(-.71,-443));
+    polygon('#e98748',...project(-.71,-413),...project(5,-413),...project(5,-402),...project(-.71,-402));
+    for (let i = 0; i < 5; ++i) {
+      const opening = arch(i,0,0);
+      fill(opening, ramp(0,project(i,-317)[1],0,project(i,125)[1],
+        [[0,'#752b43'],[.68,'#c34b38'],[1,'#ee7241']]));
+      masked(opening, () => {
+        masked(arch(i,-.145,44), () => {
+          coast(time);
+          box(-980,16,1800,270,'#562745');
+          box(-980,-520,1800,550,'rgba(20,36,117,.16)');
+        });
+        polygon('#ff9859',...project(i+.44,127),...project(i+.9,10),
+          ...project(i+.9,127));
+      });
+      polygon('#ffdf99',...project(i+.897,-126),...project(i+.911,-126),
+        ...project(i+.911,126),...project(i+.897,126));
+    }
+  }
+
+  // Curved longitudinal panels on an orthographically projected sphere.
+  // The visible end of every seam is solved at z = 0, on the outer rim.
+  function meridian(angle) {
+    const k = .63, p = Math.sqrt(1-k*k);
+    const a = Math.cos(angle), b = Math.sin(angle);
+    const end = Math.PI/2 + Math.atan2(k*b,p);
+    const xy = [];
+    for (let i = 0; i <= 32; i++) {
+      const u = end*i/32;
+      xy.push([a*Math.sin(u),p*b*Math.sin(u)-k*Math.cos(u)]);
+    }
+    return {xy, rim: Math.atan2(xy[32][1],xy[32][0])};
+  }
+  function ball(time, x, y, r) {
+    local(x,y,0,r, () => {
+      // Contact patch, broken reflection and the lee side of the float.
+      oval(0,.84,1.34,.28,'rgba(0,47,124,.45)',-.048);
+      oval(.25,.92,1.22,.23,'rgba(0,58,112,.37)');
+      for (let i=0; i<15; i++) {
+        const a = time*2.2+i*5.8;
+        const v = 1+i*.035;
+        glint(.19*Math.sin(a),v,1.9-i*.1,.052,
+          ['#00739c','#f67745','#ffc695','#f44825','#5ad5de'][i%5]);
+      }
+      local(0,0,-32+6*Math.sin(1.9*time),1, () => {
+        oval(0,0,1,1,'#fff6da');
+        for (let i = 0; i < 8; i+=2) {
+          const a = .39 + i*TURN/8 + .16*Math.sin(time);
+          const left = meridian(a), right = meridian(a+TURN/8);
+          const panel = new Path2D();
+          panel.moveTo(...left.xy[0]);
+          left.xy.forEach(point => panel.lineTo(...point));
+          panel.arc(0,0,1,left.rim,right.rim);
+          right.xy.reverse().forEach(point => panel.lineTo(...point));
+          panel.closePath();
+          fill(panel,'#ff4120');
+        }
+        oval(0,-.63,.145,.112,'#e43419');
+        oval(0,-.644,.119,.092,'#fff6d9');
+        oval(0,-.652,.044,.029,'#ff8350');
+      });
+      const shade = c.createRadialGradient(-.45,-.62,.12,0,0,1.04);
+      shade.addColorStop(0,'rgba(255,232,152,.27)');
+      shade.addColorStop(.5,'rgba(255,141,63,.02)');
+      shade.addColorStop(.89,'rgba(132,20,40,.28)');
+      shade.addColorStop(1,'rgba(119,29,54,.10)');
+      oval(0,0,1,1,shade);
+      oval(-.65,-.45,.21,.055,'rgba(255,255,245,.7)',-.95);
+      oval(-.77,-.23,.042,.032,'#fffadd');
+      glint(-.57,.95,1.22,.063,'#c2faeb');
+      glint(.85,.89,.89,.055,'#fff7cd');
+      glint(.36,1.22,1.05,.041,'#e8ffff');
+    });
+  }
+
+  function poolWater(time) {
+    box(-1300,50,2600,1640,ramp(0,55,-75,978,[
+      [0,'#3fd8d7'],[.24,'#0fb8d4'],[.6,'#007bc7'],[1,'#0742a5']
+    ]));
+    // Dark tiles and reflected pillars stretch and break up with depth.
+    for (const x of [-920,-710,-500,-290,-80,130,340,550,760,970]) {
+      polygon('rgba(0,71,153,.15)',x,53,x+14,53,x*5.6+218,1550,x*5.6+80,1550);
+    }
+    for (let i = 0; i < 4; i++) {
+      const [x,y] = project(i+.03,126);
+      for (let j=0; j<30; j++) {
+        const q = waves[30*i+j];
+        const h = 1/(1+.84*i);
+        glint(x+(q.x*198-74+14*Math.sin(q.phase+time*1.6))*h,
+          76+(y*.42+q.y*210)*h, (q.length*121+34)*h, (14-7*q.y)*h,
+          q.tint<.35?'rgba(255,222,137,.57)':'rgba(4,75,140,.37)');
+      }
+    }
+    const colors = ['#99f5db','#59e9de','#0079bb','#0268af','#75eef5','#f7ffee'];
+    for (const q of waves) {
+      const y = 72+q.y*q.y*1120;
+      const depth = .34+y/770;
+      const phase = time*(1.14+q.tint)+q.phase;
+      const x = 1270*q.x-635+12*depth*Math.sin(phase);
+      const w = (20+q.length*129+18*Math.sin(phase))*depth;
+      const h = (q.length*9+1.5)*depth;
+      c.globalAlpha = .25+.5*q.length;
+      glint(x,y+depth*4*Math.cos(phase),w,h,colors[Math.floor(q.tint*colors.length)]);
+      if (q.tint>.85) glint(x+.51*w,y+1.4*h,w*.44,.32*h,'#f5ffff');
+    }
+    c.globalAlpha = 1;
+    for (let i=0; i<88; i++) {
+      const q = waves[i], y=72+q.y*560;
+      const flicker = .5+.5*Math.sin(3*time+q.phase);
+      glint(190+(q.x-.5)*(.4*y+33),y,5+56*flicker,1+3.5*flicker,'rgba(255,255,209,.81)');
+    }
+  }
+  function springboard() {
+    // A sun-bleached board enters the wide shot from the near edge.
+    polygon('rgba(0,29,100,.48)', -622,1310,-41,676,184,699,-172,1310);
+    polygon('#063f80',-1030,1370,-258,510,-64,526,-64,550,-518,1370);
+    polygon('#de6438',-64,526,-64,544,-560,1370,-590,1370);
+    polygon('#fff0c0',-1030,1370,-258,510,-64,526,-564,1370);
+    polygon('#ff6c27',-995,1370,-242,511,-227,512,-954,1370);
+    polygon('#ff6c27',-646,1370,-92,524,-77,525,-606,1370);
+    polygon('#ffbd62',-263,515,-258,510,-64,526,-67,532);
+    for (let i=0; i<8; i++) {
+      const y = 548+i*7.9;
+      polygon('#e5bc82', -188-i*6.6,y, -125-i*5.3,y+6,
+        -126-i*5.3,y+7.6, -189-i*6.6,y+1.6);
+    }
+  }
+  function pool(t,focusX,focusY,zoom) {
+    local(X,Y,0,zoom, () => {
+      c.translate(-focusX,-focusY);
+      coast(t);
+      poolWater(t);
+      arcade(t);
+      const bx = 68+26*Math.sin(t*1.33), by = 267+7*Math.cos(t*2.35);
+      for (let i=0; i<3; i++) {
+        const k = ((t*.42+i/3)%1);
+        c.strokeStyle = 'rgba(215,255,248,'+(.88*(1-k))+')';
+        c.lineWidth = 2.5-1.4*k;
+        c.beginPath();
+        c.ellipse(bx,by+50,82+87*k,18+39*k,-.04,.05+i*.6,4.4+i*.42);
+        c.stroke();
+      }
+      ball(t,bx,by,61);
+      springboard();
+    });
+  }
+
+  // A separate, flatter print is visible THROUGH the middle poster.
+  // Its horizon travels vertically while the paper pivots around it.
+  function solarPrint(t) {
+    const horizon = Y+34+89*Math.sin((t-6)*1.96);
+    const sunX = X+85*Math.sin((t-6)*1.46);
+    page(C.white);
+    oval(sunX,Y-40+29*Math.sin(t-6),92,92,C.red);
+    box(0,horizon,W,H,'#2464e3');
+    for (let i=0; i<215; i++) {
+      const q = waves[i], d = q.y*q.y;
+      const a = 2.1*t+q.phase;
+      const y = horizon+3+390*d;
+      const col = q.tint<.58 ? '#1541ad' : '#6cc7fd';
+      glint(X+(q.x-.5)*985+Math.sin(a)*16,y,22+q.length*(103+70*d),1.3+d*6,col);
+      if (i<67) {
+        const x = sunX+(q.x-.5)*(121+210*d)+Math.sin(a)*12;
+        glint(x,y,15+q.length*50+12*Math.sin(a),1.5+d*6,
+          q.tint<.49 ? C.white : '#ff8252');
+      }
+    }
+  }
+
+  // 0–3.6. With each half-revolution the two new fields become the ground.
+  function opening(t) {
+    const a = tick(t,0,[
+      [.19,27],[.50,54],[.84,81],[1.16,114],[1.46,148],[1.74,180],
+      [2.02,216],[2.26,253],[2.49,293],[2.72,327],[2.97,360],[3.24,384],[3.53,414]
+    ]);
+    const wide = () => pool(t,0,58,1.04);
+    if (a < 180) {
+      split(0,C.berry,C.orange);
+      wipe(0,a, () => split(0,C.lime,C.rose));
+    } else if (a < 360) {
+      split(0,C.lime,C.rose);
+      wipe(0,a-180, () => {
+        page(C.white);
+        masked(side(0),wide);
+      });
+    } else {
+      page(C.white);
+      masked(side(a-360),wide);
+    }
+
+    const r = tick(t,145,[
+      [.19,167],[.50,238,.23],[1.16,271],[1.46,307],[1.74,351],
+      [2.02,399],[2.26,458],[2.49,495],[2.97,348,.34],[3.53,161,.43]
+    ]);
+    const inner = (r-40)*smooth(.16,.5,t)*(1-smooth(2.52,3.42,t));
+    const tilt = -a/3;
+    fill(flower(r,tilt),C.white);
+    if (inner > .2) {
+      const pull = smooth(1.12,2.72,t);
+      masked(flower(inner,tilt,.872), () => {
+        pool(t, mix(93,0,pull), mix(279,58,pull),mix(1.65,1.04,pull));
+      });
+    }
+  }
+
+  // The central paper is clipped away, not filled with a pasted symbol.
+  function outside(hole,paint) {
+    const p = new Path2D();
+    p.rect(-1,-1,W+2,H+2);
+    p.addPath(hole);
+    masked(p,paint,'evenodd');
+  }
+  function headline(t) {
+    const a = tick(t,0,[[5.1,65,.23],[5.34,123,.17],[5.57,180,.18]]);
+    wipe(14,a, () => {
+      const dy = -58*(1-smooth(4.86,5.33,t));
+      word('NOON',49,59+dy,982,337,15,C.ink);
+      word('SHIFT',49,420+dy,982,345,15,C.ink);
+    });
+  }
+
+  // 3.6–7.86. The first diameter of the print remains registered with the
+  // pool edge. It settles toward horizontal as the second diameter advances.
+  function middle(t) {
+    const take = tick(t,0,[[3.97,32],[4.21,73],[4.45,116],[4.65,152],[4.84,180]]);
+    const base = tick(t,54,[[5.1,28,.2],[5.35,14],[6.41,7],[6.73,0]]);
+    const turn = tick(t,0,[
+      [5.1,51,.2],[5.35,87],[5.61,108],[5.89,124],[6.41,147],[6.73,180]
+    ]);
+    const exit = tick(t,0,[[7.01,40],[7.3,81],[7.56,126],[7.86,180,.19]]);
+    const radius = tick(t,161,[
+      [4.21,142],[4.65,198],[5.1,228],[5.61,240],[5.89,253],
+      [6.41,268],[6.73,305],[7.01,279],[7.3,205],[7.56,171],[7.86,145]
+    ]);
+    const tilt = -138-take/3-turn/3-exit/3;
+    const hole = flower(radius,tilt);
+
+    // While passing the counter, the strip of sea moves out of register.
+    if (t <= 4.49 || t >= 7.67) {
+      page(C.white);
+    } else {
+      const drop = 550*(1-smooth(4.49,5.49,t)+smooth(6.9,7.67,t));
+      local(0,drop,0,1, () => solarPrint(t));
+    }
+    outside(hole, () => {
+      if (take < 180) {
+        page(C.white);
+        masked(side(54),() => pool(t,0,58,1.04));
+        wipe(54,take, () => split(54,C.orange,C.green));
+      } else {
+        split(base,C.orange,C.green);
+        wipe(base,turn, () => split(base,C.lime,C.fir));
+        headline(t);
+        wipe(0,exit, () => split(0,C.blue,C.navy));
+      }
+    });
+  }
+
+  // A small monochrome screen made in memory. It is only used on the paper.
+  function stockTexture() {
+    const tile = document.createElement('canvas');
+    tile.width = tile.height = 256;
+    const ctx = tile.getContext('2d');
+    const pixels = ctx.createImageData(256,256);
+    const noise = randomSource(790);
+    for (let i=0; i<pixels.data.length; i+=4) {
+      const value = noise() > .52 ? 255 : 0;
+      pixels.data[i] = pixels.data[i+1] = pixels.data[i+2] = value;
+      pixels.data[i+3] = Math.floor(noise()*10);
+    }
+    ctx.putImageData(pixels,0,0);
+    return c.createPattern(tile,'repeat');
+  }
+  const grain = stockTexture();
+  let density = 1;
+  function shadow(x,y,blur,color) {
+    c.shadowColor = color;
+    c.shadowOffsetX = x*density;
+    c.shadowOffsetY = y*density;
+    c.shadowBlur = blur*density;
+  }
+  function print(t) {
+    const lean = 30-22*smooth(8.85,10.46,t)+14*smooth(10.46,11.4,t);
+    page(ramp(148,H,660,0,[[0,'#14359e'],[.54,'#1c46c7'],[1,'#345ede']]));
+    function type(front) {
+      word('HALF',48,64,984,478,14,C.white,i => !!(i%2) === front);
+      word('PAST',48,1373,984,482,14,C.white,i => (i>1) === front);
+    }
+    type(false);
+    local(X,Y,lean,1, () => {
+      c.save();
+      shadow(-5,12,19,'rgba(5,12,44,.44)');
+      box(-453,-487,906,974,'#d8cbaa');
+      c.restore();
+      box(-451,-487,904,972,'#fff7d8');
+      box(-451,-485,902,970,ramp(-430,486,370,-480,[
+        [0,'#041e54'],[.5,'#0d328b'],[1,'#173fa8']
+      ]));
+    });
+    type(true);
+    // Faint fold through both inks, with the perforation interrupting it.
+    box(X-65,0,119,H,ramp(X-65,0,X+54,0,[
+      [0,'rgba(0,0,40,0)'],[.505,'rgba(0,0,30,.115)'],[.54,'rgba(0,0,20,.29)'],
+      [.55,'rgba(231,239,255,.3)'],[.575,'rgba(231,239,255,.1)'],[1,'rgba(255,255,255,0)']
+    ]));
+    page(grain);
+  }
+  function cutEdge(hole,strength) {
+    if (!strength) return;
+    const stock = new Path2D();
+    stock.rect(-70,-70,W+140,H+140);
+    stock.addPath(hole);
+    masked(hole, () => {
+      c.globalAlpha = strength;
+      // Shadow cast by the missing section onto the recessed scene.
+      c.save();
+      shadow(-4,13,21,'rgba(9,13,50,.68)');
+      fill(stock,'#14245b','evenodd');
+      c.restore();
+      c.translate(-1.8,4.3);
+      fill(stock,'#c9a57c','evenodd');
+      c.translate(.6,-2.1);
+      fill(stock,'#fff5db','evenodd');
+    });
+  }
+
+  // 7.86–12. Switch back to pure fields, then cut through both printed sheets.
+  function ending(t) {
+    const colorAngle = tick(t,0,[[8.09,39],[8.33,74],[8.57,125],[8.81,180]]);
+    const enter = tick(t,0,[[9.06,37],[9.31,83],[9.56,132],[9.83,180,.19]]);
+    const out = tick(t,0,[[11.4,38],[11.61,86],[11.8,132,.14],[11.98,180,.14]]);
+    if (out === 180) {
+      opening(0);
+      return;
+    }
+    const radius = tick(t,145,[
+      [8.33,161],[8.57,175],[8.81,154],[9.06,219],[9.31,316],
+      [9.56,365],[9.83,401],[10.17,373],[10.51,385],[10.76,402],
+      [11.4,342,.2],[11.61,259],[11.8,188,.14],[11.98,145,.14]
+    ]);
+    // -510° at the join is exactly 17 petal pitches back from the start.
+    const tilt = -318-(colorAngle+enter+out)/3-12*smooth(9.83,11.25,t);
+    const hole = flower(radius,tilt);
+    const reveal = smooth(8.89,9.41,t)*(1-smooth(11.33,11.87,t));
+    page(C.white);
+    if (reveal > 0) {
+      const pan = smooth(9.14,11.54,t);
+      const photo = flower(radius*reveal,tilt);
+      masked(photo, () => pool(t, mix(-116,36,pan),mix(93,23,pan),mix(1.26,.95,pan)));
+    }
+
+    outside(hole, () => {
+      if (enter < 180) {
+        split(0,C.blue,C.navy);
+        wipe(0,colorAngle, () => split(0,C.sand,C.red));
+      }
+      wipe(0,enter, () => print(t));
+      wipe(0,out, () => split(0,C.berry,C.orange));
+    });
+    cutEdge(hole, smooth(9.23,9.68,t)*(1-smooth(11.22,11.56,t)));
+  }
+
+  const start = performance.now();
+  function draw(timestamp) {
+    const seconds = Math.max(0,timestamp-start)/1000 % LOOP;
+    if (seconds < 3.6) opening(seconds);
+    else if (seconds < 7.86) middle(seconds);
+    else ending(seconds);
+  }
+  function fit() {
+    const pixels = canvas.clientWidth*(window.devicePixelRatio || 1);
+    const unit = Math.min(240,Math.max(120,Math.ceil(pixels/9)));
+    canvas.width = 9*unit;
+    canvas.height = 16*unit;
+    density = canvas.width/W;
+    c.setTransform(density,0,0,density,0,0);
+    draw(performance.now());
+  }
+  function play(timestamp) {
+    draw(timestamp);
+    requestAnimationFrame(play);
+  }
+  fit();
+  window.addEventListener('resize',fit);
+  requestAnimationFrame(play);
+})();
+</script>
+</body>
+</html>

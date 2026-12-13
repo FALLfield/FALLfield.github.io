@@ -1,0 +1,1465 @@
+<!doctype html>
+<html lang="zh-Hans" data-reduced-motion-t="0.6">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <title>三卷底片 · FA-084</title>
+  <style>
+:root {
+  background: #060e0c;
+  color: #f7f7f7;
+  font-family: "Helvetica Neue", Helvetica, Arial, sans-serif;
+}
+* { box-sizing: border-box }
+html, body {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+body { display: grid; place-items: center }
+#stage {
+  width: min(100vw, 56.25vh);
+  width: min(100vw, 56.25dvh);
+  aspect-ratio: 9 / 16;
+  position: relative;
+  overflow: hidden;
+  container-type: inline-size;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+canvas { display: block; width: 100%; height: 100%; outline: none }
+header {
+  display: flex;
+  position: absolute;
+  inset: 6.35cqw 6.5cqw auto;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 2.62cqw;
+  line-height: 3.8cqw;
+  letter-spacing: .008em;
+  pointer-events: none;
+}
+button {
+  border: none;
+  color: inherit;
+  cursor: pointer;
+  padding: 0;
+  appearance: none;
+  background: none;
+  font: inherit;
+  letter-spacing: inherit;
+  pointer-events: auto;
+}
+button:focus-visible { outline: 1px solid currentColor; outline-offset: 3px }
+#nav { margin: -3cqw; padding: 3cqw }
+#caption {
+  width: 48%;
+  height: 21cqw;
+  position: absolute;
+  left: 26%;
+  bottom: 3.7cqw;
+  overflow: hidden;
+  font-size: 2.94cqw;
+  line-height: 4.6cqw;
+  letter-spacing: .003em;
+}
+#caption svg {
+  width: 16.5cqw;
+  position: absolute;
+  top: .5cqw;
+  left: 50%;
+  transform: translateX(-50%);
+  fill: none;
+  stroke: rgba(247,247,247,.39);
+  stroke-width: 1.75;
+}
+#mark { stroke: #f7f7f7 }
+#name {
+  position: absolute;
+  inset: auto 0 5.3cqw;
+  display: block;
+}
+</style>
+  <script>
+/* FallArt 约定：URL 参数 ?t=<秒> 跳到该时间点并暂停；?t= 不带值或没有该参数时正常播放。
+   做法：接管 performance.now 与 requestAnimationFrame，用虚拟时钟从 0 快进到 t（不改 demo 自身逻辑）。 */
+(function () {
+  var q = new URLSearchParams(location.search);
+  if (!q.has('t')) return;
+  var raw = (q.get('t') || '').trim();
+  if (raw === '') return;
+  var target = parseFloat(raw);
+  if (!isFinite(target) || target < 0) return;
+  var STEP = 1000 / 30, targetMs = target * 1000;
+  var vnow = 0, frozen = false, cbs = new Map(), nextId = 1;
+  var nativeRAF = window.requestAnimationFrame.bind(window);
+  performance.now = function () { return vnow; };
+  if (window.Date) { var base = Date.now(); Date.now = function () { return base + vnow; }; }
+  window.requestAnimationFrame = function (cb) { var id = nextId++; cbs.set(id, cb); return id; };
+  window.cancelAnimationFrame = function (id) { cbs.delete(id); };
+  function runFrame() { var list = Array.from(cbs.values()); cbs.clear(); list.forEach(function (cb) { try { cb(vnow); } catch (e) { console.error(e); } }); }
+  function advance() {
+    if (vnow >= targetMs) { frozen = true; runFrame(); return; }
+    vnow = Math.min(targetMs, vnow + STEP);
+    runFrame();
+    setTimeout(advance, 0);
+  }
+  function start() { setTimeout(advance, 0); }
+  if (document.readyState === 'complete') start(); else window.addEventListener('load', start);
+})();
+</script>
+  <script>
+/* FallArt 约定：响应 prefers-reduced-motion。
+   系统开启「减弱动效」时：demo 停在代表帧（data-reduced-motion-t，默认 6 秒）并暂停；未开启时不改变 demo 行为。
+   做法与 seek.js 相同：接管 performance.now / requestAnimationFrame，用虚拟时钟从 0 快进到代表帧后冻结。
+   若 URL 带 ?t=<秒>（seek.js 接管），本脚本不介入。 */
+(function () {
+  var q = new URLSearchParams(location.search);
+  if (q.has('t') && (q.get('t') || '').trim() !== '') return;
+  var mq = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+  if (!mq || !mq.matches) return;
+  var attr = document.documentElement.getAttribute('data-reduced-motion-t');
+  var target = parseFloat(attr);
+  if (!isFinite(target) || target < 0) target = 6;
+  var STEP = 1000 / 30, targetMs = target * 1000;
+  var vnow = 0, cbs = new Map(), nextId = 1;
+  performance.now = function () { return vnow; };
+  window.requestAnimationFrame = function (cb) { var id = nextId++; cbs.set(id, cb); return id; };
+  window.cancelAnimationFrame = function (id) { cbs.delete(id); };
+  function runFrame() { var list = Array.from(cbs.values()); cbs.clear(); list.forEach(function (cb) { try { cb(vnow); } catch (e) { console.error(e); } }); }
+  function markPausedUI() {
+    // 统一把播放控件显示成暂停态（各 demo 的控件写法不同，这里按常见约定逐一设置）
+    try {
+      document.body.classList.add('paused');
+      var btns = document.querySelectorAll('#play, #playback, .play-toggle');
+      btns.forEach(function (b) {
+        b.classList.add('paused');
+        b.setAttribute('data-paused', 'true');
+        var zh = /[\u4e00-\u9fff]/.test(b.getAttribute('aria-label') || '');
+        var lab = zh ? '继续播放' : 'Play';
+        b.setAttribute('aria-label', lab); b.title = lab;
+      });
+      document.querySelectorAll('#status, .status, #live-label, #play-label').forEach(function (el) {
+        el.setAttribute('data-paused', '');
+        var leaf = el.children.length ? el.lastElementChild : el;
+        var t = (leaf.textContent || '').trim();
+        if (/^(Playing|Live|PLAYING)$/i.test(t)) leaf.textContent = 'Paused';
+        else if (/^(Pause|PAUSE)$/.test(t)) leaf.textContent = 'Still';
+      });
+    } catch (e) { console.error(e); }
+  }
+  function advance() {
+    if (vnow >= targetMs) { runFrame(); document.documentElement.setAttribute('data-reduced-motion', 'frozen'); markPausedUI(); return; }
+    vnow = Math.min(targetMs, vnow + STEP);
+    runFrame();
+    setTimeout(advance, 0);
+  }
+  function start() { setTimeout(advance, 0); }
+  if (document.readyState === 'complete') start(); else window.addEventListener('load', start);
+})();
+</script>
+</head>
+<body>
+  <main id="stage" aria-label="三卷底片">
+    <canvas id="film" tabindex="0" aria-label="弧面底片画廊，拖动或按左右键切换，点按或按回车展开，按 Esc 返回"></canvas>
+    <header><span>Three rolls</span><button type="button" id="nav">Next roll</button></header>
+    <button type="button" id="caption" aria-label="展开当前卷">
+      <svg viewBox="0 0 104 18" aria-hidden="true">
+        <path d="M2 16 Q52 -12 102 16"></path>
+        <path id="mark" d="M2 16 Q52 -12 102 16" pathLength="3" stroke-dasharray="1 3"></path>
+      </svg>
+      <span id="name"></span>
+    </button>
+  </main>
+  <script>
+(() => {
+  'use strict';
+
+  const W = 630, H = 1120, TAU = Math.PI * 2;
+  const { sin, cos, exp, sqrt, abs, min, max, floor, ceil, round, pow } = Math;
+  const clamp = (x, lo = 0, hi = 1) => x < lo ? lo : x > hi ? hi : x;
+  const mix = (a, b, f) => a + (b - a) * f;
+  const mod = (x, m) => x - floor(x / m) * m;
+  const ease = x => x * x * (3 - 2 * x);
+  const step = (a, b, x) => ease(clamp((x - a) / (b - a)));
+  const bell = x => exp(-x * x);
+  const rgb = a => 'rgb(' + a.map(round).join(',') + ')';
+  const tint = (a, b, f) => a.map((n, i) => mix(n, b[i], f));
+  const screen = document.querySelector('#film');
+  const ctx = screen.getContext('2d', { alpha: false });
+  const caption = document.querySelector('#caption');
+  const label = document.querySelector('#name');
+  const mark = document.querySelector('#mark');
+  const nav = document.querySelector('#nav');
+  const header = document.querySelector('header');
+  const rolls = [
+    { name: 'Blue hour', lines: ['Between', 'sky and lake.'] },
+    { name: 'Lamplight', lines: ['The last', 'light of day.'] },
+    { name: 'Morning mist', lines: ['Before the', 'mist lifts.'] }
+  ];
+  function rng(seed) {
+    return () => {
+      seed = Math.imul(seed, 1664525) + 1013904223 | 0;
+      return (seed >>> 0) / 4294967296;
+    };
+  }
+  function plate(w, h) {
+    const c = document.createElement('canvas');
+    c.width = w;
+    c.height = h;
+    return c.getContext('2d', { willReadFrequently: true });
+  }
+  function gradient(c, x, y, xx, yy, stops) {
+    const g = c.createLinearGradient(x, y, xx, yy);
+    for (const [t, color] of stops) g.addColorStop(t, color);
+    return g;
+  }
+  function haze(c, x, y, rx, ry, stops) {
+    c.save();
+    c.translate(x, y);
+    c.scale(rx, ry);
+    const g = c.createRadialGradient(0, 0, 0, 0, 0, 1);
+    for (const [t, color] of stops) g.addColorStop(t, color);
+    c.fillStyle = g;
+    c.fillRect(-1, -1, 2, 2);
+    c.restore();
+  }
+  function line(c, x, y, x1, y1, width, color) {
+    c.beginPath();
+    c.moveTo(x, y);
+    c.lineTo(x1, y1);
+    c.strokeStyle = color;
+    c.lineWidth = width;
+    c.stroke();
+  }
+  function defocus(c, radius) {
+    const {width: w, height: h} = c.canvas;
+    const tmp = plate(w, h);
+    tmp.filter = 'blur(' + radius + 'px)';
+    tmp.drawImage(c.canvas, 0, 0);
+    c.drawImage(tmp.canvas, 0, 0);
+    tmp.canvas.width = 0;
+  }
+
+  // The same continuous noise field is sampled in different coordinate systems
+  // for the rock faces, moving water, broken cloud and canvas weave.
+  const r0 = rng(8402);
+  const table = Float32Array.from({length: 512 * 512}, () => 2 * r0() - 1);
+  function n(x, y) {
+    let i = floor(x), j = floor(y);
+    x = ease(x - i);
+    y = ease(y - j);
+    const a = (j & 511) << 9, b = ((j + 1) & 511) << 9;
+    const k = (i + 1) & 511;
+    i &= 511;
+    return mix(mix(table[a + i], table[a + k], x), mix(table[b + i], table[b + k], x), y);
+  }
+  function fb(x, y) {
+    return n(x, y) * .53 + n(2.13 * x - 36, 2.07 * y + 47) * .254 +
+      n(x * 4.45 + 71, y * 4.52) * .135 + n(x * 9.14, 9.25 * y) * .081;
+  }
+  function crags(x, seed) {
+    return fb(x, seed) + .065 * fb(x * 20.3, seed + 13) + .009 * n(172 * x, seed);
+  }
+
+  // Spruce trees are assembled from whorls of individually drooping limbs.
+  // Reuse an alpha atlas at different distances, scales and exposures.
+  const trees = plate(8 * 184, 400);
+  function branches() {
+    const c = trees, r = rng(941);
+    for (let k = 0; k < 8; k++) {
+      c.save();
+      c.translate(k * 184 + 92, 0);
+      const lean = (r() - .5) * 10, shape = .52 + r() * .64;
+      const trunk = v => lean * (1 - v) + sin(v * 6 + k) * 1.6;
+      c.lineCap = 'round';
+      for (let j = 0; j < 40; j++)
+        line(c, trunk(j / 40), j * 10, trunk((j + 1) / 40), j * 10 + 10, .65 + j * .114, '#111');
+      for (let j = 0; j < 136; j++) {
+        const d = (j + r() * 2) / 149, y = 1.8 + d * 385;
+        const side = r() < .5 ? -1 : 1;
+        const len = (2.2 + 70 * pow(d, shape)) * (.26 + r() * .78);
+        const fall = r() * .47 + .06 + d * .28;
+        const x = trunk(d);
+        const px = t => x + side * len * t;
+        const py = t => y + len * t * (fall - t * .32) - (1 - d) * t * 2;
+        c.strokeStyle = '#111';
+        c.lineWidth = .72 + d * 1.25;
+        c.beginPath();
+        c.moveTo(x, y);
+        c.quadraticCurveTo(px(.5), y + fall * len * .5, px(1), py(1));
+        c.stroke();
+        c.beginPath();
+        const density = 5 + len * .63;
+        for (let i = 0; i < density; i++) {
+          const t = r(), xx = px(t), yy = py(t);
+          const l = (2.2 + len * .41 * (1.15 - t)) * (.16 + r() * .96);
+          const dx = l * side * (.12 + r() * .58), dy = l * (r() < .34 ? -.64 : .98);
+          c.moveTo(xx, yy);
+          c.lineTo(xx + dx, yy + dy);
+          for (let b = 0; b < 4; b++) {
+            const f = r();
+            c.moveTo(xx + dx * f, yy + dy * f);
+            c.lineTo(xx + dx * f + (r() - .25) * 5.8, yy + dy * f - r() * 5.4);
+          }
+        }
+        c.lineWidth = .65 + 1.52 * r();
+        c.stroke();
+      }
+      c.restore();
+    }
+  }
+  let silhouettes;
+  function treeline(c, ridge, height, color, seed, density = 1) {
+    if (!silhouettes) {
+      branches();
+      silhouettes = plate(trees.canvas.width, trees.canvas.height);
+    }
+    const w = c.canvas.width, r = rng(seed);
+    silhouettes.globalCompositeOperation = 'source-over';
+    silhouettes.clearRect(0, 0, 1472, 400);
+    silhouettes.drawImage(trees.canvas, 0, 0);
+    silhouettes.globalCompositeOperation = 'source-in';
+    silhouettes.fillStyle = rgb(color);
+    silhouettes.fillRect(0, 0, 1472, 400);
+    for (let i = -height * .24; i < w + height * .23;) {
+      const xx = clamp(round(i), 0, w - 1);
+      const h = height * (.23 + .78 * r()) * (1 + .21 * n(i * .034, seed));
+      const y = ridge[xx] + h * (.07 + r() * .3);
+      const width = h * (.23 + r() * .29);
+      if (y - h < c.canvas.height)
+        c.drawImage(silhouettes.canvas, floor(r() * 8) * 184, 0, 184, 400,
+          i - width / 2, y - h, width, h);
+      i += max(.7, height * (.015 + .081 * r()) / density);
+    }
+  }
+  function fillBelow(c, ridge, color) {
+    c.beginPath();
+    c.moveTo(0, c.canvas.height);
+    for (let i = 0; i < ridge.length; i++) c.lineTo(i, ridge[i]);
+    c.lineTo(c.canvas.width, c.canvas.height);
+    c.fillStyle = color;
+    c.fill();
+  }
+  function forest(c, frame) {
+    const w = c.canvas.width, h = c.canvas.height;
+    const seed = 113 + 14 * frame, light = [.32,.66,.22,.43,.85,.58][frame];
+    const day = [1, .36, .8, .13, 1, .55][frame];
+    const mist = tint([165,189,197], [229,223,196], day);
+    const sky = tint([80,116,144], [152,177,182], day);
+    c.fillStyle = gradient(c, 0, 0, 0, h * .5, [[0, rgb(sky)], [.68, rgb(mist)], [1,'#f8efda']]);
+    c.fillRect(0,0,w,h);
+    haze(c,w*light,h*.17,w*.67,h*.6,[[0,'#fff6deed'],[.35,'#fff5dc80'],[1,'#ffedc800']]);
+    const ridge = new Float32Array(w);
+    for (let j = 0; j < 8; j++) {
+      const base = [.185,.26,.364,.43,.565,.66,.798,1.014][j] + .05 * sin(frame * 5 + j);
+      const size = [.009,.016,.032,.052,.093,.135,.238,.49][j] * h;
+      const dir = ((j + frame) % 2) ? -1 : 1;
+      for (let i = 0; i < w; i++) {
+        const u = i / w;
+        ridge[i] = (base + (u - .5) * dir * (.25 + .082 * sin(j * 6)) +
+          .042 * sin(u * 6.7 + seed + j * 2) + .107 * crags(4.2*u, seed + j * 7)) * h;
+      }
+      const deep = tint([33,56,64], [9,24,24], j / 7);
+      const color = tint(mist, deep, [.25,.39,.54,.69,.78,.86,.93,1][j]);
+      fillBelow(c, ridge, rgb(color));
+      treeline(c, ridge, size, color, seed + j * 124, j > 5 ? .91 : 1.26);
+      const top = max(0, floor((base - .38) * h - size));
+      const layer = c.getImageData(0, top, w, h - top), data = layer.data;
+      const scale = j === 7 ? .065 : .19 + .12 * cos(j * 2 + frame);
+      for (let y = top; y < h; y++) {
+        const v = y / h;
+        for (let x = 0, o = (y - top) * w * 4; x < w; x++, o += 4) {
+          const u = x / w, z = (y - ridge[x]) / h;
+          if (z < -size / h - .1 || z > .46) continue;
+          const drift = n(u * 4.3 + seed, v * 8 + j);
+          const vapor = fb(u * 7 + drift + j, v * 24 + seed - drift);
+          const t = z + vapor * .079 + drift * .077;
+          const rays = bell((u - light + .31 * v) * 3.1);
+          const depth = step(-size/h - .105, .076, t);
+          const a = clamp((scale + .31 * rays + .54 * vapor + .095 * drift +
+            .27 * bell((t - .045) * 11)) * depth * (j === 7 ? .22 : 1), 0, .94);
+          const fleck = (n(x * .31, y * .126) + fb(x * .11, y * .08)) * step(-size/h,0,z) * 5;
+          data[o] = mix(data[o],mist[0] + 39*rays,a) + fleck;
+          data[o+1] = mix(data[o+1],mist[1] + 27*rays,a) + fleck;
+          data[o+2] = mix(data[o+2],mist[2] + 18*rays,a) + fleck;
+        }
+      }
+      c.putImageData(layer,0,top);
+    }
+  }
+
+  // A negative has one horizon. Lay down the sky, then four receding shores.
+  // Water samples that exact exposure through a foreshortened ripple field.
+  function lake(c, frame, inside) {
+    const w = c.canvas.width, h = c.canvas.height;
+    const horizon = round(h * (inside ? [.593,.559,.49,.574,.595,.52] :
+      [.485,.53,.358,.56,.407,.625])[frame]);
+    const seed = 31 + frame * 32 + (inside ? 116 : 0);
+    const r = rng(seed);
+    const sun = (inside ? [.728,.65,.35,.694,.68,.53] : [.59,.29,.72,.464,.21,.769])[frame];
+    const late = (inside ? [.22,.08,.38,.04,.68,.96] : [.36,.12,.58,.006,.94,.29])[frame];
+    const sky0 = tint([77,127,183], [21,37,74], late);
+    const sky1 = tint([184,210,245], [105,121,173], late);
+    const sky2 = tint([255,177,142], [167,127,163], late);
+    const far = tint([122,143,185], [64,77,127],late);
+    const near = tint([39,60,89], [16,26,53],late);
+    const ridges = [], colors = [];
+    for (let j = 0; j < 4; j++) {
+      const path = new Float32Array(w);
+      const fq = [4.8, 3.1, 2.7, 2.32][j];
+      const level = [.202,.142,.079,.014][j];
+      const height = (inside ? .74 : 1.13) * (frame === 5 ? 1.34 : 1);
+      const dir = ((j + frame) % 2 === 1) ? -1 : 1;
+      for (let i=0; i<w; i++) {
+        const u = i / w, offset = seed + j * 19;
+        const peak = abs(crags(u * fq, offset));
+        let a = level + (j === 0 ? .155 : .084) * peak
+          + .058 * sin(u * (j + 4) + offset) + dir * (u - .5) * (.088 + j * .043);
+        a -= bell((u - sun) * (j === 0 ? 4.7 : 6.2)) * .103;
+        if (j >= 2) a -= j === 2 ? .022 : .063;
+        path[i] = horizon - h * height * a;
+      }
+      ridges.push(path);
+      colors.push(tint(far,near,[0,.29,.59,.91][j]));
+    }
+    let pixels = c.createImageData(w, horizon);
+    let data = pixels.data;
+    for (let y = 0; y < horizon; y++) {
+      const v = y / horizon, f = step(0,.79,v), f2 = step(.47,.95,v);
+      const br = mix(mix(sky0[0],sky1[0],f),sky2[0],f2);
+      const bg = mix(mix(sky0[1],sky1[1],f),sky2[1],f2);
+      const bb = mix(mix(sky0[2],sky1[2],f),sky2[2],f2);
+      for (let i = 0, k = y * w * 4; i < w; i++, k += 4) {
+        const u = i / w;
+        let j = 3;
+        while (j >= 0 && y < ridges[j][i]) j--;
+        const d = u - sun;
+        let R, G, B;
+        if (j < 0) {
+          const a = n(u * 4.7 + seed, v * 9.4);
+          const clouds = fb(5.7 * u + a, 24 * v + seed + a * .88);
+          const high = fb(11 * u + 65, 87 * v + 2.6 * a + seed);
+          const vapor = (clouds * 38 + high * 10 + a * 7) * (.25 + .75*f);
+          const blush = step(.08,.57,clouds + high * .35) * f * 34;
+          const glow = bell(d * 3.8) * bell((v - .772) * 5.8) * (1 - late * .4);
+          const band = bell((v - .816 - .012*a) * 21) * 24;
+          R = br + vapor + blush + 71 * glow + band;
+          G = bg + vapor * .84 + blush * .28 + 38 * glow + band * .32;
+          B = bb + vapor * .57 - blush * .12 - 12 * glow;
+        } else {
+          const z = (y - ridges[j][i]) / h;
+          const flank = u + .41 * z + .018*n(u*24, z*13);
+          const face = fb(flank*48, 7*z + seed);
+          const detail = fb(176*flank, v*67 + seed);
+          const cut = n(flank*16 + detail*.74, z*6.2);
+          const rock = (cut * 11 + face*8 + detail*6) * (inside ? .48 : 1);
+          const air = (1 - bell(z*6.5)) * [31,30,28,13][j];
+          const snow = j === 0 ? step(.35,.68, face + cut*.33 + detail*.33 - z*7.3) * 63 : 0;
+          const lit = bell(d * 5.4) * [29,18,11,5][j] + air;
+          const color = colors[j];
+          R = color[0] + rock + lit*1.45 + snow;
+          G = color[1] + rock + lit + snow;
+          B = color[2] + rock + lit*.81 + snow;
+        }
+        data[k] = R; data[k+1] = G; data[k+2] = B; data[k+3] = 255;
+      }
+    }
+    c.putImageData(pixels, 0, 0);
+    treeline(c, ridges[2], h*.011, colors[2], seed+21, .73);
+    treeline(c, ridges[3], h*.024, colors[3], seed+67);
+    // Narrow irregular spits frame the distant neck of the lake.
+    const shore = new Float32Array(w);
+    for (let i = 0; i < w; i++) {
+      const u = i / w;
+      const side = (frame % 2 ? u : 1-u);
+      const depth = .136 * pow(max(0,1-side*3.75),1.5) + .088 * max(0,side-.77)*4.4;
+      shore[i] = horizon + (0.022 - depth + .012*crags(28*u, seed + 68)) * h;
+    }
+    const shoreColor = tint([22,37,51],[11,19,33],late);
+    fillBelow(c, shore, rgb(shoreColor));
+    treeline(c, shore, h*.028, shoreColor, seed+83, 1.45);
+    if (!inside && frame===3) {
+      const x = round(w*sun), y = min(...ridges.map(path => path[x])) - h*.014;
+      haze(c,x,y,w*.31,h*.34,[[0,'#ffcf8faf'],[.26,'#ffac6e6b'],[1,'#fe757700']]);
+      haze(c,x,y,w*.052,w*.052,[[0,'#fff8cb'],[.29,'#ffd578c9'],[1,'#ffb04400']]);
+      c.beginPath();
+      c.arc(x,y,.0105*w,0,TAU);
+      c.fillStyle = '#fffad8';
+      c.fill();
+    }
+    // Half a dozen far-away pinpricks of window light.
+    for (let a=0; a<12; a++) {
+      const x = w*(.16 + r()*.705), y = horizon - (1.5+r()*.009*h);
+      if (min(...ridges.map(path => path[floor(x)])) > y || r() < .48) continue;
+      for (let k=0; k<r()*4; k++) {
+        const xx = x + r()*8;
+        c.fillStyle = 'rgba(255,211,144,.82)';
+        c.fillRect(xx,y,1.25+r(),1.42);
+        haze(c,xx,y,6,5,[[0,'#ffae5d61'],[1,'#ff995000']]);
+      }
+    }
+    pixels = c.getImageData(0,0,w,h);
+    data = pixels.data;
+    const waterColor = tint([87,133,188],[39,64,121],late);
+    for (let y = horizon; y < h; y++) {
+      const q = (y-horizon)/(h-horizon);
+      const z = (y-horizon)/h;
+      const perspective = 1 / (.17 + z * 3.4);
+      const t = 113 * Math.log(.17 + z * 3.4) + seed;
+      const soften = step(.1,.8,q);
+      const sat = (inside ? 1.15 : 1) * (1.04 - q * .48);
+      const reflection = .88 - step(.015,.36,z) * .61;
+      for (let x=0, i=y*w*4; x<w; x++,i+=4) {
+        const u = x / w;
+        const wind = n(u*6 + seed,z*26);
+        const p = u * perspective;
+        const wave = n(11.6*p,t*.46 + wind * .76);
+        const cross = n(41*p + wave,t*1.56);
+        const fine = n(106*p, t*3.2 + wave*1.6);
+        const crest = wave*.55 + cross*.32 + fine*.13;
+        const ripple = crest * (1.7 + z*63) + wind * z*11;
+        const xx = clamp(round(x + ripple * .57),0,w-1);
+        const yy = clamp(round(horizon - 1 - h*z*.93 + ripple*(h*.0027+.72) + 2*cross),0,horizon-1);
+        const j = (yy*w+xx)*4;
+        const glint = step(.35,.92,crest) * bell((u-sun)*9) * 49;
+        const silver = (crest*(13 + 40*soften) + wind*4 - fine*4.5) * (.46 + q*.77);
+        const light = bell((u - sun) * 5.7) * bell((z-.109)*8) * (1-late);
+        data[i] = mix(waterColor[0]*sat, data[j]*.825, reflection) + silver + light*28 + glint;
+        data[i+1] = mix(waterColor[1]*sat, data[j]*.875, reflection) + silver + light*18 + glint*.91;
+        data[i+2] = mix(waterColor[2]*sat, data[j]*.928+10, reflection) + silver + light*13 + glint*.76;
+        // The lake also covers the transparent gap below the far shore.
+        data[i+3] = 255;
+      }
+    }
+    c.putImageData(pixels,0,0);
+    c.save();
+    c.globalCompositeOperation = 'screen';
+    const glints = !inside && frame===3 ? 1560 : 260;
+    for (let i=0; i<glints; i++) {
+      const z = r()**1.5;
+      const dx = (r()+r()+r()-1.5) * (.017+z*.18);
+      const y = horizon+z*(h-horizon);
+      const x = (sun+dx)*w;
+      const len = (.0015+.011*z)*(.3+r())*w;
+      c.globalAlpha = (.028+r()**4*.28) * (glints>260 ? 1 : .44);
+      line(c,x,y,x+len,y+r()-.5,.55+r()*z*1.7,'#ffcb9d');
+    }
+    c.restore();
+    if ((!inside && (frame===1 || frame===5)) || (inside && frame===2)) {
+      // A near bank, deliberately beyond the far-focus depth of field.
+      const near = plate(w,h), bank = new Float32Array(w);
+      const flip = frame===1;
+      for (let i=0; i<w; i++) {
+        const u = flip ? 1-i/w : i/w;
+        bank[i] = h*(.65+u*1.63+.056*crags(8*u,seed));
+      }
+      fillBelow(near,bank,'#101e24');
+      treeline(near,bank,h*.46,[15,29,36],seed+84,.75);
+      c.save();
+      c.filter = frame===5 ? 'blur(4.8px)' : 'blur(1.1px)';
+      c.drawImage(near.canvas,0,0);
+      c.restore();
+      near.canvas.width = 0;
+    }
+  }
+
+  function landing(c, frame) {
+    const w = c.canvas.width, h = c.canvas.height;
+    const top = floor(h * (frame ? .856 : .803)), len = h - top;
+    const pixels = c.createImageData(w, len), data = pixels.data;
+    for (let y = 0; y < len; y++) {
+      const v = y / len, scale = 1 / (.59 + v*.59);
+      for (let x = 0, i = 4*y*w; x < w; x++, i += 4) {
+        const u = x / w, a = (u-.62)*scale;
+        const p = a*7.1 + .09;
+        const board = floor(p);
+        const fiber = n(a*1024, v*9) + n(a*526, v*3.1) + n(a*150, v*2.7);
+        const edge = mod(p + fiber*.003, 1);
+        const seam = -54*bell((edge-.012)*53) + 21*bell((edge-.037)*64);
+        const shade = (1-.58*v) * (.42+.58*step(.23,.67,u)) * (1-.56*step(.93,1,u));
+        const cut = fiber*5 + fb(39*a,7*v)*15 + n(board,31)*13 + seam;
+        const sun = 29*bell((u-.68)*8);
+        data[i] = (135 + cut + sun)*shade;
+        data[i+1] = (120 + cut + sun)*shade;
+        data[i+2] = (132 + cut + sun)*shade;
+        data[i+3] = 255;
+      }
+    }
+    c.putImageData(pixels,0,top);
+    line(c,0,top,w,top,2.4,'#22181894');
+    line(c,0,top+1.7,w,top+1.7,1.4,'#fbe2d155');
+    for (let j=-6;j<6;j++) {
+      const x = w*(.62+(j+.045)*.61/7.1);
+      for (const dx of [0,.061*w]) {
+        line(c,x+dx,top+7,x+dx+3,top+7,2,'#231a1bd4');
+        line(c,x+dx+.5,top+8,x+dx+3,top+8,1,'#ffe6d799');
+      }
+    }
+    const foot = w*(frame===3 ? .905 : .931);
+    haze(c,foot,h*.899,w*.128,h*.022,[[0,'#130f19ed'],[.27,'#221a25a1'],[1,'#180f1a00']]);
+  }
+
+  // Coordinates along the folded hem and across the tension of the canvas.
+  // The fold fan gathers at the pegged foot, with a second rolled lip on top.
+  function fly(c, frame) {
+    const w = c.canvas.width, h = c.canvas.height;
+    const pixels = c.getImageData(0,0,w,h), d = pixels.data;
+    const start = [.894, .731, .28, .865, .661, .535][frame];
+    const right = [.952,.988,1.12,.927,1.15,.965][frame];
+    const seed = 43 + frame * 14;
+    for (let y = 0; y < h; y++) {
+      const v = y / h;
+      const hem = start - .638*v - .425*v*v + .012*sin(8*v+.25) + .004*n(v*21,seed);
+      const lip = right + .013*sin(v*5.5) - .018*v + .0017*n(28*v,seed);
+      const roll = .027 + .017*v + .006*sin(v*14) + .002*n(45*v,seed);
+      const compression = .14 + abs(.806-v);
+      const shade = .95 - .46 * step(.32,.77,v);
+      for (let x = 0, i = y*w*4; x < w; x++,i+=4) {
+        const u = x / w;
+        const edge = hem - u;
+        const other = u - lip;
+        if (edge < 0 && other < 0) continue;
+        const j = max(edge, other);
+        const ripple = n(u*19,v*9) + .34*n(u*41,v*31);
+        const s = (edge + .0075*ripple)/compression;
+        const threads = n(x*.56,y*.38)*3.2 + sin(2.8*x + ripple*2.8)*1.5 +
+          n(x*.14,y*.16)*2.8 + sin(y*3.08 + s*39)*1.75;
+        const f1 = n(s*4.7+seed, v*2.3);
+        const f2 = n(s*13.6 + .3*f1, v*4.4 + seed);
+        const crease = fb(24*s + f1, 7*v + seed);
+        const weave = fb(81*u+3*ripple, 76*v);
+        let lum = .53 + .27*f1 + .107*f2 + .086*crease + .053*ripple + .05*weave;
+        lum += .31*bell((s-.239)*10.7) - .31*bell((s-.137)*42);
+        lum *= (.65 + .35*step(.004,.22,u)) * shade;
+        let warm = 1.25*bell((u-.276)*3.65)*bell((v-.149)*5.3)
+          + .66*bell((u-.158)*5.6)*bell((v-.64)*7.7);
+        const join = abs(s-.55) + .002*ripple;
+        if (join < .023) lum *= .68 + .32*step(.001,.023,join);
+        const border = j/(other > 0 ? .031 : roll);
+        const cord = .002*n(v*80,seed);
+        if (border < 2.9) {
+          const b = border + cord*7;
+          const fold = .12 + .37*bell((b-1.39)*1.6) + .09*bell((b-.17)*17)
+            - .095*bell((b-.85)*7) + .032*ripple + .038*weave;
+          lum = mix(fold,lum,step(1.7,2.83,b));
+          if (abs(b-1.88)<.028 || abs(b-2.06)<.022) lum *= .68 + sin(v*1250)*.07;
+          if (abs(b-.31) < .075) lum += .11*step(.1,.5,sin(v*1054));
+        }
+        if (other > 0) {
+          lum *= .76;
+          warm = .71*bell((v-.245)*3);
+        }
+        const skylight = .44 * bell(j*27) + .27 * bell((s-.29)*8.6);
+        const side = step(.49,.94,v);
+        const tone = clamp(lum, .04, 1.3);
+        const speckle = threads * (tone+.22);
+        d[i] = 10 + (92 + warm*107)*tone + 23*skylight + speckle;
+        d[i+1] = 8 + (65 + warm*51)*tone + 22*skylight + speckle;
+        d[i+2] = 12 + (65 + warm*18)*tone + 31*skylight + speckle + 7*side;
+      }
+    }
+    c.putImageData(pixels,0,0);
+  }
+  function linen(c, seed) {
+    const w = c.canvas.width, h = c.canvas.height;
+    const top = floor(.773*h);
+    const img = c.getImageData(0,top,w,h-top), d = img.data;
+    for (let x = 0; x < w; x++) {
+      const u = x / w;
+      const ridge = .788 + .126*u + .75*pow(u,5) + .025*fb(u*6,seed) + .005*n(u*52,seed);
+      if (ridge > 1) continue;
+      for (let y = max(top,ceil(ridge*h)); y < h; y++) {
+        const v = y/h, z = v - ridge;
+        const i = ((y-top)*w+x)*4;
+        const a = (u - .35*v) * 18;
+        const t = z*35 + 1.12*n(a*.29,v*12);
+        const fold = n(a*.55,t*.56) + .78*n(a*1.92,t*.73) + .45*fb(a*6,t);
+        const l = (1+fold*.23 - .62*step(.044,.22,z) + .35*bell(z*71))*(.53+.6*u);
+        const warm = bell((u-.22)*4);
+        d[i] = (104+74*warm)*l; d[i+1] = (88+24*warm)*l; d[i+2] = (97-8*warm)*l;
+      }
+    }
+    c.putImageData(img,0,top);
+  }
+
+  function bulb(c, x, y, radius, energy, soft, tilt) {
+    c.save();
+    c.translate(x,y);
+    c.rotate(tilt);
+    const R = radius;
+    c.fillStyle = '#130e0ce0';
+    c.fillRect(-.51*R,-2.32*R,1.05*R,1.62*R);
+    c.globalCompositeOperation = 'lighter';
+    c.globalAlpha = energy;
+    haze(c,0,0,R*15,R*15,[[0,'#ff8c2bb0'],[.18,'#fa5b1342'],[.5,'#e2460719'],[1,'#ce3a0000']]);
+    haze(c,0,0,R*5.5,R*5.5,[[0,'#ffd36cf2'],[.22,'#fe8913ad'],[.46,'#ff68122d'],[1,'#ff640000']]);
+    haze(c,0,0,R*1.35,R*1.8,[[0,'#fffbea'],[.46,'#ffdc89e8'],[.77,'#ffb94c85'],[1,'#ff601500']]);
+    c.globalCompositeOperation = 'source-over';
+    c.globalAlpha = .97;
+    haze(c,0,0,R*.84,R*1.2,[[0,'#fffefe'],[soft ? .31 : .72,'#fffce3'],[1,'#ffecaf00']]);
+    if (!soft) {
+      line(c, -.32*R,-.73*R,.14*R,.73*R,.24*R,'#fff');
+      c.strokeStyle = '#fff7da92';
+      c.lineWidth = max(.7,.07*R);
+      c.beginPath();
+      c.ellipse(0,0,R,R*1.3,0,.12,2.9);
+      c.stroke();
+    }
+    c.restore();
+  }
+  function lamps(c, frame) {
+    const w = c.canvas.width, h = c.canvas.height;
+    const close = frame === 4, wide = frame !== 0;
+    const r = rng(77 + frame);
+    const base = [.189,.214,.135,.197,.387,.158][frame];
+    const center = close ? .24 : frame === 3 ? .34 : .213;
+    const trace = u => base - (close ? 1.46 : 1.82)*(u-center)*(u-center) + .0025*cos(u*42);
+    const width = close ? 4.8 : 1.85;
+    c.beginPath();
+    for (let i=0;i<=w;i++) c.lineTo(i, h*trace(i/w));
+    c.lineWidth = width*w/960;
+    c.strokeStyle = '#160f0ef5';
+    c.stroke();
+    for (let i = 0; i < 10; i++) {
+      const u = .028 + (close ? .206 : wide ? .119 : .096)*i + .016*r();
+      const y = trace(u)*h;
+      if (y < -.08*h) continue;
+      const tilt = (r()-.52)*.7;
+      const R = (close ? .016 : .0048) * w * (.69+r()*.58);
+      const hang = R * (2.69 + 2.7*r());
+      line(c,u*w,y,u*w-sin(tilt)*hang,y+hang,width*w/1024,'#190e0ad9');
+      bulb(c,u*w-sin(tilt)*hang,y+hang,R,.65+r()*.35,i%3===0,tilt);
+    }
+    if (frame === 0 || frame === 3 || frame === 5) {
+      const post = (frame === 3 ? .915 : .941)*w;
+      const ww = w*.019;
+      c.fillStyle = gradient(c, post-ww, 0,post+ww, 0,
+        [[0,'#ab7871'],[.09,'#5a3733'],[.26,'#341c19'],[.71,'#1c1316'],[1,'#392326']]);
+      c.beginPath();
+      c.moveTo(post-ww,0);
+      c.lineTo(post+ww,0);
+      c.lineTo(post+ww*.48,h*.9);
+      c.lineTo(post-ww*1.55,h*.9);
+      c.closePath();
+      c.fill();
+      const foot = post-.009*w;
+      c.fillStyle = gradient(c,foot-ww*1.54,0,foot+ww*1.54,0,
+        [[0,'#3e3335'],[.17,'#594144'],[.37,'#271f26'],[.85,'#150e14'],[1,'#3a2b35']]);
+      c.beginPath();
+      c.moveTo(foot-ww*.99,h*.856);
+      c.lineTo(foot+ww*.99,h*.856);
+      c.lineTo(foot+ww*1.56,h*.895);
+      c.lineTo(foot-ww*1.56,h*.895);
+      c.closePath();
+      c.fill();
+      c.fillRect(foot-ww*1.69,h*.891,ww*3.38,h*.01);
+      line(c,foot-ww*1.68,h*.892,foot-ww*.39,h*.892,1.6,'#998078');
+      c.beginPath();
+      for(let i=0; i<=h*.84; i++)
+        c.lineTo(post-.009*w*(i/h)+ww*.84*sin(i/h*52), i);
+      c.strokeStyle = '#241312b8';
+      c.lineWidth = 1.5;
+      c.stroke();
+      for (const v of [.071,.145,.244,.335,.457,.586,.716]) {
+        const x = post - .009*w*v + ww*.84*sin(v*52);
+        bulb(c,x,h*v,.0032*w*(.82+r()*.72),.38+.5*r(),true,(r()-.47)*1.35);
+      }
+    }
+  }
+  function tent(c, frame) {
+    lake(c, frame, true);
+    if (frame === 0 || frame === 3 || frame === 5) landing(c, frame);
+    if (frame === 4) defocus(c, 13);
+    else if (frame !== 2) defocus(c, 1.12);
+    if (frame === 2) return;
+    fly(c,frame);
+    if (frame === 0 || frame === 3) linen(c, 28+frame);
+    if (frame !== 4) defocus(c,.83);
+    lamps(c,frame);
+    if (frame === 0) defocus(c,1.25);
+    else if (frame !== 4) defocus(c,.65);
+  }
+
+  function lettering(c, roll) {
+    const {width:w, height:h} = c.canvas;
+    c.save();
+    c.scale(w / 480, h / 564);
+    const lines = rolls[roll].lines;
+    c.fillStyle = '#fdfcfa';
+    c.textBaseline = 'alphabetic';
+    c.shadowColor = 'rgba(12,16,26,.17)';
+    c.shadowBlur = 5;
+    c.shadowOffsetY = 2;
+    const size = roll === 2 ? 59 : 61;
+    c.font = 'bold ' + size + 'px "Helvetica Neue", Helvetica, Arial, sans-serif';
+    if ('letterSpacing' in c) c.letterSpacing = '-2.05px';
+    for (let i = 0; i < lines.length; i++)
+      c.fillText(lines[i], 34, 247 + i * 65, 418);
+    c.restore();
+  }
+  function develop(c, roll, frame) {
+    const {width:w,height:h} = c.canvas;
+    if (frame === 0) {
+      haze(c, .26*w, .49*h, .76*w, .41*h, [[0,'#0609124f'],[.62,'#0608122c'],[1,'#06091300']]);
+    }
+    const pixels = c.getImageData(0,0,w,h), d = pixels.data;
+    const r = rng(38412 + 23 * roll + 3 * frame);
+    for (let y = 0; y < h; y++) {
+      const a = (y/h-.47)*1.38;
+      for (let x = 0, i = 4*y*w; x < w; x++,i+=4) {
+        const b = (x/w-.5)*1.44;
+        const f = a*a+b*b;
+        const attenuation = 1.024 - .182*f*f;
+        const avg = (d[i]*.26+d[i+1]*.59+d[i+2]*.15)/255;
+        const grain = (r()+r()+r()-1.5)*(5+9*avg*(1-avg));
+        const black = 2.2 - avg * 3;
+        d[i] = d[i]*attenuation + grain + black + r()*1.5;
+        d[i+1] = d[i+1]*attenuation + grain + black;
+        d[i+2] = d[i+2]*attenuation + grain + black + r()*1.7;
+      }
+    }
+    c.putImageData(pixels,0,0);
+    if (!frame) lettering(c,roll);
+    return {w,h, data: new Uint32Array(c.getImageData(0,0,w,h).data.buffer)};
+  }
+  const cache = new Map();
+  function negative(roll, frame = 0) {
+    const key = roll*10 + frame;
+    if (!cache.has(key)) {
+      const c = frame ? plate(1056,720) : plate(960,1128);
+      if (roll === 0) lake(c,frame,false);
+      if (roll === 1) tent(c,frame);
+      if (roll === 2) forest(c,frame);
+      cache.set(key,develop(c,roll,frame));
+      c.canvas.width = 0;
+    }
+    return cache.get(key);
+  }
+
+  // Software texture mapper. Shared triangle edges use the same half-open
+  // scan intervals, so there is no alpha seam even on a CPU-only canvas.
+  let scale, width, height, buffer, rgba, packed, paper, mask;
+  function resize() {
+    const density = (window.devicePixelRatio || 1) * screen.clientWidth / W;
+    width = screen.width = 9 * round(70 * clamp(density * 1.08, 1.29, 1.8));
+    height = screen.height = width / 9 * 16;
+    scale = width / W;
+    buffer = ctx.createImageData(width,height);
+    rgba = buffer.data;
+    packed = new Uint32Array(rgba.buffer);
+    mask = new Uint8Array(packed.length);
+    paper = new Uint32Array(packed.length);
+    const r = rng(8427);
+    for (let i=0;i<paper.length;i++) {
+      const grain = round((r()+r()-1)*3);
+      paper[i] = 0xff000000 | ((242+grain)<<16) | ((246+grain)<<8) | (247+grain);
+    }
+  }
+  function lerpColor(a,b,p) {
+    const q = 256 - p;
+    const rb = ((a & 0xff00ff)*q + (b & 0xff00ff)*p) & 0xff00ff00;
+    const g = ((a & 0xff00)*q + (b & 0xff00)*p) & 0xff0000;
+    return (rb | g) >>> 8;
+  }
+  function sample(src, stride, s, t) {
+    const x = s|0, y = t|0, i = y*stride+x;
+    const dx = (s-x)*256|0, dy = (t-y)*256|0;
+    return lerpColor(lerpColor(src[i],src[i+1],dx),
+      lerpColor(src[i+stride],src[i+stride+1],dx),dy);
+  }
+  const plain = { split:0, white:0, alpha:1, write:false, clip:false, print:false };
+  function triangle(a,b,c,texture,style) {
+    if (a.y > b.y) { const z = b; b = a; a = z; }
+    if (b.y > c.y) { const z = b; b = c; c = z; }
+    if (a.y > b.y) { const z = b; b = a; a = z; }
+    const start = max(0, ceil(a.y)), end = min(height, ceil(c.y));
+    if (start >= end || max(a.x,b.x,c.x) < 0 || min(a.x,b.x,c.x) >= width) return;
+    const x1 = b.x-a.x, x2 = c.x-a.x, y1 = b.y-a.y, y2 = c.y-a.y;
+    const area = x1*y2 - x2*y1;
+    if (abs(area) < 1e-6) return;
+    const inv = 1 / area;
+    const dab = y1 ? x1/y1 : 0, dac = x2/y2, dbc = y2===y1 ? 0 : (x2-x1)/(y2-y1);
+    const s1 = b.u-a.u, s2 = c.u-a.u, t1 = b.v-a.v, t2 = c.v-a.v;
+    const l1 = b.light-a.light, l2 = c.light-a.light;
+    const h1 = b.spec-a.spec, h2 = c.spec-a.spec;
+    const ds = (s1*y2-s2*y1)*inv, dt = (t1*y2-t2*y1)*inv;
+    const dl = (l1*y2-l2*y1)*inv, dh = (h1*y2-h2*y1)*inv;
+    const src = texture.data, stride = texture.w;
+    const spread = style.split;
+    for (let y = start; y < end; y++) {
+      const dy = y - a.y, ac = a.x+dy*dac;
+      const side = y < b.y ? a.x+dy*dab : b.x+(y-b.y)*dbc;
+      const x0 = max(0,ceil(min(ac,side))), x3 = min(width,ceil(max(ac,side)));
+      if (x0 >= x3) continue;
+      const f = ((x0-a.x)*y2-dy*x2)*inv, g = (dy*x1-(x0-a.x)*y1)*inv;
+      let s = a.u+s1*f+s2*g, t = a.v+t1*f+t2*g;
+      let light = a.light+l1*f+l2*g, spec = a.spec+h1*f+h2*g;
+      const alpha = style.print ? style.alpha*step(82,106,y/scale) : 1;
+      if (alpha <= 0) continue;
+      for (let i=y*width+x0, e=y*width+x3; i<e; i++,s+=ds,t+=dt,light+=dl,spec+=dh) {
+        if (style.clip && mask[i] === 0) continue;
+        if (style.write) mask[i] = 1;
+        let color = sample(src,stride,s,t);
+        if (spread) {
+          const red = sample(src,stride,clamp(s+spread,.01,stride-1.01),t);
+          const blue = sample(src,stride,clamp(s-spread,.01,stride-1.01),t);
+          color = (red&255) | (color&65280) | (blue&16711680);
+        }
+        const j = i*4;
+        let r = (color&255)*light + spec;
+        let g0 = (color>>8&255)*light + spec;
+        let b0 = (color>>16&255)*light + spec;
+        if (style.white > 0) {
+          const base = paper[i], q = style.white;
+          r += (base&255)*q;
+          g0 += (base>>8&255)*q;
+          b0 += (base>>16&255)*q;
+        }
+        if (alpha < 1) {
+          r = mix(rgba[j],r,alpha);
+          g0 = mix(rgba[j+1],g0,alpha);
+          b0 = mix(rgba[j+2],b0,alpha);
+        }
+        rgba[j] = r;
+        rgba[j+1] = g0;
+        rgba[j+2] = b0;
+      }
+    }
+  }
+  function mesh(cols,rows,tex,project) {
+    const pts = [];
+    for (let j=0;j<=rows;j++) {
+      for (let i=0;i<=cols;i++) {
+        const u = i/cols, v = j/rows;
+        const p = project(u,v);
+        pts.push({x:p[0]*scale-.5, y:p[1]*scale-.5,
+          u:.02+u*(tex.w-1.04), v:.02+v*(tex.h-1.04),light:p[2],spec:p[3]});
+      }
+    }
+    return {pts,cols,rows,tex};
+  }
+  function paint(grid,style) {
+    const {pts,cols,rows,tex} = grid;
+    for (let j=0; j<rows; j++) {
+      for (let i=0; i<cols; i++) {
+        const k = j*(cols+1) + i;
+        triangle(pts[k],pts[k+1],pts[k+cols+1],tex,style);
+        triangle(pts[k+1],pts[k+cols+2],pts[k+cols+1],tex,style);
+      }
+    }
+  }
+  // Pointer picking uses the very triangles that were last rasterised.
+  function pick(grid,x,y) {
+    const {pts,cols,rows,tex} = grid;
+    x = x*scale-.5; y = y*scale-.5;
+    function bary(a,b,c) {
+      const x1 = b.x-a.x, x2 = c.x-a.x, y1 = b.y-a.y, y2 = c.y-a.y;
+      const area = x1*y2-x2*y1;
+      if (abs(area)<1e-6) return null;
+      const f = ((x-a.x)*y2-(y-a.y)*x2)/area;
+      const g = ((y-a.y)*x1-(x-a.x)*y1)/area;
+      if (f < 0 || g < 0 || f+g > 1) return null;
+      return {u: (a.u+f*(b.u-a.u)+g*(c.u-a.u)-.02)/(tex.w-1.04),
+              v: (a.v+f*(b.v-a.v)+g*(c.v-a.v)-.02)/(tex.h-1.04)};
+    }
+    for (let j=0;j<rows;j++) for (let i=0;i<cols;i++) {
+      const k = j*(cols+1)+i;
+      const a = pts[k], b = pts[k+1], c = pts[k+cols+1], d = pts[k+cols+2];
+      if (x < min(a.x,b.x,c.x,d.x) || x > max(a.x,b.x,c.x,d.x) ||
+          y < min(a.y,b.y,c.y,d.y) || y > max(a.y,b.y,c.y,d.y)) continue;
+      const hit = bary(a,b,c) || bary(b,d,c);
+      if (hit) return hit;
+    }
+    return null;
+  }
+
+  const count = 5, pitch = 406, maxScroll = 116+(count-1)*pitch+360+54-H;
+  const duration = 12, openingTime = 1.5, closingTime = 1.08;
+  const firstTouch = {u:.708, v:.306};
+  const centered = {u:.5,v:.5};
+  const slope = (a,b,t) => {
+    const x = clamp((t-a)/(b-a));
+    return 6*x*(1-x)/(b-a);
+  };
+  function state(pos = 1) {
+    return {pos, slot:round(pos), speed:0, p:0, scroll:0, curl:0,
+      contact:centered, retreat:0, hover:null};
+  }
+  function retract(s,k) {
+    s.retreat = k;
+    s.p = 1-step(.048,.883,k);
+    s.curl *= 1-step(.045,.43,k);
+    return s;
+  }
+  function automatic(t) {
+    t = mod(t,duration);
+    const s = state(1 + step(1.06,2.48,t) - step(3.12,4.78,t));
+    s.speed = slope(1.06,2.48,t) - slope(3.12,4.78,t);
+    if (t < 5.58) return s;
+    s.contact = firstTouch;
+    s.p = clamp((t-5.58)/openingTime);
+    const travel = min(t,10.92);
+    s.scroll = 359*step(7.44,8.97,travel) + 438*step(9.99,11.25,travel);
+    s.curl = clamp((359*slope(7.44,8.97,travel) + 438*slope(9.99,11.25,travel))/482);
+    return t < 10.92 ? s : retract(s,(t-10.92)/closingTime);
+  }
+
+  const visible = [];
+  function cover(s,slot,selected,white,write) {
+    const p = selected ? s.p : 0, k = selected ? s.retreat : 0;
+    const hover = s.hover && s.hover.slot === slot ? s.hover : null;
+    const tilt = hover ? hover.strength*(1-step(0,.38,p)) : 0;
+    const hx = hover ? hover.u-.5 : 0, hy = hover ? hover.v-.5 : 0;
+    const fx = step(.08,.91,p), fy = step(.056,.875,p);
+    const speed = clamp(-s.speed / 1.42,-1,1) * (1-fx);
+    const opening = (1-pow(1-clamp(p/.21),3)) * (1-step(.19,.73,p));
+    const dent = step(0,.193,k) * (1-step(.22,.81,k));
+    const rebound = k > .68 ? sin((k-.68)*TAU/.32) * (1-step(.68,1,k)) : 0;
+    const off = (slot-s.pos)*1.014;
+    const tex = negative(mod(slot,3));
+    const dim = !selected ? 1 - .77*step(.23,.69,s.p) : 1;
+    const grid = mesh(36,34,tex,(u,v) => {
+      const X = u-.5, Y = v-.5;
+      const angle = off+X*.94, t = min(.82,abs(angle));
+      const depth = 1 + .68*(1-cos(t));
+      const arc = 565*sin(t)/depth + max(0,abs(angle)-.82)*183;
+      const size = 1/(depth+.204*(1-cos(off)));
+      const pull = 1 - 4*Y*Y;
+      let x = W/2 + (angle<0?-arc:arc) + speed*pull*33*size;
+      let y = 557.5 + Y*564*size*(1+.037*abs(speed)*pull);
+      const perspective = (X*hx + Y*hy)*.126*tilt;
+      x += (X*perspective*480 + 16*hx*tilt)*size;
+      y += (Y*perspective*564 + 15*hy*tilt)*size;
+      if ((u===0 || u===1) && (v===0 || v===1)) {
+        x -= X*3.7; y -= Y*3.7;
+      }
+      x = mix(x, u*(W+2)-1, fx);
+      y = mix(y, v*(H+2)-1, fy);
+      let shine = 0;
+      if (selected && (p>0 || k>0)) {
+        const a = s.contact.u-.5, b = s.contact.v-.5;
+        const du = X-a, dv = Y-b, d2 = du*du+dv*dv;
+        // A local lens arrives before its rim. The propagation delay is in
+        // material coordinates, so even an oblique side print lifts at contact.
+        const wave = step(0,.16,p-.158*sqrt(d2));
+        const pulse = k ? -.77*dent : opening*wave;
+        const lens = pulse*exp(-6.9*d2);
+        x += du*381*lens + 29*a*pulse;
+        y += dv*467*lens + (106*b*(.55+X*a*3) - 84*a*X)*pulse;
+        x += X*(rebound*37 - 53*dent);
+        y += Y*(rebound*53 - 96*dent);
+        shine = 29*lens - 9*d2*pulse;
+      }
+      const falloff = 1 - .18*(1-size) - .34*step(.45,1.06,abs(angle)) - .165*step(.12,1.06,abs(off));
+      const gloss = 34*tilt*exp(-4.7*((X+.74*hx)**2 + (Y+.74*hy)**2));
+      const gain = (1-white)*dim;
+      return [x,y, mix(falloff,1,fx)*gain, (gloss+shine)*gain];
+    });
+    const split = abs(speed) > .045 ? speed*13.6 : 0;
+    paint(grid,{...plain,split,white,write});
+    visible.push({slot,grid});
+  }
+
+  function prints(s, clipping) {
+    const ink = [], roll = mod(s.slot,3);
+    for (let j=0; j<count; j++) {
+      const y0 = 116 + j*pitch - s.scroll;
+      if (y0 < -530 || y0 > H+90) continue;
+      const entry = step(.407,.855,s.p-.034*j);
+      const alpha = step(.405,.725,s.p-.034*j);
+      if (alpha === 0) continue;
+      const y = y0 + (1-entry)*(322+j*42);
+      if (y>H+60) continue;
+      const texture = negative(roll,j+1);
+      const curve = clamp((1-entry)*1.15+s.curl,-1,1);
+      const curl = abs(curve);
+      const amount = 1 - (1-entry)*.205;
+      const grid = mesh(22,36,texture,(u,v) => {
+        const dx = 2*u-1, dy = 2*v-1;
+        const depth = 1 - curl*(.119*dy*dy-.018) - .072*curve*dy;
+        const x = W/2+dx*264*depth*amount;
+        const edge = (1-dx*dx)*(-21+6*dy)*curve;
+        const rollY = v + curl*.046*sin(TAU*(v-.5)) - curve*.056*(1-dy*dy);
+        const py = y + 360*rollY*amount + edge;
+        const shade = 1 - .12*curl*dy*dy - .064*dy*curve;
+        const highlight = 13*curl*bell((dy+curve*.48)*3.5);
+        return [x,py,shade,highlight];
+      });
+      paint(grid,{...plain,alpha,clip:clipping,print:true});
+      if (entry>.87 && y>99 && y<H-10)
+        ink.push([j+1,y+11,step(.87,1,entry)*step(.82,.93,s.p)]);
+    }
+    return ink;
+  }
+
+  function draw(s) {
+    visible.length = 0;
+    const white = step(.352,.76,s.p);
+    const clipping = s.p > .405 && (s.p < .92 || s.retreat > 0);
+    let ink = [];
+    if (clipping) mask.fill(0);
+    if (s.p >= .92 && !s.retreat) packed.set(paper);
+    else {
+      packed.fill(0xff0c0e06);
+      const mid = round(s.pos);
+      const slots = [mid-1,mid,mid+1].filter(i => i !== s.slot);
+      // The selected ordinal is left vacant while the underlying ring turns.
+      for (const i of slots) cover(s,i,false,0,false);
+      cover(s,s.slot,true,white,clipping);
+    }
+    if (s.p > .405) ink = prints(s,clipping);
+    ctx.putImageData(buffer,0,0);
+    ctx.save();
+    ctx.scale(scale,scale);
+    ctx.font = '11px "SFMono-Regular",Consolas,monospace';
+    ctx.textAlign = 'right';
+    ctx.fillStyle = '#65665e';
+    for (const [index,y,opacity] of ink) {
+      ctx.globalAlpha = opacity;
+      ctx.fillText('0'+index,40,y);
+    }
+    ctx.restore();
+    const back = s.p > .001 && s.retreat === 0;
+    const navText = back ? 'Back' : 'Next roll';
+    if (nav.textContent !== navText) nav.textContent = navText;
+    // During the wipe the paper reaches the two labels at different times.
+    const crossing = s.p>.52 && (s.p<.92 || s.retreat>0);
+    header.style.mixBlendMode = crossing ? 'difference' : 'normal';
+    header.style.color = !crossing && s.p>=.92 ? '#151914' : '#f7f7f7';
+    const nameIndex = mod(round(s.pos),3);
+    if (label.textContent !== rolls[nameIndex].name) label.textContent = rolls[nameIndex].name;
+    const diff = s.pos-round(s.pos);
+    const fade = 1-step(.18,.5,abs(diff));
+    label.style.opacity = fade;
+    label.style.transform = 'translateY(' + (-diff*100) + '%)';
+    mark.setAttribute('stroke-dashoffset',String(-nameIndex));
+    caption.style.opacity = 1-step(.21,.525,s.p);
+    caption.hidden = s.p>=.525;
+    caption.disabled = s.p>.001 || s.retreat>0;
+    screen.style.cursor = gesture ? 'grabbing' : s.p>.6 ? 'grab' : s.hover ? 'pointer' : 'grab';
+    last = s;
+  }
+
+  // A seek or reduced-motion clock is frozen by its bootstrap script. Evaluate
+  // that one frame directly and redraw synchronously on subsequent input.
+  const query = (new URLSearchParams(location.search).get('t') || '').trim();
+  const seek = parseFloat(query);
+  const pinned = query !== '' && Number.isFinite(seek) && seek >= 0;
+  const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const still = pinned || reduced;
+  const mouse = window.matchMedia('(hover: hover) and (pointer: fine)');
+  let origin = 0, previous = 0, last, hand = null, gesture = null, transition = null;
+  let pending = false, snap = null, flick = 0, wheelUntil = 0, aim = null;
+  function locate(e) {
+    const box = screen.getBoundingClientRect();
+    return {x:(e.clientX-box.left)*W/box.width,y:(e.clientY-box.top)*H/box.height};
+  }
+  function hitTest(point) {
+    for (let i = visible.length-1; i>=0; i--) {
+      const {slot,grid} = visible[i];
+      const uv = pick(grid,point.x,point.y);
+      if (uv) return {...uv,slot};
+    }
+    return null;
+  }
+  function takeOver() {
+    if (hand) return;
+    const now = performance.now();
+    previous = now;
+    hand = {...last};
+    if (still) {
+      hand.speed = hand.curl = 0;
+      return;
+    }
+    if (hand.retreat) {
+      transition = {back:true, start:now-hand.retreat*closingTime*1000, amount:1, curl:hand.curl};
+    } else if (hand.p>0 && hand.p<1) {
+      transition = {back:false,start:now-hand.p*openingTime*1000, from:hand.pos};
+    } else if (hand.p===1) {
+      flick = hand.curl*482;
+    }
+  }
+  function wake() {
+    if (still) {
+      if (hand) draw(hand);
+      return;
+    }
+    if (!pending) {
+      pending = true;
+      requestAnimationFrame(frame);
+    }
+  }
+  function openAt(slot,contact) {
+    takeOver();
+    aim = null;
+    snap = null;
+    hand.slot = slot;
+    hand.speed = hand.scroll = hand.curl = hand.retreat = flick = 0;
+    hand.contact = contact;
+    if (still) {
+      hand.p = 1;
+      hand.pos = slot;
+      hand.hover = null;
+    } else {
+      transition = {back:false,start:performance.now(),from:hand.pos};
+    }
+    wake();
+  }
+  function goBack() {
+    takeOver();
+    gesture = null;
+    if (!still && (hand.retreat || transition?.back)) return;
+    if (still || hand.p<.001) {
+      transition = null;
+      hand = state(hand.slot);
+    } else {
+      transition = {back:true,start:performance.now(),amount:hand.p,curl:hand.curl};
+    }
+    flick = 0;
+    snap = aim = null;
+    wake();
+  }
+  function moveBy(diff) {
+    takeOver();
+    if (transition || hand.p>0) return;
+    aim = null;
+    const dest = (snap ?? round(hand.pos))+diff;
+    if (still) hand = state(dest);
+    else snap = dest;
+    wake();
+  }
+  function inertia(dt,now) {
+    const s = hand;
+    if (transition) {
+      const elapsed = max(0,(now-transition.start)*.001);
+      if (transition.back) {
+        const k = min(1,elapsed/closingTime);
+        s.curl = transition.curl;
+        retract(s,k);
+        s.p *= transition.amount;
+        s.pos = mix(s.pos,s.slot,step(0,.54,k));
+        if (k>=1) {
+          hand = state(s.slot);
+          transition = null;
+        }
+      } else {
+        s.p = min(1,elapsed/openingTime);
+        s.pos = mix(transition.from,s.slot,step(.02,.55,s.p));
+        if (s.p>=1) {
+          transition = null;
+          s.hover = null;
+        }
+      }
+      return true;
+    }
+    if (s.p>0) {
+      if (!gesture && now>wheelUntil) {
+        const drag = exp(-5.2*dt);
+        const next = s.scroll + flick*(1-drag)/5.2;
+        s.scroll = clamp(next,0,maxScroll);
+        flick = next===s.scroll ? flick*drag : 0;
+      }
+      if (gesture && now-gesture.time>60) flick *= exp(-12*dt);
+      if (abs(flick)<1) flick = 0;
+      s.curl = mix(s.curl,clamp(flick/990,-1,1),1-exp(-14*dt));
+      if (abs(s.curl)<.001 && !flick) s.curl = 0;
+      return !!(flick || s.curl);
+    }
+    if (!gesture) {
+      if (snap===null && now>wheelUntil) snap = round(s.pos+.175*s.speed);
+      if (snap!==null) {
+        // Closed-form damped motion avoids a different spring at low FPS.
+        const d = s.pos-snap, b = (s.speed+10*d)/6, drag = exp(-10*dt);
+        const offset = drag*(d*cos(6*dt)+b*sin(6*dt));
+        s.speed = -10*offset + 6*drag*(b*cos(6*dt)-d*sin(6*dt));
+        s.pos = snap+offset;
+        if (abs(offset)<.0003 && abs(s.speed)<.007) {
+          s.pos = snap;
+          snap = null;
+          s.speed = 0;
+        }
+      }
+    } else if (now-gesture.time>48) {
+      s.speed *= exp(-18*dt);
+      if (abs(s.speed)<.005) s.speed = 0;
+    }
+    s.slot = round(s.pos);
+    if (aim && !s.hover) s.hover = {...aim,strength:0};
+    if (s.hover) {
+      const h = s.hover, f = 1-exp(-15*dt);
+      const over = aim && h.slot===aim.slot;
+      h.strength = mix(h.strength,over?1:0,f);
+      if (over) {
+        h.u = mix(h.u,aim.u,f);
+        h.v = mix(h.v,aim.v,f);
+        if (1-h.strength<.002 && abs(h.u-aim.u)+abs(h.v-aim.v)<.001)
+          s.hover = {...aim,strength:1};
+      } else if (h.strength<.003) s.hover = null;
+    }
+    return !!(s.speed || snap!==null || now<wheelUntil ||
+      (aim && (!s.hover || s.hover.strength<1 || aim.slot!==s.hover.slot ||
+        aim.u!==s.hover.u || aim.v!==s.hover.v)) || (!aim && s.hover));
+  }
+
+  function frame(now) {
+    pending = false;
+    const elapsed = max(0,(now-previous)*.001);
+    previous = now;
+    if (hand) {
+      const animating = inertia(min(.056,elapsed),now);
+      draw(hand);
+      if (animating) wake();
+    } else {
+      const s = automatic(max(0,now-origin)*.001);
+      if (last.pos!==s.pos || last.p!==s.p || last.scroll!==s.scroll ||
+        last.curl!==s.curl || last.retreat!==s.retreat || last.speed!==s.speed) draw(s);
+      wake();
+    }
+  }
+
+  screen.addEventListener('pointerdown',e => {
+    if (!e.isPrimary || e.button!==0) return;
+    const point = locate(e);
+    const hit = hitTest(point);
+    takeOver();
+    if (transition) return;
+    if (still && hand.p>0 && hand.p<1) {
+      hand.p = 1;
+      hand.pos = hand.slot;
+      hand.retreat = 0;
+    }
+    const now = performance.now();
+    gesture = {id:e.pointerId,point,prev:point,hit,time:now,dragged:false,
+      pos:hand.pos,scroll:hand.scroll,detail:hand.p===1};
+    screen.setPointerCapture(e.pointerId);
+    hand.speed = flick = wheelUntil = 0;
+    snap = null;
+    wake();
+  });
+  screen.addEventListener('pointermove',e => {
+    if (!e.isPrimary) return;
+    const p = locate(e);
+    if (!gesture) {
+      if (still || e.pointerType!=='mouse' || !mouse.matches || last.p || transition) return;
+      const over = hitTest(p);
+      if (!over && !aim) return;
+      takeOver();
+      aim = over;
+      wake();
+      return;
+    }
+    if (gesture.id !== e.pointerId) return;
+    const g = gesture, dx = p.x-g.point.x, dy = p.y-g.point.y;
+    if (!g.dragged && dx*dx+dy*dy<36) return;
+    g.dragged = true;
+    aim = null;
+    const now = performance.now(), dt = clamp((now-g.time)/1000,.006,.085);
+    if (g.detail) {
+      hand.scroll = clamp(g.scroll-dy,0,maxScroll);
+      flick = still ? 0 : mix(flick,clamp((g.prev.y-p.y)/dt,-3050,3050),.55);
+    } else {
+      hand.pos = g.pos-dx/523;
+      hand.slot = round(hand.pos);
+      hand.speed = still ? 0 : mix(hand.speed,clamp((g.prev.x-p.x)/(523*dt),-4.7,4.7),.55);
+    }
+    g.prev = p; g.time = now;
+    wake();
+  });
+  function release(e) {
+    if (!gesture || gesture.id!==e.pointerId) return;
+    const g = gesture;
+    gesture = null;
+    if (screen.hasPointerCapture(e.pointerId)) screen.releasePointerCapture(e.pointerId);
+    if (performance.now()-g.time>94 || e.type!=='pointerup') hand.speed = flick = 0;
+    if (!g.detail) {
+      if (g.hit && !g.dragged && e.type==='pointerup') {
+        openAt(g.hit.slot,g.hit);
+        return;
+      }
+      if (still) hand = state(round(hand.pos));
+      else snap = round(hand.pos+.175*hand.speed);
+    }
+    wake();
+  }
+  screen.addEventListener('pointerup',release);
+  screen.addEventListener('pointercancel',release);
+  screen.addEventListener('lostpointercapture',release);
+  screen.addEventListener('pointerleave',() => {
+    if (!aim || gesture) return;
+    aim = null;
+    wake();
+  });
+  screen.addEventListener('wheel',e => {
+    if (e.ctrlKey) return;
+    e.preventDefault();
+    takeOver();
+    if (gesture || transition) return;
+    aim = null;
+    const unit = e.deltaMode===1 ? 16 : e.deltaMode===2 ? H : 1;
+    const change = clamp((abs(e.deltaX)>abs(e.deltaY)?e.deltaX:e.deltaY)*unit,-255,255);
+    if (!change) return;
+    if (hand.p>0) {
+      hand.scroll = clamp(hand.scroll+change,0,maxScroll);
+      flick = still ? 0 : clamp(flick*.37+change*9,-2470,2470);
+    } else if (still) hand = state(round(hand.pos)+Math.sign(change));
+    else {
+      snap = null;
+      hand.pos += change/422;
+      hand.speed = clamp(.36*hand.speed+change*.022,-4,4);
+      hand.slot = round(hand.pos);
+    }
+    wheelUntil = performance.now()+74;
+    wake();
+  },{passive:false});
+  nav.addEventListener('click',() => {
+    if (last.p>0 || transition) goBack();
+    else moveBy(1);
+  });
+  caption.addEventListener('click',() => {
+    if (!transition && last.p===0) openAt(round(last.pos),centered);
+  });
+  window.addEventListener('keydown',e => {
+    if (e.altKey || e.ctrlKey || e.metaKey) return;
+    if (e.key==='Escape') {
+      if (last.p>0 || transition) goBack();
+      return;
+    }
+    if (transition || gesture) return;
+    if (e.target instanceof HTMLButtonElement && (e.key==='Enter' || e.key===' ')) return;
+    if (!last.p) {
+      if (e.key==='ArrowLeft') moveBy(-1);
+      else if (e.key==='ArrowRight') moveBy(1);
+      else if (e.key==='Enter' || e.key===' ') openAt(round(last.pos),centered);
+      else return;
+    } else {
+      const offset = {ArrowDown:96,ArrowUp:-96,PageDown:pitch,PageUp:-pitch,' ':pitch}[e.key];
+      if (!offset) return;
+      takeOver();
+      hand.scroll = clamp(hand.scroll+offset,0,maxScroll);
+      if (!still) flick = Math.sign(offset)*429;
+      wake();
+    }
+    e.preventDefault();
+  });
+  window.addEventListener('resize',() => {
+    resize();
+    draw(last);
+  });
+
+  resize();
+  draw(automatic(pinned ? seek : reduced ? Number(document.documentElement.dataset.reducedMotionT) : 0));
+  if (!still) {
+    // Prepare the first automatic strip before starting its 12-second clock.
+    for (let j=1;j<=count;j++) negative(1,j);
+    origin = previous = performance.now();
+    wake();
+  }
+})();
+</script>
+</body>
+</html>
