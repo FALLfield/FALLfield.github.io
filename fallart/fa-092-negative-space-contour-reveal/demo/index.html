@@ -1,0 +1,538 @@
+<!doctype html>
+<html lang="zh-CN" data-reduced-motion-t="10.8">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>下班</title>
+  <style>
+* {
+  margin: 0;
+}
+
+html,
+body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #0b1227;
+}
+
+body {
+  display: grid;
+  place-items: center;
+}
+
+canvas {
+  display: block;
+  width: min(100vw, 56.25vh);
+  width: min(100vw, 56.25dvh);
+  height: auto;
+  aspect-ratio: 9 / 16;
+}
+</style>
+</head>
+<body>
+  <canvas width="1080" height="1920" aria-label="下班"></canvas>
+  <script>
+/* FallArt 约定：URL 参数 ?t=<秒> 跳到该时间点并暂停；?t= 不带值或没有该参数时正常播放。
+   做法：接管 performance.now 与 requestAnimationFrame，用虚拟时钟从 0 快进到 t（不改 demo 自身逻辑）。 */
+(function () {
+  var q = new URLSearchParams(location.search);
+  if (!q.has('t')) return;
+  var raw = (q.get('t') || '').trim();
+  if (raw === '') return;
+  var target = parseFloat(raw);
+  if (!isFinite(target) || target < 0) return;
+  var STEP = 1000 / 30, targetMs = target * 1000;
+  var vnow = 0, frozen = false, cbs = new Map(), nextId = 1;
+  var nativeRAF = window.requestAnimationFrame.bind(window);
+  performance.now = function () { return vnow; };
+  if (window.Date) { var base = Date.now(); Date.now = function () { return base + vnow; }; }
+  window.requestAnimationFrame = function (cb) { var id = nextId++; cbs.set(id, cb); return id; };
+  window.cancelAnimationFrame = function (id) { cbs.delete(id); };
+  function runFrame() { var list = Array.from(cbs.values()); cbs.clear(); list.forEach(function (cb) { try { cb(vnow); } catch (e) { console.error(e); } }); }
+  function advance() {
+    if (vnow >= targetMs) { frozen = true; runFrame(); return; }
+    vnow = Math.min(targetMs, vnow + STEP);
+    runFrame();
+    setTimeout(advance, 0);
+  }
+  function start() { setTimeout(advance, 0); }
+  if (document.readyState === 'complete') start(); else window.addEventListener('load', start);
+})();
+</script>
+  <script>
+/* FallArt 约定：响应 prefers-reduced-motion。
+   系统开启「减弱动效」时：demo 停在代表帧（data-reduced-motion-t，默认 6 秒）并暂停；未开启时不改变 demo 行为。
+   做法与 seek.js 相同：接管 performance.now / requestAnimationFrame，用虚拟时钟从 0 快进到代表帧后冻结。
+   若 URL 带 ?t=<秒>（seek.js 接管），本脚本不介入。 */
+(function () {
+  var q = new URLSearchParams(location.search);
+  if (q.has('t') && (q.get('t') || '').trim() !== '') return;
+  var mq = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+  if (!mq || !mq.matches) return;
+  var attr = document.documentElement.getAttribute('data-reduced-motion-t');
+  var target = parseFloat(attr);
+  if (!isFinite(target) || target < 0) target = 6;
+  var STEP = 1000 / 30, targetMs = target * 1000;
+  var vnow = 0, cbs = new Map(), nextId = 1;
+  performance.now = function () { return vnow; };
+  window.requestAnimationFrame = function (cb) { var id = nextId++; cbs.set(id, cb); return id; };
+  window.cancelAnimationFrame = function (id) { cbs.delete(id); };
+  function runFrame() { var list = Array.from(cbs.values()); cbs.clear(); list.forEach(function (cb) { try { cb(vnow); } catch (e) { console.error(e); } }); }
+  function markPausedUI() {
+    // 统一把播放控件显示成暂停态（各 demo 的控件写法不同，这里按常见约定逐一设置）
+    try {
+      document.body.classList.add('paused');
+      var btns = document.querySelectorAll('#play, #playback, .play-toggle');
+      btns.forEach(function (b) {
+        b.classList.add('paused');
+        b.setAttribute('data-paused', 'true');
+        var zh = /[\u4e00-\u9fff]/.test(b.getAttribute('aria-label') || '');
+        var lab = zh ? '继续播放' : 'Play';
+        b.setAttribute('aria-label', lab); b.title = lab;
+      });
+      document.querySelectorAll('#status, .status, #live-label, #play-label').forEach(function (el) {
+        el.setAttribute('data-paused', '');
+        var leaf = el.children.length ? el.lastElementChild : el;
+        var t = (leaf.textContent || '').trim();
+        if (/^(Playing|Live|PLAYING)$/i.test(t)) leaf.textContent = 'Paused';
+        else if (/^(Pause|PAUSE)$/.test(t)) leaf.textContent = 'Still';
+      });
+    } catch (e) { console.error(e); }
+  }
+  function advance() {
+    if (vnow >= targetMs) { runFrame(); document.documentElement.setAttribute('data-reduced-motion', 'frozen'); markPausedUI(); return; }
+    vnow = Math.min(targetMs, vnow + STEP);
+    runFrame();
+    setTimeout(advance, 0);
+  }
+  function start() { setTimeout(advance, 0); }
+  if (document.readyState === 'complete') start(); else window.addEventListener('load', start);
+})();
+</script>
+  <script>
+(() => {
+  'use strict';
+
+  const canvas = document.querySelector('canvas');
+  const ctx = canvas.getContext('2d', { alpha: false });
+  const W = 1080, H = 1920, PERIOD = 12;
+  const RIM = 706, FOOT = 1224, MID = 468;
+  const INK = '#101E40', SHADE = '#08132F';
+  const RED = '#FB3017', AMBER = '#FF971F', PAPER = '#FFF0BF';
+  const mix = (a, b, t) => a + (b - a) * t;
+  const clamp = x => Math.max(0, Math.min(1, x));
+  function ease(a, b, t) {
+    const x = clamp((t - a) / (b - a));
+    return x * x * (3 - 2 * x);
+  }
+
+  function gradient(x0, y0, x1, y1, stops) {
+    const g = ctx.createLinearGradient(x0, y0, x1, y1);
+    for (const [at, color] of stops) g.addColorStop(at, color);
+    return g;
+  }
+
+  function poly(color, ...xy) {
+    ctx.beginPath();
+    ctx.moveTo(xy[0], xy[1]);
+    for (let i = 2; i < xy.length; i += 2) ctx.lineTo(xy[i], xy[i + 1]);
+    ctx.closePath();
+    ctx.fillStyle = color;
+    ctx.fill();
+  }
+
+  // 一切相位都从同一个时刻求值。返程依次提走热气、收灯、打开街面。
+  function score(t) {
+    const cue = (a, b, c, d) => ease(a, b, t) * (1 - ease(c, d, t));
+    const roof = cue(2.10, 5.28, 11.30, 11.96);
+    const bowl = cue(2.86, 5.54, 11.26, 11.89);
+    const settle = cue(4.52, 5.15, 5.15, 5.64);
+    return {
+      t, cue, roof, bowl, settle,
+      dusk: cue(0.05, 2.94, 11.52, 12),
+      heat: cue(1.35, 5.54, 11.29, 11.98),
+      seam: cue(2.66, 5.51, 11.24, 11.90),
+      far: cue(2.20, 3.42, 11.58, 11.96),
+      close: cue(1.84, 4.03, 11.51, 11.98),
+      street: cue(2.34, 5.36, 11.27, 11.95),
+      vx: mix(528, MID, bowl), vy: mix(1160, 1128, bowl),
+      y: mix(1280, FOOT, bowl),
+      left: mix(1.10, 0.91, bowl), right: mix(1.15, 0.73, bowl)
+    };
+  }
+
+  // 先铺一张连续的纸。落日下的窄巷、路上的光和后来露出的弯窗共用它。
+  function distance(s) {
+    const { seam, dusk, heat, settle, far } = s;
+    ctx.fillStyle = gradient(0, FOOT + 4, 0, H,
+      [[0, PAPER], [0.45, '#FFDC82'], [1, AMBER]]);
+    ctx.fillRect(0, 0, W, H);
+
+    const line = mix(1160, RIM, seam) - 8 * settle;
+    const swell = 190 * seam * (1 - seam);
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(W, 0);
+    ctx.lineTo(W, line + swell);
+    ctx.bezierCurveTo(714, line - swell, 394, line, 0, line - swell);
+    ctx.closePath();
+    ctx.clip();
+
+    // 日光的色带从楼间向上掠过，最后让红橙色落在檐口。
+    const sky = gradient(184, mix(20, -62, heat), mix(894, 612, heat), mix(982, 632, heat), [
+      [0, AMBER], [0.29, '#FF8E1D'], [0.62, '#FF621A'], [0.94, RED]
+    ]);
+    ctx.fillStyle = sky;
+    ctx.fillRect(0, 0, W, H);
+
+    // 天光与巷口用同一张浅黄底纸，入夜后暖色沿着落日的方向下移。
+    const horizon = 1030 * heat;
+    if (128 + horizon < line + swell + 55) {
+      ctx.fillStyle = gradient(485, 128 + horizon, 525, 891 + horizon, [
+        [0, '#FF971F00'], [0.51, '#FFD46ADB'], [1, PAPER]
+      ]);
+      ctx.fillRect(0, 0, W, H);
+    }
+
+    const sun = mix(989, 1227, dusk);
+    if (sun - 54 < line + swell) {
+      ctx.fillStyle = RED;
+      ctx.beginPath();
+      ctx.arc(516 + 24 * dusk, sun, 54, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+
+    if (far < 1) {
+      // 最远两级屋顶压在街口，日落后分别缩回近楼背面。
+      const a = 472 - 242 * far, b = 566 + 260 * far;
+      const y = 1282 + 95 * far;
+      poly('#9E2B29', a-96, y, a-96, 1060, a-39, 1060, a-39, 1106,
+        a, 1106, a, y);
+      poly('#FF7B16', b, y, b, 1137, b+28, 1137, b+28, 1091,
+        b+60, 1091, b+60, 1031, b+160, 1031, b+160, y);
+    }
+  }
+
+  // 楼面坐标 u 从各自的画框边缘向巷内增加。首层檐口和退台分别调平。
+  function block(s, right) {
+    const { roof: k, bowl, settle } = s;
+    const xf = u => right ? W - u : u;
+    const v = (a, b) => mix(a, b, k);
+    const r = RIM - 8 * settle;
+    const roof = right ? [
+      [-18, 480], [v(82,34), 480], [v(278,166), v(764,480)],
+      [v(278,166), v(617,607)], [v(319,214), v(617,607)],
+      [v(319,214), v(617,r)], [v(403,278), v(818,r)]
+    ] : [
+      [-18, v(250,414)], [v(78,20), v(250,414)], [v(280,106), v(658,414)],
+      [v(280,106), v(806,r)], [v(386,134), v(966,r)]
+    ];
+    const u0 = right ? 414 : 396;
+    const lip = right ? 288 : 144;
+    const u = v(u0, lip);
+    const y = roof[roof.length-1][1];
+    const bend = (a, b) => mix(a, b, bowl);
+    const tangent = bend(64, 137) / bend(45, 96);
+    // 两段三次曲线在腰部共切。先把直墙打开，墙脚稍迟才收成圆弧。
+    const pts = [
+      [u, y], [u, y+10],
+      [u + 4*bowl, bend(y+92, 805)],
+      [u + 8*bowl, bend(1145, 913)],
+      [u + 34*bowl, bend(1190, 1009)],
+      [u + (34 + 26*tangent)*bowl, bend(1254, 1146)],
+      [bend(u0, lip+154), s.y],
+      [bend(u0+12, lip+272), s.y]
+    ];
+    return {
+      right, xf, k,
+      top: roof.map(([x, y]) => [xf(x), y]),
+      edge: pts.map(([x, y]) => [xf(x), y])
+    };
+  }
+
+  // 从左檐一路走到右檐，连同街面只围合一次。中间的窄口是夕照投到路上的光。
+  function cutStreet(s, left, right) {
+    const p = new Path2D();
+    const l = left.edge, r = right.edge;
+    p.moveTo(...left.top[0]);
+    for (const corner of left.top.slice(1)) p.lineTo(...corner);
+    p.quadraticCurveTo(...l[0], ...l[1]);
+    p.bezierCurveTo(...l[2], ...l[3], ...l[4]);
+    p.bezierCurveTo(...l[5], ...l[6], ...l[7]);
+    const open = 1 - s.close;
+    if (open > 0) {
+      const depth = 120 + (H + 44 - 1280) * Math.sqrt(open);
+      p.lineTo(s.vx - 56*open, s.y);
+      p.lineTo(s.vx - 56*open*depth/120, s.y + depth-120);
+      p.lineTo(s.vx + 38*open*depth/120, s.y + depth-120);
+      p.lineTo(s.vx + 38*open, s.y);
+    } else {
+      p.lineTo(s.vx, s.y);
+    }
+    p.lineTo(...r[7]);
+    p.bezierCurveTo(...r[6], ...r[5], ...r[4]);
+    p.bezierCurveTo(...r[3], ...r[2], ...r[1]);
+    p.quadraticCurveTo(...r[0], ...right.top.at(-1));
+    for (let i = right.top.length-2; i >= 0; --i) p.lineTo(...right.top[i]);
+    p.lineTo(W+18, H+80);
+    p.lineTo(-18, H+80);
+    p.closePath();
+    return p;
+  }
+
+  function facade(s, side) {
+    const { right, top } = side;
+    const rim = top[2][0];
+    const edge = top[1][0];
+    const x = right ? W : 0;
+    const wall = right
+      ? gradient(770, 560, 1060, 1570, [[0, AMBER], [0.46, '#FF701A'], [1, RED]])
+      : gradient(60, 395, 260, 1400, [[0, '#1B345E'], [1, INK]]);
+    ctx.fillStyle = wall;
+    ctx.fillRect(x, 0, s.vx-x, H);
+
+    // 两个转角的背光面，随视线拉正而缩窄。
+    ctx.fillStyle = right ? '#B61A181F' : '#07153854';
+    ctx.fillRect(x, 0, edge-x, H);
+    ctx.fillStyle = right ? '#D82A141C' : '#06102752';
+    ctx.fillRect(rim, 0, s.vx-rim, H);
+    const shadow = right ? '#BB321F' : SHADE;
+    function ledge(a, b, h, h2) {
+      poly(shadow, a[0], a[1]+h, b[0], b[1]+h2,
+        b[0], b[1]+h2*2.1, a[0], a[1]+h*2.1);
+    }
+    ledge(top[0], top[1], 16, 16);
+    ledge(top[1], top[2], 16, mix(9,16,side.k));
+    const j = top.length - 1;
+    ledge(top[j-1], top[j], 8, mix(5,8,side.k));
+  }
+
+  // 窗扇由近侧两点及消失点投到远侧。关窗是收窄开口，颜色瞬间切换。
+  function windows(s, side) {
+    const { right, xf, k } = side;
+    const vanish = right ? W - s.vx : s.vx;
+    const night = right ? '#BD3722' : '#0B1A38';
+    const deep = right ? '#8D2620' : '#060F28';
+    const shutter = lag => 1-s.cue(2.25+lag, 3.33+lag, 11.59, 11.94);
+    const lit = (on, off) => s.t >= on && s.t < off;
+    function pane(start, finish, glass, opening = 1, door = false) {
+      if (opening <= 0) return;
+      const [x, width, y, h] = start.map((a, i) => mix(a, finish[i], k));
+      const w = width * opening;
+      const a = x + (width-w) / 2, b = a + w;
+      const l = xf(a), r = xf(b);
+      const depth = 1 - w / (vanish-a) * (door ? 1 : 1-k*0.95);
+      const y2 = mix(s.vy, y, depth);
+      const h2 = h * depth;
+      const dx = Math.min(15, 0.23*w);
+      const dy = dx*1.28;
+      if (!door) {
+        poly(deep, l+dx, y+dy, r+dx, y2+dy, r+dx, y2+h2+dy, l+dx, y+h+dy);
+      }
+      poly(glass, l, y, r, y2, r, y2+h2, l, y+h);
+      if (door) {
+        const inset = mix(l, r, 0.17);
+        poly(night, l, y, inset, mix(y,y2,0.17), inset, mix(y+h, y2+h2, 0.17), l, y+h);
+      } else if (glass !== night) {
+        poly('#FFFFFF38', l, y, r, y2, r, y2+h2*(right ? 0.74 : 0.27),
+          l, y+h*(right ? 0.27 : 0.74));
+      }
+    }
+
+    if (right) {
+      pane([110, 66, 676, 160], [66, 46, 564, 83], lit(1.48,11.75) ? PAPER : night);
+      pane([209, 43, 782, 117], [146, 38, 687, 80], night, shutter(0.41));
+      pane([338, 30, 929, 74], [223, 26, 832, 65], PAPER, shutter(0.06));
+      pane([110, 66, 970, 146], [108, 45, 920, 101], night, shutter(0.59));
+      pane([209, 43, 1016, 105], [174, 53, 1192, 96], lit(0.94,11.87) ? night : PAPER);
+      pane([104, 110, 1215, 426], [95, 117, 1410, 496], deep, 1, true);
+    } else {
+      pane([108, 68, 462, 172], [39, 42, 514, 88], '#FFB32C');
+      pane([211, 42, 642, 131], [80, 25, 650, 74], night, shutter(0.32));
+      pane([108, 68, 841, 167], [40, 42, 782, 98], night);
+      pane([211, 42, 923, 129], [68, 48, 1036, 97], lit(1.16,11.82) ? '#FFC354' : night);
+      pane([313, 34, 1010, 80], [129, 30, 951, 79], PAPER, shutter(0));
+      pane([103, 106, 1213, 421], [116, 115, 1286, 319], deep, 1, true);
+    }
+  }
+
+  // 路缘、路面及横道都从同一个街口放射。剪影在街口上方已被挖空。
+  function pavement(s) {
+    const { left, right, vx, vy } = s;
+    const at = (slope, y) => vx + slope * (y-vy);
+    const end = H + 8;
+    const wedge = (a, b, color) =>
+      poly(color, vx, vy, at(a, end), end, at(b, end), end);
+    wedge(-left, right, '#293D61');
+    wedge(0.79*right, right, '#692031');
+    wedge(-0.77*left, 0.79*right, SHADE);
+    wedge(-0.73*left, 0.75*right, '#152748');
+
+    crosswalk(s, false);
+  }
+
+  // 横道越过斜阳和楼影，用同一组透视坐标分别切出亮面和暗面。
+  function crosswalk(s, sunlit) {
+    const y = mix(1594, 1812, s.street);
+    const end = y + mix(156, 240, s.street);
+    const at = (u, z) => s.vx + mix(-0.72*s.left, 0.73*s.right, u/5) * (z-s.vy);
+    ctx.save();
+    ctx.globalAlpha = sunlit ? 1 : mix(0.83, 0.31, s.street);
+    for (let n = 0; n < 5; n++) {
+      const a = n+0.17, b = n+0.83;
+      poly(sunlit ? '#FFF3D3' : '#7383A1', at(a,y), y, at(b,y), y, at(b,end), end, at(a,end), end);
+    }
+    ctx.restore();
+  }
+
+  function streetShadow(s) {
+    const cut = mix(1960, 1658, s.street);
+    poly('#070D2B4A', 0, cut, W, cut - 347, W, H+45, 0, H+45);
+  }
+
+  // 两条同向的三次曲线限定弯窗的外沿和内沿，末端伸入巷口。
+  const outer = [
+    [746, 770], [782, 770], [820, 770], [855, 770],
+    [945, 770], [1000, 823], [1000, 901],
+    [1000, 1016], [890, 1100], [694, 1100]
+  ];
+  const inner = [
+    [746, 848], [782, 848], [820, 848], [855, 848],
+    [896, 848], [922, 868], [922, 901],
+    [922, 972], [838, 1022], [694, 1022]
+  ];
+
+  // 截取 [a,b] 上的精确曲线。合窗后撤去全部窗棂，使用一条连续边。
+  function arcPart(p, rail, a, b) {
+    const dir = a < b ? 1 : -1;
+    while (Math.abs(b-a) > 1e-8) {
+      const i = dir > 0 ? Math.floor(a) : Math.ceil(a)-1;
+      const stop = dir > 0 ? Math.min(i+1, b) : Math.max(i, b);
+      const axis = (d, t, h) => {
+        const n = 3*i, v = 1-t;
+        const x0 = rail[n][d], x1 = rail[n+1][d];
+        const x2 = rail[n+2][d], x3 = rail[n+3][d];
+        const value = v*v*v*x0 + 3*t*v*v*x1 + 3*t*t*v*x2 + t*t*t*x3;
+        return value + h*(v*v*(x1-x0) + 2*t*v*(x2-x1) + t*t*(x3-x2));
+      };
+      const at = (u, h=0) => [axis(0,u-i,h), axis(1,u-i,h)];
+      p.lineTo(...at(a));
+      p.bezierCurveTo(...at(a,stop-a), ...at(stop,a-stop), ...at(stop));
+      a = stop;
+    }
+  }
+
+  function openWindows(t) {
+    if (t < 7.02 || t >= 11.30) return;
+    const mask = new Path2D();
+    mask.rect(-1, -1, W+2, H+2);
+    function aperture(a, b) {
+      const ribbon = new Path2D();
+      arcPart(ribbon, outer, a, b);
+      arcPart(ribbon, inner, b, a);
+      ribbon.closePath();
+      mask.addPath(ribbon);
+    }
+    const join = ease(7.34,7.58,t) * (1-ease(11.08,11.19,t));
+    if (join === 1) {
+      aperture(0, 3);
+    } else {
+      const divisions = [0, 1, 1.5, 2, 2.34, 2.63, 3];
+      for (let i = 0; i < 6; i++) {
+        if (t < 7.02 + 0.052*i || t >= 11.30 - 0.022*i) continue;
+        const a = divisions[i], b = divisions[i+1];
+        const inset = (b-a) * 0.075 * (1-join);
+        aperture(a + (i ? inset : 0), b - (i < 5 ? inset : 0));
+      }
+    }
+    ctx.clip(mask, 'evenodd');
+  }
+
+  const heights = [0, 0.12, 0.19, 0.28, 0.37, 0.465, 0.58, 0.695, 0.83, 1];
+  const nearEdge = [0,-24,-31,-17,-3,5,-12,-29,-50,0];
+  const farEdge  = [0, -9, -6, 11,28,49, 26,  3,-21,0];
+
+  function steam(t, second) {
+    const begin = second ? 8.09 : 7.66;
+    const grow = ease(begin, second ? 9.82 : 9.38, t);
+    const lift = ease(second ? 11.09 : 11.02, second ? 11.43 : 11.36, t);
+    if (grow === 0 || lift === 1) return;
+    const phase = ease(begin, 10.55, t);
+    const w = (second ? -0.81 : 1.1)*Math.sqrt(grow)*(1-lift);
+    const h = (second ? 246 : 354)*grow*(1-0.52*lift);
+    const x = (second ? 554 : 388) + 18*lift;
+    const y = (second ? 637 : 644) - 205*lift - 11*phase;
+    const xy = (edge, i) => {
+      const z = heights[i];
+      const wave = 19 * Math.sin(z*6.7 - phase*8.2 + (second ? 2.8 : 0));
+      const drift = z * (wave + 11*phase - 17);
+      return [x + w*(edge[i] + drift), y - h*z];
+    };
+    ctx.beginPath();
+    ctx.moveTo(...xy(nearEdge,0));
+    for (let i = 1; i < 10; i+=3) {
+      ctx.bezierCurveTo(...xy(nearEdge,i), ...xy(nearEdge,i+1), ...xy(nearEdge,i+2));
+    }
+    for (let i = 8; i > 0; i-=3) {
+      ctx.bezierCurveTo(...xy(farEdge,i), ...xy(farEdge,i-1), ...xy(farEdge,i-2));
+    }
+    ctx.closePath();
+    ctx.fillStyle = second ? '#FFE9B7BD' : '#FFF1CDE6';
+    ctx.fill();
+  }
+
+  // 固定种子的低反差抖动，只用来打散大渐变的色阶。
+  function paperTooth() {
+    const tile = document.createElement('canvas');
+    tile.width = 270;
+    tile.height = 320;
+    const c = tile.getContext('2d');
+    const pixels = c.createImageData(tile.width,tile.height);
+    let seed = 973;
+    for (let i=0; i<pixels.data.length; i+=4) {
+      seed = (Math.imul(seed,1664525) + 1013904223) >>> 0;
+      const tone = (seed >>> 31) * 255;
+      pixels.data[i] = pixels.data[i+1] = pixels.data[i+2] = tone;
+      pixels.data[i+3] = (seed >>> 25) % 4;
+    }
+    c.putImageData(pixels,0,0);
+    return ctx.createPattern(tile, 'repeat');
+  }
+  const grain = paperTooth();
+
+  function draw(t) {
+    const s = score(t);
+    const l = block(s, false), r = block(s, true);
+    distance(s);
+    if (s.close < 1) crosswalk(s, true);
+    ctx.save();
+    ctx.clip(cutStreet(s, l, r));
+    openWindows(t);
+    facade(s, l);
+    facade(s, r);
+    windows(s, l);
+    windows(s, r);
+    pavement(s);
+    ctx.restore();
+    streetShadow(s);
+    steam(t, false);
+    steam(t, true);
+    ctx.fillStyle = grain;
+    ctx.fillRect(0,0,W,H);
+  }
+
+  const epoch = performance.now();
+  function tick(stamp) {
+    const elapsed = Math.max(0, stamp-epoch);
+    draw((elapsed % (PERIOD*1000)) / 1000);
+    requestAnimationFrame(tick);
+  }
+  tick(epoch);
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,1171 @@
+<!doctype html>
+<html lang="zh-CN" data-reduced-motion-t="6">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>港湾入夜 · 空网球场</title>
+  <style>
+    html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #050811; }
+    body { display: grid; place-items: center; }
+    canvas { display: block; width: min(100vw, 56.25vh); height: auto; }
+    @supports (height: 100dvh) {
+      canvas { width: min(100vw, 56.25dvh); }
+    }
+  </style>
+  <script>
+/* FallArt 约定：URL 参数 ?t=<秒> 跳到该时间点并暂停；?t= 不带值或没有该参数时正常播放。
+   做法：接管 performance.now 与 requestAnimationFrame，用虚拟时钟从 0 快进到 t（不改 demo 自身逻辑）。 */
+(function () {
+  var q = new URLSearchParams(location.search);
+  if (!q.has('t')) return;
+  var raw = (q.get('t') || '').trim();
+  if (raw === '') return;
+  var target = parseFloat(raw);
+  if (!isFinite(target) || target < 0) return;
+  var STEP = 1000 / 30, targetMs = target * 1000;
+  var vnow = 0, frozen = false, cbs = new Map(), nextId = 1;
+  var nativeRAF = window.requestAnimationFrame.bind(window);
+  performance.now = function () { return vnow; };
+  if (window.Date) { var base = Date.now(); Date.now = function () { return base + vnow; }; }
+  window.requestAnimationFrame = function (cb) { var id = nextId++; cbs.set(id, cb); return id; };
+  window.cancelAnimationFrame = function (id) { cbs.delete(id); };
+  function runFrame() { var list = Array.from(cbs.values()); cbs.clear(); list.forEach(function (cb) { try { cb(vnow); } catch (e) { console.error(e); } }); }
+  function advance() {
+    if (vnow >= targetMs) { frozen = true; runFrame(); return; }
+    vnow = Math.min(targetMs, vnow + STEP);
+    runFrame();
+    setTimeout(advance, 0);
+  }
+  function start() { setTimeout(advance, 0); }
+  if (document.readyState === 'complete') start(); else window.addEventListener('load', start);
+})();
+</script>
+  <script>
+/* FallArt 约定：响应 prefers-reduced-motion。
+   系统开启「减弱动效」时：demo 停在代表帧（data-reduced-motion-t，默认 6 秒）并暂停；未开启时不改变 demo 行为。
+   做法与 seek.js 相同：接管 performance.now / requestAnimationFrame，用虚拟时钟从 0 快进到代表帧后冻结。
+   若 URL 带 ?t=<秒>（seek.js 接管），本脚本不介入。 */
+(function () {
+  var q = new URLSearchParams(location.search);
+  if (q.has('t') && (q.get('t') || '').trim() !== '') return;
+  var mq = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+  if (!mq || !mq.matches) return;
+  var attr = document.documentElement.getAttribute('data-reduced-motion-t');
+  var target = parseFloat(attr);
+  if (!isFinite(target) || target < 0) target = 6;
+  var STEP = 1000 / 30, targetMs = target * 1000;
+  var vnow = 0, cbs = new Map(), nextId = 1;
+  performance.now = function () { return vnow; };
+  window.requestAnimationFrame = function (cb) { var id = nextId++; cbs.set(id, cb); return id; };
+  window.cancelAnimationFrame = function (id) { cbs.delete(id); };
+  function runFrame() { var list = Array.from(cbs.values()); cbs.clear(); list.forEach(function (cb) { try { cb(vnow); } catch (e) { console.error(e); } }); }
+  function markPausedUI() {
+    // 统一把播放控件显示成暂停态（各 demo 的控件写法不同，这里按常见约定逐一设置）
+    try {
+      document.body.classList.add('paused');
+      var btns = document.querySelectorAll('#play, #playback, .play-toggle');
+      btns.forEach(function (b) {
+        b.classList.add('paused');
+        b.setAttribute('data-paused', 'true');
+        var zh = /[\u4e00-\u9fff]/.test(b.getAttribute('aria-label') || '');
+        var lab = zh ? '继续播放' : 'Play';
+        b.setAttribute('aria-label', lab); b.title = lab;
+      });
+      document.querySelectorAll('#status, .status, #live-label, #play-label').forEach(function (el) {
+        el.setAttribute('data-paused', '');
+        var leaf = el.children.length ? el.lastElementChild : el;
+        var t = (leaf.textContent || '').trim();
+        if (/^(Playing|Live|PLAYING)$/i.test(t)) leaf.textContent = 'Paused';
+        else if (/^(Pause|PAUSE)$/.test(t)) leaf.textContent = 'Still';
+      });
+    } catch (e) { console.error(e); }
+  }
+  function advance() {
+    if (vnow >= targetMs) { runFrame(); document.documentElement.setAttribute('data-reduced-motion', 'frozen'); markPausedUI(); return; }
+    vnow = Math.min(targetMs, vnow + STEP);
+    runFrame();
+    setTimeout(advance, 0);
+  }
+  function start() { setTimeout(advance, 0); }
+  if (document.readyState === 'complete') start(); else window.addEventListener('load', start);
+})();
+</script>
+</head>
+<body>
+  <canvas width="1080" height="1920" role="img" aria-label="暮色笼罩海港，四盏暖灯渐次照亮空荡的网球场。网带在风中轻摆，水面映出星夜的灯火。"></canvas>
+  <script>
+(() => {
+  'use strict';
+
+  const stage = document.querySelector('canvas');
+  const g = stage.getContext('2d', { alpha: false });
+  const W = stage.width, H = stage.height, TAU = Math.PI * 2;
+  const PERIOD = 12, { sin, cos, exp, abs, min, max, sqrt, floor } = Math;
+  const clamp = x => max(0, min(1, x));
+  const lerp = (a, b, u) => a + (b - a) * u;
+  function rise(a, b, x) {
+    const u = clamp((x - a) / (b - a));
+    return u * u * (3 - 2 * u);
+  }
+  function random(seed) {
+    let n = seed >>> 0;
+    return (a = 0, b = 1) => {
+      n = (Math.imul(n, 1664525) + 1013904223) >>> 0;
+      return a + (b - a) * (n / 4294967296);
+    };
+  }
+  const pick = (r, a) => a[floor(r(0, a.length))];
+  const rgb = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
+  function mix(a, b, u) {
+    const x = rgb(a), y = rgb(b);
+    return 'rgb(' + x.map((v, j) => Math.round(lerp(v, y[j], clamp(u)))).join(',') + ')';
+  }
+  function rgba(col, a) { return 'rgba(' + rgb(col).join(',') + ',' + clamp(a) + ')'; }
+
+  // A fixed field supplies both the large washes of pigment and their torn edges.
+  const noiseField = new Float32Array(256 * 256), grainRand = random(4259);
+  for (let i = 0; i < noiseField.length; ++i) noiseField[i] = grainRand(-1, 1);
+  function noise(x, y) {
+    const i = floor(x), j = floor(y);
+    let u = x - i, v = y - j;
+    u *= u * (3 - 2 * u);
+    v *= v * (3 - 2 * v);
+    const a = (j & 255) << 8, b = ((j + 1) & 255) << 8, l = i & 255, r = (i + 1) & 255;
+    return lerp(lerp(noiseField[a + l], noiseField[a + r], u),
+      lerp(noiseField[b + l], noiseField[b + r], u), v);
+  }
+
+  function surface(w, h) {
+    const c = document.createElement('canvas');
+    c.width = w;
+    c.height = h;
+    return c;
+  }
+  function cache(x, y, w, h, draw) {
+    const canvas = surface(w, h), c = canvas.getContext('2d');
+    c.translate(-x, -y);
+    c.lineJoin = c.lineCap = 'round';
+    draw(c);
+    return { canvas, x, y };
+  }
+  function over(c, layer, opacity = 1, dx = 0, dy = 0, blend = 'source-over') {
+    if (opacity <= 0) return;
+    c.save();
+    c.globalCompositeOperation = blend;
+    c.globalAlpha *= clamp(opacity);
+    c.drawImage(layer.canvas, layer.x + dx, layer.y + dy);
+    c.restore();
+  }
+  function wash(c, top, bottom, stops) {
+    const grad = c.createLinearGradient(0, top, 0, bottom);
+    for (const [f, color] of stops) grad.addColorStop(f, color);
+    return grad;
+  }
+  function box(c, x, y, w, h, color) {
+    c.fillStyle = color;
+    c.fillRect(x, y, w, h);
+  }
+  function path(c, pts) {
+    c.beginPath();
+    c.moveTo(pts[0][0], pts[0][1]);
+    for (let i = 1; i < pts.length; ++i) c.lineTo(pts[i][0], pts[i][1]);
+  }
+  function poly(c, pts, color) {
+    path(c, pts);
+    c.closePath();
+    c.fillStyle = color;
+    c.fill();
+  }
+  function stroke(c, pts, color, w) {
+    path(c, pts);
+    c.lineWidth = w;
+    c.strokeStyle = color;
+    c.stroke();
+  }
+  function oval(c, x, y, rx, ry, color, angle = 0) {
+    c.fillStyle = color;
+    c.beginPath();
+    c.ellipse(x, y, rx, ry, angle, 0, TAU);
+    c.fill();
+  }
+  function mist(c, x, y, rx, ry, color, power, angle = 0) {
+    c.save();
+    c.translate(x, y);
+    if (angle) c.rotate(angle);
+    c.scale(rx, ry);
+    const f = c.createRadialGradient(0, 0, 0, 0, 0, 1);
+    f.addColorStop(0, rgba(color, power));
+    f.addColorStop(.27, rgba(color, power * .68));
+    f.addColorStop(.58, rgba(color, power * .22));
+    f.addColorStop(1, rgba(color, 0));
+    box(c, -1, -1, 2, 2, f);
+    c.restore();
+  }
+  function glowPoint(c, x, y, r, outer, core, strength = 1) {
+    mist(c, x, y, 7.4 * r, 6 * r, outer, .27 * strength);
+    mist(c, x, y, 3.2 * r, 3.2 * r, outer, .65 * strength);
+    oval(c, x, y, r, r * .94, core);
+  }
+
+  // All changes are functions of one periodic clock, including the return to sunset.
+  const standards = [
+    { side: -1, z: 10.1, h: 9.35, on: 2.55, steady: .61 },
+    { side:  1, z: 7.2,  h: 9.6,  on: 3.18, steady: .56 },
+    { side: -1, z: -6.9, h: 9.75, on: 3.87, steady: .86 },
+    { side:  1, z: -8.6, h: 9.45, on: 4.54, steady: .75 }
+  ];
+  function clock(seconds) {
+    const t = seconds % PERIOD;
+    const u = t < .6 ? t + PERIOD : t;
+    const blue = rise(.75, 5.95, u) * (1 - rise(11.26, 12.58, u));
+    const night = rise(6, 10.8, u) * (1 - rise(10.8, 11.96, u));
+    const lights = standards.map((p, i) =>
+      rise(p.on, p.on + 1.4, u) * (1 - rise(11.31 - i * .085, 12.42 - i * .085, u)));
+    const pools = lights.map((b, i) => b * lerp(1, standards[i].steady, night));
+    const town = .08 + (.52 * rise(1.6, 5.9, u) + .4 * rise(6.2, 10.55, u)) *
+      (1 - rise(10.87, 12.43, u));
+    const dip = rise(.68, 4.4, u) * (1 - rise(11.47, 12.59, u));
+    return { a: t * TAU / PERIOD, blue, night, lights, pools, town, dip,
+      lit: lights.reduce((a, b) => a + b, 0) / 4 };
+  }
+
+  const palettes = [
+    {
+      sky: ['#384887', '#815699', '#d0749a', '#fc8880', '#ffb377', '#ffcf92'],
+      haze: '#ff9169', cloud: '#ffd496', ink: '#713f72',
+      hills: ['#b76680', '#865279', '#584267'], far: '#614268',
+      blocks: ['#402e51', '#51345b', '#392c4b', '#4b3054'], edge: '#ec8070',
+      quay: '#271e37', water: ['#ae6381', '#665079', '#383761', '#232645'],
+      wave: '#ffb187', dark: '#30244c', silver: '#ffcb89'
+    }, {
+      sky: ['#08162f', '#112962', '#27469a', '#5358b0', '#9868a6', '#ec9095'],
+      haze: '#fe7c90', cloud: '#ffa5a3', ink: '#31225f',
+      hills: ['#965e94', '#674f87', '#393568'], far: '#39355f',
+      blocks: ['#171a36', '#252349', '#11172f', '#1c203e'], edge: '#99709b',
+      quay: '#0b1021', water: ['#474581', '#203767', '#102346', '#091428'],
+      wave: '#9392df', dark: '#081229', silver: '#cb88aa'
+    }, {
+      sky: ['#030919', '#071532', '#0c2350', '#15346a', '#22437c', '#396092'],
+      haze: '#425988', cloud: '#779adc', ink: '#050e2d',
+      hills: ['#2b4777', '#1c345e', '#102447'], far: '#142543',
+      blocks: ['#080f21', '#101930', '#080f1e', '#0b1427'], edge: '#4a587e',
+      quay: '#060b16', water: ['#162d53', '#0e2242', '#07142c', '#050e21'],
+      wave: '#5c87c9', dark: '#03091a', silver: '#628ac2'
+    }
+  ];
+  function sky(c, p, k) {
+    const heights = [0, .28, .58, .77, .91, 1];
+    box(c, 0, 0, W, 700, wash(c, 0, 635, p.sky.map((s, i) => [heights[i], s])));
+    mist(c, 274, 555, 820, 390, p.haze, [.4, .22, .08][k]);
+    mist(c, 882, 267, 594, 427, '#283aa2', [.16, .14, .055][k]);
+    if (k === 0) {
+      mist(c, 287, 507, 245, 186, '#ffb453', .52);
+      mist(c, 287, 507, 87, 85, '#ffdd8f', .69);
+    }
+    // Stretched, dry-brushed cirrus. Gaps within every stroke let the wash show through.
+    const r = random(720);
+    const streaks = [[85, 393, 301, 15, -.068], [960, 329, 291, 11, .043],
+      [816, 453, 266, 13, .031], [45, 506, 349, 12, -.023], [550, 552, 249, 4, .005],
+      [990, 519, 154, 5, .014], [145, 317, 122, 3, -.08]];
+    for (const [cx, cy, w, h, slope] of streaks) {
+      for (let j = 0; j < 138; ++j) {
+        const u = r(-1, 1), x = cx + u * w;
+        const y = cy + u * w * slope + h * ((r() + r() - 1) * .96 + noise(x / 100, cy) * .5);
+        const l = r(11, .39 * w + 10) * (1.15 - abs(u));
+        const thick = r(.4, h * .28);
+        const warm = y > cy + u * w * slope + h * .07;
+        const ink = rgba(warm ? p.cloud : p.ink, r(.015, .095) * [1, .67, .29][k]);
+        poly(c, [[x - l, y - slope * l], [x - .2 * l, y - thick], [x + .6 * l, y + slope * .6 * l],
+          [x + l, y + slope * l], [x - .31 * l, y + thick * .63]], ink);
+      }
+    }
+  }
+  const upperRidge = [];
+  function ridges(c, p) {
+    const profiles = [
+      [489, 504, 525, 559, 568, 553, 575, 587, 600, 574, 555, 518, 527],
+      [550, 567, 559, 577, 584, 600, 613, 632, 619, 592, 585, 568, 545],
+      [588, 592, 602, 599, 613, 623, 637, 652, 644, 628, 613, 591, 584]
+    ];
+    profiles.forEach((ys, j) => {
+      const pts = [[0, 686]];
+      for (let x = 0; x < W; x += 2) {
+        const t = x / 90, i = floor(t);
+        const y = lerp(ys[i], ys[i + 1], t - i) + 6 * noise(x / 33, j * 8.2)
+          + 2.8 * noise(x / 10, j * 12.4) + 1.4 * noise(x / 3, j * 7);
+        pts.push([x, y]);
+      }
+      pts.push([W, ys[12]], [W, 686]);
+      if (j === 0 && !upperRidge.length) upperRidge.push(...pts.slice(1, -1));
+      poly(c, pts, wash(c, 520, 673, [[0, p.hills[j]], [1, mix(p.hills[j], p.sky[5], .26)]]));
+    });
+    mist(c, 655, 627, 440, 56, p.sky[5], .19);
+  }
+
+  // Generate the port once. The same window and light positions drive the reflections.
+  const blocks = [], panes = [], roofLights = [], pierLights = [];
+  const portR = random(67254);
+  function building(x, base, w, h, depth, roof) {
+    const r = portR, y = base - h, side = w * r(.12, .36);
+    const tone = floor(r(0, 4));
+    blocks.push({ x, base, w, h, y, depth, roof, side, tone });
+    const step = depth === 0 ? 5 : r(6.2, 10.4);
+    const rows = max(1, floor((h - 5) / step)), cols = max(1, floor((w - side) / step));
+    for (let j = 0; j < rows; ++j) {
+      const band = r() < .13;
+      for (let i = 0; i < cols; ++i) {
+        const xx = x + 2.4 + i * step, yy = y + 4 + j * step + r(-.55, .55);
+        const light = r() < (band ? .78 : .26);
+        const color = pick(r, ['#ffb678', '#ffd397', '#ffd5b3', '#ffc49c', '#aadada']);
+        const width = step * (band ? .78 : r(.21, .59)), height = r(.95, 2.65);
+        panes.push([xx, yy, width, height, color, light ? r(.38, 1) : 0, depth]);
+      }
+    }
+    if (roof === 3 || h > 110) roofLights.push([x + w * .32, y - 18 - h * .09]);
+  }
+  for (let x = -7; x < W; ) {
+    const width = portR(6, 24);
+    building(x, 657, width, portR(5, 25) * (x > 532 && x < 842 ? .35 : 1), 0, 0);
+    x += width + portR(-2, 7);
+  }
+  for (const spec of [
+    [-14, 132, 55, 0], [38, 96, 30, 1], [76, 117, 36, 2], [109, 86, 49, 1],
+    [156, 147, 29, 3], [185, 105, 22, 0], [204, 79, 43, 2], [260, 66, 26, 1],
+    [283, 94, 49, 0], [335, 58, 53, 1], [387, 65, 18, 3], [407, 43, 34, 0],
+    [457, 33, 42, 0], [898, 31, 41, 2], [943, 53, 28, 0], [974, 43, 55, 1],
+    [1044, 60, 48, 0]
+  ]) building(spec[0], 663, spec[2], spec[1], 1, spec[3]);
+  for (let x = -14; x < 480; ) {
+    const width = portR(24, 62);
+    building(x, 676, width, portR(16, 48), 2, pick(portR, [1, 1, 2, 0]));
+    x += width + portR(-1, 9);
+  }
+  // Keep windows only on visible faces.
+  const visiblePanes = panes.filter(([x, y, w, h, col, b, d]) =>
+    !blocks.some(f => f.depth > d && x + w > f.x && x < f.x + f.w && y > f.y - 4));
+  for (const x of [21, 48, 93, 177, 198, 258, 324, 359, 443, 481, 516, 568, 758, 879, 963, 1014, 1065]) {
+    pierLights.push([x, x >= 758 ? 674 : 684, portR(1, 2.2),
+      pick(portR, ['#ffc17d', '#ffc889', '#ff9866', '#9ddcc8'])]);
+  }
+  function crane(c, x, y, s, ink, rim) {
+    c.save();
+    c.translate(x, y);
+    c.scale(s, s);
+    stroke(c, [[-12, 0], [-4, -28], [6, -28], [14, 0]], ink, 4);
+    stroke(c, [[-7, 0], [0, -31], [5, 0]], ink, 1.6);
+    box(c, -12, -36, 23, 9, ink);
+    box(c, -1, -43, 9, 9, ink);
+    stroke(c, [[-3, -36], [-14, -65], [1, -38], [58, -82], [2, -33]], ink, 2.4);
+    stroke(c, [[-24, -32], [-14, -65], [58, -82], [58, -54]], ink, 1.25);
+    stroke(c, [[6, -43], [58, -82]], rim, .9);
+    box(c, 56.5, -55, 3.3, 4, ink);
+    box(c, -25, -34, 15, 6, ink);
+    c.restore();
+  }
+  function port(c, p) {
+    const r = random(231);
+    // A thin, continuous far bank seats the smallest buildings above the water.
+    const bank = [[0, 658]];
+    for (let x = 0; x <= W; x += 3) {
+      bank.push([x, 650 + 2.1 * noise(x / 37, 5) + .85 * noise(x / 5, 4)]);
+    }
+    bank.push([W, 658]);
+    poly(c, bank, mix(p.hills[2], p.far, .76));
+    for (const b of blocks) {
+      const { x, w, y, base, h, side, tone, roof, depth } = b;
+      const ink = depth === 0 ? p.far : p.blocks[tone];
+      box(c, x, y, w, h, ink);
+      box(c, x + w - side, y, side, h, rgba(p.quay, .46));
+      if (roof === 1) poly(c, [[x - 2, y + 1], [x + w * .43, y - 8], [x + w + 2, y + 1]], ink);
+      if (roof === 2) box(c, x + 4, y - 5, w * .6, 6, ink);
+      if (roof === 3 || h > 110) {
+        box(c, x + w * .17, y - 6, w * .42, 6, ink);
+        stroke(c, [[x + w * .32, y], [x + w * .32, y - 18 - h * .09]], ink, 1.5);
+      }
+      if (depth) {
+        box(c, x + 1, y, w - side, .9, rgba(p.edge, .46));
+        if (r() < .6) box(c, x + w * .66, y - 4, w * .11, 4, ink);
+        for (let i = 0; i < w; i += r(3, 11)) {
+          box(c, x + i, y, 1.4, h, rgba(p.edge, r(.02, .12)));
+        }
+      }
+      box(c, x, base - h * .6, w, h * .6, wash(c, y + h * .4, base, [[0, rgba(p.quay, 0)], [1, rgba(p.quay, .53)]]));
+    }
+    for (const [x, y, w, h] of visiblePanes) box(c, x, y, w, h, rgba(p.quay, .42));
+    const dark = p.quay;
+    crane(c, 492, 676, 1.08, dark, p.edge);
+    crane(c, 424, 674, .72, dark, p.edge);
+    // Open water between the loading pier and the low breakwater.
+    for (let x = -5; x < 578; x += r(9, 18)) box(c, x, 676, r(2, 6), r(8, 15), dark);
+    box(c, 0, 673, 586, 9, dark);
+    box(c, 0, 667, 454, 19, dark);
+    poly(c, [[745, 673], [761, 663], [945, 662], [973, 653], [W, 647], [W, 678]], dark);
+    for (let x = 753; x < W; x += r(2, 6)) oval(c, x, 675, r(4, 10), r(1, 6), dark);
+    stroke(c, [[749, 662], [941, 661]], p.blocks[0], 1.7);
+    // A small masonry harbour light with a gallery and lantern.
+    poly(c, [[797, 665], [802, 611], [814, 611], [821, 665]], p.blocks[0]);
+    poly(c, [[797, 663], [802, 612], [809, 612], [807, 663]], mix(p.edge, p.hills[0], .48));
+    box(c, 802, 624, 3, 6, dark);
+    box(c, 801, 641, 3, 6, dark);
+    box(c, 796, 608, 24, 4, dark);
+    box(c, 801, 595, 14, 14, dark);
+    stroke(c, [[797, 609], [797, 604], [819, 604], [819, 609]], dark, 1);
+    poly(c, [[797, 596], [808, 587], [819, 596]], dark);
+    box(c, 807, 582, 1.5, 7, dark);
+    for (const [x, y] of pierLights) box(c, x, y - 17, 1.4, 13, dark);
+  }
+  function water(c, p, k) {
+    box(c, 0, 651, W, 419, wash(c, 651, 986,
+      [[0, p.water[0]], [.28, p.water[1]], [.71, p.water[2]], [1, p.water[3]]]));
+    mist(c, 623, 680, 245, 265, p.silver, [.28, .17, .09][k]);
+    if (k === 0) mist(c, 286, 692, 192, 322, '#ff9875', .55);
+    const r = random(2260);
+    for (let i = 0; i < 7400; ++i) {
+      const x = r(-30, W + 30), y = r(655, 997), v = (y - 653) / 335;
+      const length = r(2, 31) * (.38 + v * 1.7), thick = r(.28, 1.15) * (.45 + v * 2);
+      const up = noise(x / 53, y / 5) + r(-1, 1) > .2;
+      const tone = up ? (k === 0 && abs(x - 285) < 97 ? p.silver : p.wave) : p.dark;
+      const color = rgba(tone, r(.04, up ? .26 : .48));
+      poly(c, [[x - length, y + .4], [x, y - thick], [x + length * .73, y + r(-1, 1)],
+        [x + r(0, length), y + thick * .84], [x - .27 * length, y + thick * .54]], color);
+    }
+  }
+  const landscapes = palettes.map((p, k) => cache(0, 0, W, 1060, c => {
+    sky(c, p, k);
+    ridges(c, p);
+    water(c, p, k);
+    port(c, p);
+  }));
+
+  function settingSun(f) {
+    if (f.dip >= 1) return;
+    const y = 507 + 83 * f.dip;
+    g.save();
+    path(g, [[0, 0], ...upperRidge, [W, 0]]);
+    g.closePath();
+    g.clip();
+    g.globalAlpha = (1 - rise(.33, 1, f.dip)) * (1 - .5 * f.blue);
+    mist(g, 287, y, 106, 79, '#ffcc79', .5);
+    oval(g, 287, y, 30, 30, wash(g, y - 30, y + 30, [[0, '#fff1c6'], [1, '#ffd895']]));
+    g.restore();
+  }
+  const warmPort = cache(0, 432, W, 432, c => {
+    for (const [x, y, w, h, hue, light, depth] of visiblePanes) {
+      if (!light) continue;
+      c.globalAlpha = light * (depth ? 1 : .72);
+      mist(c, x + w / 2, y, w * 2.9, h * 3.4, hue, .43);
+      box(c, x, y, w, h, hue);
+      box(c, x + .2, y, w * .8, .64, '#fff2d3');
+    }
+    c.globalAlpha = 1;
+    for (const [x, y, r, hue] of pierLights) {
+      mist(c, x, y - 12, r * 12, r * 19, hue, .22);
+      glowPoint(c, x, y - 17, r, hue, '#ffedc7');
+      mist(c, x, y + r * 19, r * 8.4, r * 42, hue, .115);
+    }
+    for (const [x, y] of roofLights) glowPoint(c, x, y, 1.45, '#ff4525', '#ff6548');
+    glowPoint(c, 555, 587, 1.2, '#f23247', '#fb5043');
+    mist(c, 808, 601, 47, 42, '#ff9360', .37);
+    glowPoint(c, 808, 601, 4.1, '#ff9951', '#ffe2a5');
+    mist(c, 808, 721, 18, 119, '#ffa468', .14);
+    box(c, 803, 599, 10, 5, '#fff2c9');
+  });
+  const starR = random(995), stars = Array.from({ length: 152 }, () => [
+    starR(15, 1071), starR(16, 534), starR(.35, 1.38), starR(0, TAU), floor(starR(1, 4))
+  ]);
+  const crescent = cache(617, 151, 234, 234, c => {
+    oval(c, 734, 268, 21, 21, '#fff1da');
+    c.globalCompositeOperation = 'destination-out';
+    oval(c, 741, 261, 22.1, 22.1, '#000000');
+    // Keep the soft haze continuous across the open side of the crescent.
+    c.globalCompositeOperation = 'destination-over';
+    mist(c, 726, 275, 42, 42, '#faf3ff', .22);
+    mist(c, 734, 268, 107, 107, '#afccff', .12);
+  });
+  const harborR = random(324);
+  const reflections = [];
+  function column(x, y, length, breadth, hue, count, brightness, sunset = false) {
+    for (let i = 0; i < count; ++i) {
+      const f = harborR() ** 1.5;
+      const dx = (harborR() + harborR() - 1) * breadth * (.46 + 1.34 * f);
+      const size = harborR(1.2, breadth * .68) * (.6 + f);
+      reflections.push([x + dx, y + f * length, size, harborR(.45, 2.3),
+        hue, brightness * (1 - f) ** .75 * harborR(.2, .97),
+        harborR(0, TAU), floor(harborR(1, 4)), sunset]);
+    }
+  }
+  for (const [x, y, r, hue] of pierLights) {
+    column(x, y + 4, r * harborR(46, 114), r * 10, hue, 49, .77);
+  }
+  column(809, 680, 184, 17, '#ffd28d', 108, .99);
+  column(288, 686, 240, 68, '#ffe19d', 201, 1, true);
+  for (let j = 0; j < 370; ++j) {
+    const x = harborR(0, W), y = harborR(692, 964);
+    reflections.push([x, y, harborR(4, 33), harborR(.35, 1.5), '#97bff3',
+      harborR(.045, .25), harborR(0, TAU), floor(harborR(1, 4)), null]);
+  }
+  function harbor(f) {
+    over(g, landscapes[0]);
+    over(g, landscapes[1], f.blue);
+    over(g, landscapes[2], f.night);
+    settingSun(f);
+    for (const [x, y, size, phase, n] of stars) {
+      if (abs(x - 734) < 30 && abs(y - 268) < 30) continue;
+      const a = (.33 * f.blue + .67 * f.night) * (1 - rise(300, 555, y));
+      g.globalAlpha = a * (.71 + .24 * sin(f.a * n + phase)) * min(1, size);
+      oval(g, x, y, size, size, '#deeaff');
+      if (size > 1.22) oval(g, x, y, size * 2.3, size * 2.3, '#d4daff35');
+    }
+    g.globalAlpha = 1;
+    over(g, crescent, .94 * rise(.17, .94, f.blue));
+    over(g, warmPort, f.town);
+    for (const [x, y, width, h, color, brightness, phase, speed, sunset] of reflections) {
+      const light = sunset === null ? .83 : sunset ? 1 - f.dip : f.town;
+      if (light < .01) continue;
+      const a = phase + f.a * speed, ripple = sin(a + y * .062);
+      const len = width * (.89 + .37 * ripple);
+      const u = x + 4.8 * sin(.15 * y + f.a * 2) + cos(a) * 2.2;
+      const v = y + sin(a + x * .07) * 1.55;
+      g.globalAlpha = clamp(brightness * light * (.83 + .31 * cos(a)));
+      box(g, u - len / 2, v, len, h * (1 + .26 * ripple), color);
+    }
+    g.globalAlpha = 1;
+    // Single unoccupied boat on a mooring, with slack stays and a broken reflection.
+    const bob = sin(3 * f.a) * 1.15;
+    g.save();
+    g.translate(632 + 1.42 * sin(f.a), 790 + bob);
+    g.rotate(.015 * sin(2 * f.a));
+    const ink = '#0b1124', rim = mix('#eea58d', '#6b7da0', f.blue);
+    for (let i = 0; i < 11; ++i) {
+      box(g, -6 + sin(i + f.a * 3) * 3, i * 3 + 7, 4 + 3 * cos(i + f.a * 3), 1.45, '#070d1d9c');
+    }
+    stroke(g, [[-36, -7], [-5, -83], [32, -7]], '#10162aa0', .91);
+    stroke(g, [[-5, -5], [-5, -86]], ink, 2.1);
+    stroke(g, [[-5, -20], [21, -17]], ink, 2.7);
+    stroke(g, [[-13, -52], [2, -52]], ink, 1.5);
+    stroke(g, [[-4, -18], [17, -16]], rim, 1.3);
+    poly(g, [[-38, -8], [35, -7], [28, 1], [-24, 2]], ink);
+    poly(g, [[-17, -8], [-11, -14], [10, -14], [16, -7]], ink);
+    stroke(g, [[-15, -13], [9, -13]], rim, 1.6);
+    stroke(g, [[-36, -7], [25, -6]], rim, 1);
+    stroke(g, [[-40, 2], [-16, 4], [37, 2]], '#96a0c547', 1.6);
+    g.globalAlpha = f.town;
+    glowPoint(g, -5, -85, 1.4, '#f5b167', '#fff1c3');
+    g.restore();
+  }
+
+  // Metres in the plane of the court. X follows the net, Z points toward the far baseline.
+  // Vertical shift keeps the lamp posts upright while both court axes vanish on y = 588.
+  const ANGLE = 22 * Math.PI / 180, S = sin(ANGLE), C = cos(ANGLE);
+  const D = 34, K = 40.6, shift = 68, horizon = 588, depthY = 672;
+  const DOUBLE = 5.485, SINGLE = 4.115, BASE = 11.885, SERVE = 6.4;
+  const POST = DOUBLE + .914, XEDGE = 9.15, ZEDGE = 17.8, GROUND = 1004;
+  function project(x, z, height = 0) {
+    const m = D / (D + C * z - S * x);
+    return [540 + (shift + K * (C * x + S * z)) * m, horizon + (depthY - height * K) * m];
+  }
+  const scaleAt = (x, z) => K * D / (D + C * z - S * x);
+  function quad(c, x1, z1, x2, z2, color, y = 0) {
+    poly(c, [project(x1, z1, y), project(x2, z1, y), project(x2, z2, y), project(x1, z2, y)], color);
+  }
+  function courtClip(c) {
+    path(c, [project(-XEDGE, ZEDGE), project(XEDGE, ZEDGE), project(XEDGE, -ZEDGE), project(-XEDGE, -ZEDGE)]);
+    c.closePath();
+    c.clip();
+  }
+
+  // Inverse projection builds the porous surface and four independent light fields once.
+  // Each pixel has a fixed position in world space, even where the pools overlap.
+  function paintCourt() {
+    const h = H - GROUND;
+    const bands = Array.from({ length: 7 }, () => cache(0, GROUND, W, h, () => {}));
+    const buffers = bands.map(b => b.canvas.getContext('2d').createImageData(W, h));
+    const data = buffers.map(b => b.data);
+    const fields = new Float64Array(4);
+    const dusk = [[44, 83, 82], [108, 70, 119]];
+    const blue = [[22, 67, 69], [71, 52, 120]];
+    const dark = [[7, 32, 43], [35, 30, 76]];
+    const light = [[118, 147, 91], [120, 86, 82]];
+    for (let py = GROUND; py < H; ++py) {
+      const m = (py + .5 - horizon) / depthY, depth = D * (1 / m - 1);
+      for (let px = 0; px < W; ++px) {
+        const cross = ((px + .5 - 540) / m - shift) / K;
+        const x = cross * C - depth * S, z = cross * S + depth * C;
+        if (abs(x) > XEDGE || abs(z) > ZEDGE) continue;
+        const j = abs(x) < DOUBLE && abs(z) < BASE ? 1 : 0;
+        const i = 4 * ((py - GROUND) * W + px);
+        const border = min(XEDGE - abs(x), (ZEDGE - abs(z)) * .73);
+        const hue = noise(x * .71, z * .76) + .63 * noise(x * .16, z * .19);
+        const tooth = noise(px * .41, py * .83) * 3.1 + 2.2 * noise(px * .14, py * .38);
+        const brush = hue * 3.5 + tooth;
+        const ao = .41 + .59 * rise(-.23, 2.05, border + .24 * hue);
+        const far = rise(-14, 13, z);
+        const sheen = exp(-((x + 4.7) ** 2 / 30 + (z - 4) ** 2 / 212));
+        const sunset = .76 + .23 * far + .15 * sheen;
+        const b = .79 + .2 * far + .08 * noise(x * .27, z * .17);
+        let total = 0;
+        for (let k = 0; k < 4; ++k) {
+          const p = standards[k], u = x - p.side * 5.45, v = z - p.z * .80;
+          fields[k] = exp(-(u * u / 54 + v * v / 57)) * (k === 2 ? 1.16 : 1);
+          total += fields[k];
+        }
+        const falloff = (1 - .23 * rise(1, 1.65, total)) *
+          (.94 + hue * .031) * rise(-.75, 1.64, border + .22 * hue);
+        const tangerine = far * 34 + 25 * sheen;
+        const peach = j ? .86 : 1;
+        for (let q = 0; q < 3; ++q) {
+          const addition = q === 0 ? tangerine : q === 1 ? tangerine * .43 : tangerine * .19;
+          data[0][i + q] = (dusk[j][q] * sunset + addition * peach + brush) * ao;
+          data[1][i + q] = (blue[j][q] * b + brush + (q === 2 ? far * 13 : 0)) * ao;
+          data[2][i + q] = (dark[j][q] * b + brush * .65) * ao;
+          for (let k = 0; k < 4; ++k) {
+            const spot = fields[k];
+            const warm = q === 0 ? (j ? 10 : 25) : q === 2 ? -6 : 0;
+            data[k + 3][i + q] = (light[j][q] + warm * spot) * falloff * spot * (.74 + .34 * spot);
+          }
+        }
+        for (let k = 0; k < 7; ++k) data[k][i + 3] = 255;
+      }
+    }
+    bands.forEach((b, j) => b.canvas.getContext('2d').putImageData(buffers[j], 0, 0));
+    return bands;
+  }
+  const paint = paintCourt();
+  function courtMarks(c, lit) {
+    const hue = lit ? '#fff4ce' : '#e0b8b4';
+    c.shadowColor = lit ? '#ffbd72' : '#d086b1';
+    c.shadowBlur = lit ? 8 : 2;
+    // Baselines, alleys, service boxes and short centre marks share one projection.
+    for (const sign of [-1, 1]) {
+      quad(c, -DOUBLE, BASE * sign, DOUBLE, (BASE - .11) * sign, hue);
+      quad(c, -.036, (BASE - .1) * sign, .036, (BASE - .265) * sign, hue);
+      quad(c, DOUBLE * sign, -BASE, (DOUBLE - .077) * sign, BASE, hue);
+      quad(c, SINGLE * sign, -BASE, (SINGLE - .068) * sign, BASE, hue);
+      quad(c, -SINGLE, SERVE * sign, SINGLE, (SERVE - .092) * sign, hue);
+    }
+    quad(c, -.034, -SERVE, .034, SERVE, hue);
+  }
+  const unlitMarks = cache(0, GROUND, W, 755, c => courtMarks(c, false));
+  const brightMarks = cache(0, GROUND, W, 755, c => courtMarks(c, true));
+  const courtWear = cache(0, GROUND, W, H - GROUND, c => {
+    courtClip(c);
+    const r = random(3451);
+    for (let i = 0; i < 5200; i++) {
+      const x = r(-XEDGE, XEDGE), z = r(-ZEDGE, ZEDGE);
+      const p = project(x, z), q = project(x + r(.01, .16), z + r(-.032, .032));
+      stroke(c, [p, q], r() < .5 ? '#fff0db14' : '#1a142219', r(.4, 1.5));
+    }
+    for (let j = 0; j < 125; ++j) {
+      const x = r(-5, 5), z = (r() < .5 ? -1 : 1) * r(10.6, 13.3);
+      const [u, v] = project(x, z);
+      oval(c, u, v, r(2, 12), r(.4, 2), '#eed5e511', r(-.4, .4));
+    }
+  });
+  function ground(f) {
+    over(g, paint[0]);
+    over(g, paint[1], f.blue);
+    over(g, paint[2], f.night);
+    for (let i = 0; i < 4; ++i) over(g, paint[i + 3], f.pools[i], 0, 0, 'lighter');
+    over(g, courtWear);
+    over(g, unlitMarks, .84 - .56 * f.blue);
+    over(g, brightMarks, f.lit * (.98 - .20 * f.night));
+  }
+
+  // Wire enclosure. Clip diagonal wires in metres before projection.
+  function fence(c, x1, z1, x2, z2, h, bays, mesh) {
+    const length = Math.hypot(x2 - x1, z2 - z1);
+    const point = (s, y) => project(lerp(x1, x2, s / length), lerp(z1, z2, s / length), y);
+    poly(c, [point(0, 0), point(length, 0), point(length, h), point(0, h)], '#06122a33');
+    if (mesh) {
+      c.beginPath();
+      for (let i = -h; i <= length; i += .228) {
+        const l = max(0, i), r = min(length, i + h);
+        for (const high of [false, true]) {
+          const a = point(l, high ? h - (l - i) : l - i);
+          const b = point(r, high ? h - (r - i) : r - i);
+          c.moveTo(...a);
+          c.lineTo(...b);
+        }
+      }
+      c.strokeStyle = '#62958f39';
+      c.lineWidth = .72;
+      c.stroke();
+    }
+    for (let j = 0; j <= bays; j++) {
+      const s = length * j / bays;
+      const scale = scaleAt(lerp(x1, x2, j / bays), lerp(z1, z2, j / bays));
+      const a = point(s, 0), b = point(s, h + .035);
+      stroke(c, [a, b], '#08151b', scale * .09);
+      stroke(c, [a, b], '#64938672', scale * .038);
+      box(c, b[0] - 1.7, b[1], 3.4, 1.6, '#88a89399');
+    }
+    for (const y of [0, h]) {
+      const rail = [point(0, y), point(length, y)];
+      stroke(c, rail, '#070f1a', y ? 3.2 : 6);
+      stroke(c, rail, y ? '#4c756cbd' : '#7dad7370', y ? 1.25 : 2.25);
+    }
+  }
+  const enclosure = cache(0, 870, W, H - 870, c => {
+    fence(c, -XEDGE, ZEDGE, XEDGE, ZEDGE, 3.25, 7, true);
+    for (const sign of [-1, 1]) {
+      const x = sign * XEDGE;
+      fence(c, x, ZEDGE, x, 9.5, 3.25, 3, true);
+      fence(c, x, 9.5, x, -9.5, 1.23, 7, false);
+      fence(c, x, -9.5, x, -ZEDGE, 3.25, 3, true);
+    }
+  });
+
+  function seat(c) {
+    const side = -8.08, center = -3.05;
+    function pt(dx, dz, y) { return project(side + dx, center + dz, y); }
+    poly(c, [pt(-.46, -1.24, 0), pt(.56, -1.62, 0), pt(.66, .98, 0), pt(-.19, 1.38, 0)], '#16283770');
+    for (const z of [-.96, .96]) {
+      stroke(c, [pt(-.29, z, .92), pt(-.2, z, .39), pt(-.25, z, 0)], '#0e2228', 3.6);
+      stroke(c, [pt(.26, z, 0), pt(.22, z, .41), pt(-.2, z, .41)], '#0b2225', 3.7);
+    }
+    for (let i = 0; i < 4; ++i) {
+      const a = -.245 + i * .145;
+      quad(c, side + a, center - 1.28, side + a + .119, center + 1.28, '#90634e', .45);
+      stroke(c, [pt(a, -1.28, .46), pt(a, 1.28, .46)], '#fdb37d', 1.45);
+    }
+    stroke(c, [pt(.32, -1.28, .43), pt(.32, 1.28, .43)], '#442e32', 2.8);
+    for (const h of [.6, .795]) {
+      poly(c, [pt(-.235, -1.28, h), pt(-.235, 1.28, h),
+        pt(-.27, 1.28, h + .155), pt(-.27, -1.28, h + .155)], '#65453f');
+      stroke(c, [pt(-.27, -1.28, h + .155), pt(-.27, 1.28, h + .155)], '#fdb47f', 1.9);
+    }
+  }
+  const seats = cache(166, 1120, 204, 222, seat);
+
+  function netHeight(u) { return .914 + .156 * (2 * u - 1) ** 2; }
+  function cast(c, lamp) {
+    const line = [], bottom = [];
+    for (let j = 0; j <= 36; ++j) {
+      const u = j / 36, x = (2 * u - 1) * POST, h = netHeight(u);
+      const k = lamp ? h / (lamp.h - h) : h;
+      const dx = lamp ? x - lamp.side * 8.35 : 1.42;
+      const dz = lamp ? -lamp.z : -2.48;
+      const a = project(x, 0), b = project(x + k * dx, k * dz);
+      line.push(b);
+      bottom.unshift(a);
+      if (j === 0 || j === 36) {
+        stroke(c, [a, b], '#14142d9d', scaleAt(x, 0) * .116);
+        stroke(c, [a, b], '#2828404d', scaleAt(x, 0) * .19);
+      }
+    }
+    poly(c, line.concat(bottom), '#1816313a');
+    stroke(c, line, '#24183372', 2.4);
+    stroke(c, line, '#28215132', 4.8);
+  }
+  const shadows = [null, ...standards].map(p => cache(210, 1090, 820, 412, c => {
+    courtClip(c);
+    cast(c, p);
+  }));
+  function net(f) {
+    over(g, shadows[0], .84 * (1 - f.blue));
+    for (let i = 0; i < 4; i++) over(g, shadows[1 + i], f.pools[i] * (i === 2 ? .7 : .33));
+    const N = 136, M = 12, wind = f.a;
+    function knot(u, v) {
+      const x = (2 * u - 1) * POST;
+      const billow = sin(Math.PI * u) * (.13 + .87 * sin(Math.PI * v));
+      const air = .122 + .125 * sin(wind * 2 - u * 6.3) + .065 * cos(wind * 3 + u * 10 + v);
+      const slack = .015 * sin(TAU * u) * sin(2 * wind - 8 * u);
+      const h = lerp(.052 + .024 * sin(wind * 2 + u * 9), netHeight(u) + slack, v);
+      return project(x, air * billow, h);
+    }
+    const row = v => Array.from({ length: 45 }, (_, j) => knot(j / 44, v));
+    const head = row(1), foot = row(0);
+    poly(g, head.concat(foot.slice().reverse()), '#100e2391');
+    g.beginPath();
+    for (let j = 0; j <= N; j++) {
+      const u = j / N;
+      g.moveTo(...knot(u, 0));
+      for (let l = 1; l <= 5; ++l) g.lineTo(...knot(u, l / 5));
+    }
+    for (let j = 0; j <= M; ++j) {
+      const pts = row(j / M);
+      g.moveTo(...pts[0]);
+      for (let i = 1; i < pts.length; ++i) g.lineTo(...pts[i]);
+    }
+    g.strokeStyle = '#0b101bdd';
+    g.lineWidth = 1.06;
+    g.stroke();
+    stroke(g, foot, '#0a101c', 2.8);
+    stroke(g, row(.94), '#0c1023', 1.5);
+    const edge = mix('#cda5a4', '#ffedbe', f.lit);
+    const binding = g.createLinearGradient(...head[0], ...head[head.length - 1]);
+    const left = max(f.lights[0] * .78, f.lights[2]);
+    const right = max(f.lights[1] * .78, f.lights[3]);
+    binding.addColorStop(0, mix('#ffbc99', '#ffefb5', left));
+    binding.addColorStop(.23, mix('#e7b3ad', '#fff7dc', left));
+    binding.addColorStop(.58, mix('#b89eb5', '#deceef', f.lit));
+    binding.addColorStop(.87, mix('#c8a8ba', '#fff6ca', right));
+    binding.addColorStop(1, mix('#bba1b4', '#ffe2ab', right));
+    stroke(g, head, '#4b374b', 4.15);
+    poly(g, head.concat(row(.931).reverse()), binding);
+    stroke(g, head, binding, 1.65);
+    stroke(g, [knot(.5, 0), knot(.5, 1)], '#d8cfb5c2', 1.85);
+    if (f.lit > .01) {
+      g.save();
+      g.shadowBlur = 9;
+      g.shadowColor = '#ffb968';
+      g.globalAlpha = f.lit * .75;
+      stroke(g, head, binding, 2.45);
+      g.restore();
+    }
+    for (const side of [-1, 1]) {
+      const x = side * POST, s = scaleAt(x, 0);
+      const a = project(x, 0), b = project(x, 0, 1.135);
+      oval(g, ...a, s * .21, s * .084, '#17213486', .18);
+      oval(g, ...a, s * .118, s * .056, '#0d2127', .18);
+      stroke(g, [a, b], '#091222', s * .129);
+      stroke(g, [[a[0] - 1, a[1] - 3], [b[0] - 1, b[1]]], '#447174', s * .028);
+      oval(g, ...b, s * .069, s * .034, edge, .22);
+      const [ax, ay] = project(x, 0, .77);
+      box(g, ax + side * 1.6 - 2, ay - 2, 4, 5.5, '#162230');
+      box(g, ax + side * 3.5, ay - 1, 1.6, 2.2, '#e4ad75');
+    }
+  }
+
+  // Hooded two-cell floodlights on tapered steel shafts.
+  function standard(p, intensity, dusk) {
+    const x = p.side * 8.92, z = p.z, s = scaleAt(x, z), d = -p.side;
+    const [bx, by] = project(x, z), [tx, ty] = project(x, z, p.h);
+    const [lx, ly] = project(x + d * .83, z, p.h);
+    const metal = '#091421';
+    const rim = mix('#85616b', '#59757c', dusk);
+    oval(g, bx, by, .27 * s, .095 * s, '#0a15298c', .18);
+    poly(g, [[bx - .091 * s, by], [tx - .049 * s, ty], [tx + .049 * s, ty],
+      [bx + .091 * s, by]], metal);
+    stroke(g, [[bx + d * s * .057, by - 4], [tx + d * s * .035, ty]], rim, .026 * s);
+    stroke(g, [[tx, ty + s * .52], [lx, ly]], metal, s * .061);
+    stroke(g, [[tx, ty + s * .48], [lx, ly - 1]], rim, s * .016);
+    stroke(g, [[tx, ty], [lx, ly]], metal, s * .106);
+    stroke(g, [[tx, ty - 1.3], [lx, ly - 1.3]], rim, s * .027);
+    for (const height of [.41, .51, 2.35, p.h - .75]) {
+      const [u, v] = project(x, z, height);
+      box(g, u - .092 * s, v, .184 * s, .054 * s, '#233d46');
+      box(g, u - .092 * s, v, .184 * s, .014 * s, rim);
+    }
+    box(g, bx - .118 * s, by - s * .31, s * .236, s * .32, '#101f28');
+    box(g, bx - .123 * s, by - s * .32, s * .246, .028 * s, '#687866');
+    if (intensity > 0) {
+      mist(g, lx, ly, 3.13 * s, 2.66 * s, '#ff9d48', .255 * intensity);
+      mist(g, lx + s * .31 * d, ly + 1.62 * s, 1.76 * s, 3.87 * s, '#ffba67', .119 * intensity, -.27 * d);
+      stroke(g, [[tx + s * .042 * d, ty], [tx + s * .042 * d, ty + s * 1.38]],
+        rgba('#ffd16f', .79 * intensity), s * .038);
+    }
+    g.save();
+    g.translate(lx, ly);
+    g.scale(s, s);
+    g.rotate(p.side === 1 ? .095 : -.13);
+    stroke(g, [[-.46, -.04], [.46, -.04]], '#081019', .08);
+    for (const offset of [-.236, .236]) {
+      const a = offset - .215, b = offset + .215;
+      poly(g, [[a - .015, -.086], [a + .043, -.196], [b - .05, -.196], [b + .018, -.101],
+        [b, .085], [a, .085]], '#0a101d');
+      stroke(g, [[a + .05, -.181], [b - .051, -.181]], '#53616a', .024);
+      poly(g, [[a, -.063], [b, -.063], [b - .032, .066], [a + .016, .066]],
+        mix('#87777e', '#fffce0', intensity));
+      stroke(g, [[a + .015, -.045], [b - .02, -.045]], mix('#d5a082', '#ffffff', intensity), .031);
+    }
+    if (intensity > 0) {
+      mist(g, 0, 0, 1.43, .94, '#ffad4b', .58 * intensity);
+      mist(g, 0, .026, .88, .45, '#ffe491', .91 * intensity);
+      g.globalAlpha = intensity;
+      for (const u of [-.236, .236]) box(g, u - .188, -.059, .38, .12, '#fffde7');
+      mist(g, 0, 0, .66, .208, '#fffbe0', .91);
+    }
+    g.restore();
+  }
+
+  // Directional dry brush. The irregular footprint contains a broad body and a chipped tip.
+  function dab(c, x, y, a, size, width, col, lean) {
+    const u = cos(a) * size, v = sin(a) * size;
+    const dx = -sin(a) * width, dy = cos(a) * width;
+    c.fillStyle = col;
+    c.beginPath();
+    c.moveTo(x - .19 * u, y - .19 * v);
+    c.lineTo(x + .10 * u + .72 * dx, y + .10 * v + .72 * dy);
+    c.lineTo(x + .74 * u + dx, y + .74 * v + dy);
+    c.lineTo(x + u + lean * dx, y + v + lean * dy);
+    c.lineTo(x + .86 * u - .63 * dx, y + .86 * v - .63 * dy);
+    c.lineTo(x + .43 * u - .91 * dx, y + .43 * v - .91 * dy);
+    c.lineTo(x - .31 * dx, y - .31 * dy);
+    c.fill();
+  }
+
+  function bough(c, pts, width, ink, edge) {
+    for (let i = 1; i < pts.length; i++) {
+      const a = pts[i - 1], b = pts[i], w = width * (1 - (i - 1) / pts.length) ** 1.35;
+      stroke(c, [a, b], ink, w);
+      stroke(c, [[a[0], a[1] - w * .34], [b[0], b[1] - w * .34]], edge, w * .147);
+    }
+  }
+  const coast = cache(0, 811, W, H - 811, c => {
+    const r = random(298);
+    const line = x => 898 + x * .047 + 8 * sin(.009 * x);
+    const embankment = [[0, H]];
+    for (let x = 0; x <= W; x += 3) embankment.push([x, line(x) + r(-3, 3)]);
+    embankment.push([W, H]);
+    poly(c, embankment, '#080f19');
+    stroke(c, [[0, 910], [396, 925], [1080, 947]], '#233244', 2.5);
+    for (let x = 0; x < W; x += 64) {
+      const y = 909 + x * .035;
+      stroke(c, [[x, y], [x, y - 24]], '#0d1928', 2.5);
+    }
+    stroke(c, [[0, 885], [396, 899], [1080, 923]], '#152334', 3.1);
+    stroke(c, [[0, 884], [396, 898], [1080, 922]], '#45536c', .7);
+    for (let i = 0; i < 140; ++i) {
+      const x = r(-30, 1120), y = line(x) + r(16, 83) - (x < 250 ? 39 : 0);
+      const rad = r(13, 59);
+      const a = r(-2.9, -.23), hue = pick(r, ['#080f19', '#09141b', '#0c1b21', '#111e2a']);
+      for (let j = 0; j < 105; ++j) {
+        const t = r(0, TAU), b = sqrt(r());
+        dab(c, x + rad * b * cos(t), y + rad * .67 * b * sin(t), a + r(-.7, .7),
+          r(5, 14), r(2, 6.7), hue, r(-.5, .6));
+      }
+    }
+    for (let j = 0; j < 150; ++j) {
+      const z = r(1, 17.5), x = r(-10.6, -9.3), [u, v] = project(x, z);
+      dab(c, u, v, r(-2.3, -.3), r(9, 31), r(3, 11), pick(r, ['#0f2022', '#182e28', '#385034']), .5);
+    }
+    bough(c, [[258, 1226], [246, 1118], [253, 1056], [234, 1029], [228, 982]], 12, '#081317', '#294139');
+    bough(c, [[248, 1110], [271, 1067], [300, 1049], [320, 992]], 7, '#09191a', '#324a3c');
+    bough(c, [[249, 1087], [211, 1063], [193, 1003], [157, 980]], 8, '#091414', '#314739');
+    bough(c, [[1061, 1307], [1043, 1194], [1047, 1139], [1016, 1094], [1023, 1020]],
+      14, '#0b1519', '#435744');
+    bough(c, [[1046, 1142], [1063, 1088], [1080, 1069]], 9, '#0b181e', '#3c4f3c');
+  });
+
+  const green = ['#060d15', '#0a171c', '#102326', '#18352e', '#265038', '#456d3e',
+    '#76944f', '#abbc65', '#edda81', '#fff1af'];
+  const cool = ['#060c15', '#09131c', '#0c1922', '#14252c', '#1b2f33', '#22393a',
+    '#334744', '#435353', '#47555d', '#616570'];
+  const hanging = ['#040812', '#060b14', '#070c17', '#090f1b', '#0c1421', '#111b29',
+    '#192333', '#1e2939', '#283043', '#2a3647'];
+  let crownSeed = 86;
+  function brushCrown(c, seed, x, y, w, h, direction, size, hot, palette) {
+    const r = random(seed);
+    // Several loose fans, each with its own stem and an uneven, light-facing fringe.
+    const lobes = max(11, floor(3.9 * w * h / (size * size)));
+    for (let j = 0; j < lobes; ++j) {
+      const theta = r(0, TAU), rho = sqrt(r());
+      const u = cos(theta) * rho, v = sin(theta) * rho;
+      const px = x + w * u, py = y + h * v;
+      const axis = direction + r(-.8, .8);
+      const L = size * r(1.06, 2.22);
+      const tx = px + cos(axis) * L, ty = py + sin(axis) * L;
+      const face = u * cos(direction) + v * sin(direction);
+      const open = r(-1.8, 1.05) + face * 1.3 + noise(px * .037, py * .037) * 1.87;
+      const intensity = hot * clamp((open + .8) * .64);
+      const shade = floor(r(.1, 2.05));
+      stroke(c, [[px - .42 * L * cos(axis), py - .42 * L * sin(axis)], [tx, ty]],
+        palette[shade + floor(intensity * 2)], size * .115);
+      for (let k = 0; k < 12; ++k) {
+        const t = r(-.41, 1.2), sign = k % 2 ? 1 : -1;
+        const a = axis + sign * r(.28, 1.27);
+        const cx = lerp(px, tx, t) + r(-.32, .32) * L, cy = lerp(py, ty, t) + r(-.32, .32) * L;
+        const length = size * r(.46, 1.26), width = length * r(.22, .51);
+        const highlight = r(-1.1, 1.25) + t * .87;
+        const val = max(0, min(9, floor(shade + r(.1, 1.6) + intensity * (4.7 + highlight * 1.8))));
+        const shine = r();
+        const lean = r(-.6, .6);
+        dab(c, cx, cy, a, length, width, palette[val], lean);
+        if (val >= 4 && shine < .52) {
+          dab(c, cx, cy - width * .35, a - .1, length * .77, width * .44, palette[min(9, val + 1)], lean);
+        }
+      }
+    }
+  }
+
+  // Only the outer sprays move. The trunks, shade and paper retain their registration.
+  const rearSprays = [], nearSprays = [], topSprays = [];
+  function spray(list, x, y, w, h, a, size, hot, breeze) {
+    const seed = ++crownSeed * 5681, pad = Math.ceil(5.1 * size);
+    const rect = [x - w - pad, y - h - pad, 2 * (w + pad), 2 * (h + pad)];
+    const thin = list === topSprays;
+    const base = cache(...rect, c => brushCrown(c, seed, x, y, w, h, a, size, hot, thin ? hanging : cool));
+    const lit = thin || hot < .01 ? null :
+      cache(...rect, c => brushCrown(c, seed, x, y, w, h, a, size, hot, green));
+    const light = x > 800 ? (y < 1000 ? 1 : 3) : x > 338 && y < 1120 ? 0 : 2;
+    list.push({ base, lit, light, breeze, phase: seed % 83, x, y, a, h });
+  }
+  function sprays(list, f) {
+    for (const p of list) {
+      const a = p.phase + p.x * .004;
+      const wind = sin(2 * f.a - a) + .43 * sin(3 * f.a + p.y * .012) + .24 * cos(5 * f.a - a * 2);
+      const sway = p.breeze * wind;
+      const dx = sway * (list === topSprays ? 1 : .86);
+      const dy = sway * cos(p.a) * .66;
+      const k = p.lit ? f.lights[p.light] * (1 - .13 * f.night) : 0;
+      over(g, p.base, 1, dx, dy);
+      if (k > 0) over(g, p.lit, k, dx, dy);
+    }
+  }
+  // Screen-left trees behind the sideline, sunlit gaps by the far fence.
+  for (const b of [
+    [24, 955, 105, 64, -.83, 12, .78, 1.05], [49, 1053, 88, 91, -.79, 13, .59, .95],
+    [161, 1007, 49, 42, -1.7, 11, .97, 1.54], [215, 972, 61, 32, -2.26, 10, 1, 2.25],
+    [252, 1018, 44, 35, -1.58, 10, .88, 1.04], [315, 1021, 46, 29, -.74, 10, .7, 1.3],
+    [361, 970, 26, 24, -.66, 8, .63, 1.72], [401, 1003, 28, 21, -.91, 7, .91, 1.62],
+    [472, 983, 47, 16, -1.69, 7, .7, 1.1], [563, 983, 32, 15, -2.43, 6, .41, 1.06],
+    [23, 1191, 93, 113, -.33, 14, .4, .7], [116, 1176, 45, 48, -1.42, 11, .41, 1],
+    [181, 1192, 42, 30, -2.33, 9, .47, .81], [27, 1286, 87, 47, -1, 12, .77, 1.46],
+    [1075, 989, 71, 86, -2.23, 12, .58, .95], [1050, 940, 32, 33, -1.97, 10, .92, 2],
+    [1020, 1081, 44, 32, -2.55, 10, .93, 1], [1084, 1182, 69, 58, -2.74, 14, .65, .95]
+  ]) spray(rearSprays, ...b);
+
+  const topLimb = cache(0, 0, 536, 360, c => {
+    bough(c, [[-22, 154], [51, 85], [108, 71], [187, 11], [319, -19]], 43, '#050911', '#0c1118');
+    bough(c, [[56, 85], [109, 108], [193, 89], [247, 119]], 14, '#040914', '#0c101b');
+    bough(c, [[33, 108], [48, 169], [39, 198], [58, 263]], 18, '#060912', '#0d1121');
+    bough(c, [[185, 8], [290, 17], [348, 49], [394, 39]], 17, '#060a13', '#0d1121');
+  });
+  for (const b of [
+    [22, 18, 121, 84, .9, 24, .38, .6], [162, 6, 123, 45, .32, 21, .26, 1.11],
+    [308, -10, 83, 32, .67, 18, .41, 1.98], [433, -9, 51, 17, .35, 14, .44, 2.46],
+    [138, 95, 50, 35, .97, 18, .2, 1.52], [232, 104, 25, 18, .6, 15, .37, 2.4],
+    [3, 171, 49, 63, 1.14, 21, .34, 1.23], [32, 253, 24, 26, 1.25, 18, .31, 2.52]
+  ]) spray(topSprays, ...b);
+
+  const stand = cache(0, 1110, W, 810, c => {
+    // Short glimpse of the raked seating. Handrails share the baseline vanishing point.
+    const vx = 540 - D * K * C / S;
+    const high = x => 1660 + x * (1660 - horizon) / -vx;
+    const rail = (dy, width, color) => stroke(c, [[-4, high(-4) + dy],
+      [768, high(768) + dy * (1 - 768 / vx)]], color, width);
+    poly(c, [[0, 1818], [543, 1985], [0, H]], '#050912');
+    for (let x = 18; x < 680; x += 122) {
+      stroke(c, [[x, high(x)], [x, high(x) + 251]], '#080e17', 13);
+      stroke(c, [[x + 5, high(x)], [x + 5, high(x) + 246]], '#1a2730', 1.7);
+    }
+    rail(112, 12, '#060a13');
+    rail(57, 7, '#10191f');
+    rail(0, 19, '#060c15');
+    rail(-6, 2.1, '#374644');
+    rail(-9, 1.2, '#95856c');
+    poly(c, [[W, 1227], [997, 1278], [1004, 1369], [933, 1420], [882, 1562], [840, 1688],
+      [773, 1771], [666, 1837], [595, H], [W, H]], '#050b12');
+    bough(c, [[1044, 1819], [990, 1675], [996, 1589], [943, 1502], [926, 1418]],
+      36, '#060a12', '#132421');
+    bough(c, [[1011, 1690], [931, 1623], [875, 1617], [806, 1574]],
+      21, '#050b10', '#1d3029');
+    bough(c, [[1070, 1606], [1013, 1435], [1025, 1378], [982, 1312], [958, 1248]],
+      17, '#060d15', '#193027');
+    bough(c, [[-21, 1755], [31, 1711], [87, 1720], [151, 1670], [167, 1662]],
+      18, '#060c16', '#182921');
+  });
+  for (const b of [
+    [1065, 1303, 60, 83, -2.44, 17, .7, .96], [985, 1258, 34, 43, -1.8, 14, .89, 2.17],
+    [1025, 1430, 80, 113, -2.57, 17, .34, 1.06], [943, 1403, 30, 29, -2.06, 13, .8, 1.7],
+    [955, 1530, 80, 72, -2.64, 17, .54, 1.07], [897, 1559, 52, 38, -2.9, 14, .64, 1.6],
+    [1021, 1589, 131, 147, -1.84, 26, .1, .84], [914, 1691, 79, 85, -2.41, 23, .15, .94],
+    [818, 1644, 36, 42, -1.94, 16, .33, 1.35], [782, 1742, 68, 53, -2.47, 15, .32, .98],
+    [713, 1826, 82, 53, -2.97, 17, .16, .86], [890, 1894, 206, 111, -1.9, 26, .06, .75],
+    [545, 1925, 108, 37, -2.37, 18, .07, .73], [47, 1377, 38, 43, -1.8, 12, .47, 1.38],
+    [-10, 1468, 26, 72, -1.18, 13, .36, 1.32], [23, 1662, 82, 55, -.91, 19, .28, 1.03],
+    [143, 1673, 52, 31, -.24, 16, .36, 1.81], [42, 1796, 132, 99, -1.1, 23, .15, .96],
+    [221, 1811, 79, 55, -.79, 18, .12, 1.19], [257, 1924, 170, 77, -.02, 23, .02, .81]
+  ]) spray(nearSprays, ...b);
+
+  const edging = cache(0, 959, W, 605, c => {
+    const r = random(987);
+    for (let i = 0; i < 380; ++i) {
+      const x = r(-9.3, 9.3), z = r(17.73, 18.45);
+      const [a, b] = project(x, z);
+      dab(c, a, b, r(-2.9, -.25), r(2, 8.4), r(1, 3.9), pick(r, ['#162a29', '#314d37', '#284436']), r());
+    }
+    for (let k = 0; k < 82; k++) {
+      const sign = k > 46 ? 1 : -1, z = r(-11, 15.6);
+      const u = sign * r(9.19, 9.61);
+      const [x, y] = project(u, z), s = scaleAt(u, z) * .18;
+      for (let i = 0; i < 17; ++i) {
+        dab(c, x + r(-2, 2) * s, y + r(-1.4, 1) * s, r(-3.4, -.12), s * r(.35, 1.4),
+          s * r(.21, .52), pick(r, ['#102b25', '#11211e', '#1a412b', '#395633', '#526338']), r());
+      }
+      if (r() < .37) {
+        const hue = pick(r, ['#c66a59', '#cc9a4f', '#cb625b', '#fed077']);
+        for (let i = 0; i < 8; ++i) {
+          dab(c, x + s * r(-1.65, 1.28), y - r(.4, 2.2) * s, r(-3.12, .36),
+            r(.38, .88) * s, .23 * s, hue, r());
+        }
+      }
+    }
+  });
+
+  // Fixed print plate: tooth of the paper, narrow woven fibres and dispersed ink.
+  const paper = cache(0, 0, W, H, c => {
+    const img = c.createImageData(W, H), p = img.data, r = random(862170);
+    const threads = new Float32Array(W);
+    for (let x = 0; x < W; ++x) threads[x] = 3.7 * sin(x * 1.72) + r(-2.3, 2.3);
+    for (let y = 0; y < H; ++y) {
+      const weft = r(-2.5, 2.5) + 1.7 * sin(.98 * y);
+      for (let x = 0; x < W; ++x) {
+        const n = (r() + r() + r() - 1.5) * 30 + noise(x / 2.6, y / 2.6) * 9
+          + noise(x / 21, y / 17) * 4.6 + threads[x] + weft;
+        const i = 4 * (x + W * y);
+        p[i] = 128 + n + r(-4, 4);
+        p[i + 1] = 128 + n;
+        p[i + 2] = 128 + n + r(-5, 5);
+        p[i + 3] = 255;
+      }
+    }
+    c.putImageData(img, 0, 0);
+  });
+  const vignette = cache(0, 0, W, H, c => {
+    c.translate(W * .53, H * .55);
+    c.scale(792, 1328);
+    const v = c.createRadialGradient(0, 0, .25, 0, 0, 1.09);
+    v.addColorStop(0, '#02071800');
+    v.addColorStop(.5, '#02061811');
+    v.addColorStop(.8, '#01040f38');
+    v.addColorStop(1, '#03071083');
+    box(c, -1, -1, 2, 2, v);
+  });
+  const diffusion = surface(270, 480), spread = diffusion.getContext('2d');
+  function finish() {
+    // Slight optical softness before the paper, so line work never floats above the grain.
+    spread.drawImage(stage, 0, 0, diffusion.width, diffusion.height);
+    g.globalAlpha = .165;
+    g.drawImage(diffusion, 0, 0, W, H);
+    g.globalAlpha = 1;
+    over(g, vignette);
+    over(g, paper, .56, 0, 0, 'overlay');
+  }
+  function render(seconds) {
+    const f = clock(seconds);
+    g.lineCap = g.lineJoin = 'round';
+    harbor(f);
+    over(g, coast);
+    sprays(rearSprays, f);
+    ground(f);
+    over(g, enclosure);
+    over(g, edging, .61 + .39 * f.lit);
+    over(g, seats, .69 + .31 * f.lit);
+    net(f);
+    standards.forEach((p, i) => standard(p, f.lights[i] * (1 - .065 * f.night), f.blue));
+    over(g, stand);
+    sprays(nearSprays, f);
+    over(g, topLimb);
+    sprays(topSprays, f);
+    finish();
+  }
+
+  // The supplied clocks step to the exact requested timestamp. No integration or frame
+  // history is required, so their intermediate ticks can be left unpainted.
+  const value = (new URLSearchParams(location.search).get('t') || '').trim();
+  const reduced = !value && window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const target = reduced ? Number(document.documentElement.dataset.reducedMotionT) : parseFloat(value);
+  const skipTo = Number.isFinite(target) && target >= 0 ? target * 1000 : 0;
+  const start = performance.now();
+  function frame(stamp) {
+    const elapsed = max(0, stamp - start);
+    if (elapsed + 1e-7 >= skipTo) render(elapsed / 1000);
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>

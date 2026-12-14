@@ -1,0 +1,776 @@
+<!doctype html>
+<html lang="zh-Hans" data-reduced-motion-t="4">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <title>校样</title>
+  <style>
+* { box-sizing: border-box; }
+html, body { width: 100%; height: 100%; margin: 0; overflow: hidden; }
+body { display: grid; place-items: center; background: #e9e7e2; }
+main {
+  position: relative;
+  width: min(100vw, 56.25vh);
+  width: min(100vw, 56.25dvh);
+  aspect-ratio: 9 / 16;
+  overflow: hidden;
+  isolation: isolate;
+  background: #f6f5f3;
+}
+canvas { position: absolute; inset: 0; display: block; width: 100%; height: 100%; }
+#view {
+  cursor: grab;
+  outline: 0;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-touch-callout: none;
+}
+#view:active { cursor: grabbing; }
+</style>
+  <script>
+/* FallArt 约定：URL 参数 ?t=<秒> 跳到该时间点并暂停；?t= 不带值或没有该参数时正常播放。
+   做法：接管 performance.now 与 requestAnimationFrame，用虚拟时钟从 0 快进到 t（不改 demo 自身逻辑）。 */
+(function () {
+  var q = new URLSearchParams(location.search);
+  if (!q.has('t')) return;
+  var raw = (q.get('t') || '').trim();
+  if (raw === '') return;
+  var target = parseFloat(raw);
+  if (!isFinite(target) || target < 0) return;
+  var STEP = 1000 / 30, targetMs = target * 1000;
+  var vnow = 0, frozen = false, cbs = new Map(), nextId = 1;
+  var nativeRAF = window.requestAnimationFrame.bind(window);
+  performance.now = function () { return vnow; };
+  if (window.Date) { var base = Date.now(); Date.now = function () { return base + vnow; }; }
+  window.requestAnimationFrame = function (cb) { var id = nextId++; cbs.set(id, cb); return id; };
+  window.cancelAnimationFrame = function (id) { cbs.delete(id); };
+  function runFrame() { var list = Array.from(cbs.values()); cbs.clear(); list.forEach(function (cb) { try { cb(vnow); } catch (e) { console.error(e); } }); }
+  function advance() {
+    if (vnow >= targetMs) { frozen = true; runFrame(); return; }
+    vnow = Math.min(targetMs, vnow + STEP);
+    runFrame();
+    setTimeout(advance, 0);
+  }
+  function start() { setTimeout(advance, 0); }
+  if (document.readyState === 'complete') start(); else window.addEventListener('load', start);
+})();
+</script>
+  <script>
+/* FallArt 约定：响应 prefers-reduced-motion。
+   系统开启「减弱动效」时：demo 停在代表帧（data-reduced-motion-t，默认 6 秒）并暂停；未开启时不改变 demo 行为。
+   做法与 seek.js 相同：接管 performance.now / requestAnimationFrame，用虚拟时钟从 0 快进到代表帧后冻结。
+   若 URL 带 ?t=<秒>（seek.js 接管），本脚本不介入。 */
+(function () {
+  var q = new URLSearchParams(location.search);
+  if (q.has('t') && (q.get('t') || '').trim() !== '') return;
+  var mq = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+  if (!mq || !mq.matches) return;
+  var attr = document.documentElement.getAttribute('data-reduced-motion-t');
+  var target = parseFloat(attr);
+  if (!isFinite(target) || target < 0) target = 6;
+  var STEP = 1000 / 30, targetMs = target * 1000;
+  var vnow = 0, cbs = new Map(), nextId = 1;
+  performance.now = function () { return vnow; };
+  window.requestAnimationFrame = function (cb) { var id = nextId++; cbs.set(id, cb); return id; };
+  window.cancelAnimationFrame = function (id) { cbs.delete(id); };
+  function runFrame() { var list = Array.from(cbs.values()); cbs.clear(); list.forEach(function (cb) { try { cb(vnow); } catch (e) { console.error(e); } }); }
+  function markPausedUI() {
+    // 统一把播放控件显示成暂停态（各 demo 的控件写法不同，这里按常见约定逐一设置）
+    try {
+      document.body.classList.add('paused');
+      var btns = document.querySelectorAll('#play, #playback, .play-toggle');
+      btns.forEach(function (b) {
+        b.classList.add('paused');
+        b.setAttribute('data-paused', 'true');
+        var zh = /[\u4e00-\u9fff]/.test(b.getAttribute('aria-label') || '');
+        var lab = zh ? '继续播放' : 'Play';
+        b.setAttribute('aria-label', lab); b.title = lab;
+      });
+      document.querySelectorAll('#status, .status, #live-label, #play-label').forEach(function (el) {
+        el.setAttribute('data-paused', '');
+        var leaf = el.children.length ? el.lastElementChild : el;
+        var t = (leaf.textContent || '').trim();
+        if (/^(Playing|Live|PLAYING)$/i.test(t)) leaf.textContent = 'Paused';
+        else if (/^(Pause|PAUSE)$/.test(t)) leaf.textContent = 'Still';
+      });
+    } catch (e) { console.error(e); }
+  }
+  function advance() {
+    if (vnow >= targetMs) { runFrame(); document.documentElement.setAttribute('data-reduced-motion', 'frozen'); markPausedUI(); return; }
+    vnow = Math.min(targetMs, vnow + STEP);
+    runFrame();
+    setTimeout(advance, 0);
+  }
+  function start() { setTimeout(advance, 0); }
+  if (document.readyState === 'complete') start(); else window.addEventListener('load', start);
+})();
+</script>
+</head>
+<body>
+  <main aria-label="两张铅笔校样">
+    <canvas id="desk" width="1440" height="2560" aria-hidden="true"></canvas>
+    <canvas id="view" tabindex="0" role="application" aria-label="拖动圆镜或按方向键检查未与末的笔画。加减键调节倍率，退出键恢复演示。"></canvas>
+  </main>
+  <script>
+(() => {
+  'use strict';
+
+  // Lengths are in paper-space units. Both the desk and the moving lens
+  // are printed from the same master, including the relief and shadows.
+  const W = 720, H = 1280, S = 3, PAD = 160;
+  const PW = 416, PH = 494, P = 4;
+  const TAU = Math.PI * 2;
+  const RED = '#e75c26', LEAD = '#20364a';
+  const R = 264, GLASS = 236;
+  const card = { x: 430, y: 494, angle: 3.1 * Math.PI / 180, size: 1 };
+  const other = { x: 277, y: 907, angle: -6.8 * Math.PI / 180, size: 0.92 };
+  const desk = document.getElementById('desk');
+  const view = document.getElementById('view');
+  const display = view.getContext('2d');
+  const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
+  const lerp = (a, b, u) => a + (b - a) * u;
+  function smooth(x) {
+    x = clamp(x, 0, 1);
+    return x * x * (3 - 2 * x);
+  }
+  let seed = 0x615ab127;
+  function random() {
+    seed ^= seed << 13; seed ^= seed >>> 17; seed ^= seed << 5;
+    return (seed >>> 0) / 4294967296;
+  }
+  const pm = () => 2 * random() - 1;
+  const range = (a, b) => lerp(a, b, random());
+  function surface(w, h, read = false) {
+    const c = document.createElement('canvas');
+    c.width = w; c.height = h;
+    return c.getContext('2d', { willReadFrequently: read });
+  }
+  function stops(g, entries) {
+    for (const [u, color] of entries) g.addColorStop(u, color);
+    return g;
+  }
+  function disc(c, x, y, r, fill) {
+    c.beginPath(); c.arc(x, y, r, 0, TAU);
+    c.fillStyle = fill; c.fill();
+  }
+  function line(c, x, y, X, Y, color, width) {
+    c.beginPath(); c.moveTo(x, y); c.lineTo(X, Y);
+    c.lineWidth = width; c.strokeStyle = color; c.stroke();
+  }
+  function onCard(x, y) {
+    const co = Math.cos(card.angle), si = Math.sin(card.angle);
+    x -= PW / 2; y -= PH / 2;
+    return [card.x + co * x - si * y, card.y + si * x + co * y];
+  }
+
+  // Laid paper relief. Deposit individual threads on a periodic height
+  // field, then illuminate it from the upper left. No temporal grain.
+  function tooth() {
+    const n = 1024, m = n - 1;
+    const h = new Float32Array(n * n);
+    for (let i = 0; i < h.length; i++) h[i] = (pm() + pm()) * 0.55;
+    for (let i = 0; i < 55000; i++) {
+      let x = random() * n, y = random() * n;
+      const a = random() * TAU, dx = Math.cos(a), dy = Math.sin(a) * 0.72;
+      const k = range(5, 42), v = pm() * 1.95, bend = pm() * 0.012;
+      for (let j = 0; j < k; j++) {
+        const f = (x | 0) & m, g = (y | 0) & m;
+        const strength = v * (1 - Math.abs(2 * j / k - 1));
+        h[g * n + f] += strength;
+        h[((g + 1) & m) * n + f] += strength * 0.47;
+        h[g * n + ((f + 1) & m)] += strength * 0.45;
+        x += dx; y += dy + bend * j;
+      }
+    }
+    const relief = new Float32Array(h.length);
+    for (let i = 0; i < h.length; i++) {
+      const prev = h[(i - 1025) & (h.length - 1)] + h[(i - 1024) & (h.length - 1)];
+      const next = h[(i + 1025) & (h.length - 1)] + h[(i + 1024) & (h.length - 1)];
+      relief[i] = h[i] * 0.52 + (prev - next) * 0.44;
+    }
+    return relief;
+  }
+
+  function finish(c, fibers, paper, offset) {
+    const w = c.canvas.width, h = c.canvas.height;
+    const image = c.getImageData(0, 0, w, h);
+    const data = image.data;
+    for (let y = 0, i = 0; y < h; y++) {
+      let row = ((y + offset) & 1023) << 10;
+      for (let x = 0; x < w; x++, i += 4) {
+        if (!data[i + 3]) continue;
+        const f = fibers[row + ((x + offset) & 1023)];
+        let delta = f * 2.35;
+        if (paper) {
+          // Broken graphite/ink coverage on the high points of the sheet.
+          const ink = (250 - data[i + 1]) / 217;
+          delta = f * 6.3 + ink * (f * 8 + Math.max(f - 0.94, 0) * 85);
+        }
+        data[i] += delta; data[i + 1] += delta; data[i + 2] += delta;
+      }
+    }
+    c.putImageData(image, 0, 0);
+  }
+
+  function makeDesk(c, fibers) {
+    const light = stops(c.createRadialGradient(294, 425, 85, 338, 543, 895),
+      [[0, '#f9f8f5'], [0.66, '#f6f5f3'], [1, '#eeede9']]);
+    c.fillStyle = light; c.fillRect(-PAD, 0, W + PAD * 2, H);
+    for (let x = -159; x < W + PAD; x += 38) {
+      line(c, x, 0, x, H, '#d9d6d2', 1.05);
+      line(c, x + 0.85, 0, x + 0.85, H, '#ffffffaa', 0.45);
+    }
+    for (let y = 2; y < H; y += 38) {
+      line(c, -PAD, y, W + PAD, y, '#dad5d1', 1.05);
+      line(c, -PAD, y + 0.85, W + PAD, y + 0.85, '#ffffffab', 0.45);
+    }
+    finish(c, fibers, false, 193);
+  }
+
+  // One continuous, punched outline is used for the bevel and all shadows.
+  function perforations() {
+    const d = new Path2D();
+    d.moveTo(3, 0);
+    for (let side = 0; side < 4; side++) {
+      const count = side % 2 ? 19 : 16;
+      const pt = (x, y) => [[x, y], [PW - y, x], [PW - x, PH - y], [y, PH - x]][side];
+      for (let i = 0; i < count; i++) {
+        const x = (i + 0.5) * 26 + pm() * 0.25;
+        const r = 8.35 + pm() * 0.21;
+        d.lineTo(...pt(x - r - 0.7, 0));
+        d.quadraticCurveTo(...pt(x - r, 0), ...pt(x - r, 0.72));
+        d.bezierCurveTo(...pt(x - r * 0.93, r * 0.62), ...pt(x - r * 0.5, r), ...pt(x, r));
+        d.bezierCurveTo(...pt(x + r * 0.5, r), ...pt(x + r * 0.93, r * 0.62), ...pt(x + r, 0.72));
+        d.quadraticCurveTo(...pt(x + r, 0), ...pt(x + r + 0.7, 0));
+      }
+      const end = count * 26;
+      d.lineTo(...pt(end - 3, 0));
+      d.quadraticCurveTo(...pt(end, 0), ...pt(end, 3));
+    }
+    d.closePath();
+    return d;
+  }
+
+  // A pencil stroke is a spline of (x, y, nib width) with many separate
+  // broken filaments following its tangent. Both glyphs share this hand.
+  function nib(points) {
+    const samples = [];
+    for (let i = 0; i < points.length - 1; i++) {
+      const a = points[Math.max(0, i - 1)], b = points[i];
+      const d = points[i + 1], e = points[Math.min(i + 2, points.length - 1)];
+      const count = Math.max(5, Math.ceil(Math.hypot(d[0] - b[0], d[1] - b[1]) * 0.84));
+      for (let j = 0; j < count; j++) {
+        const u = j / count, v = u * u, w = v * u;
+        const vals = b.map((val, k) =>
+          val * (1 - 3 * v + 2 * w) + d[k] * (3 * v - 2 * w)
+          + (d[k] - a[k]) * (u - 2 * v + w) * 0.5 + (e[k] - b[k]) * (w - v) * 0.5);
+        samples.push(vals);
+      }
+    }
+    samples.push(points[points.length - 1]);
+    return samples.map(([x, y, w], i) => {
+      const a = samples[Math.max(0, i - 1)], b = samples[Math.min(samples.length - 1, i + 1)];
+      const dx = b[0] - a[0], dy = b[1] - a[1];
+      const s = Math.max(w, 0.15) * 0.5 / (Math.hypot(dx, dy) || 1);
+      return { x, y, nx: -dy * s, ny: dx * s };
+    });
+  }
+  function drawPencil(c, path, red = false) {
+    const p = nib(path), len = p.length, color = red ? RED : LEAD;
+    c.save();
+    c.lineCap = c.lineJoin = 'round';
+    c.beginPath();
+    for (let n = 0; n < len * 2; n++) {
+      const { x, y, nx, ny } = p[n < len ? n : len * 2 - 1 - n];
+      const u = n < len ? 1 : -1, fuzz = red ? 0.11 : 0.42;
+      c.lineTo(x + u * nx + pm() * fuzz, y + u * ny + pm() * fuzz);
+    }
+    c.closePath(); c.fillStyle = color; c.globalAlpha = red ? 0.9 : 0.91; c.fill();
+    for (let k = 0; k < (red ? 35 : 265); k++) {
+      const off = pm() * 1.09, step = pm() * 0.05;
+      const begin = Math.floor(random() * len * 0.98);
+      const end = Math.min(len, begin + Math.ceil(range(5, len * 0.56)));
+      c.beginPath();
+      for (let i = begin; i < end; i += 2) {
+        const { x, y, nx, ny } = p[i];
+        const u = off + step * (i - begin) / (end - begin) + pm() * 0.014;
+        c.lineTo(x + nx * u + pm() * 0.2, y + ny * u + pm() * 0.2);
+      }
+      c.lineWidth = range(0.16, red ? 0.51 : 0.95);
+      c.strokeStyle = random() < 0.23 ? '#fffaed' : (red ? '#d8491b' : '#0e2339');
+      c.globalAlpha = range(0.09, 0.36); c.stroke();
+    }
+    c.restore();
+  }
+
+  function printGlyph(c, first) {
+    const upperShort = [[123,145,2],[133,149,19],[153,149,18],[211,145,15],
+      [266,140,17],[282,139,22],[298,144,3]];
+    const upperLong = [[57,145,2],[69,151,21],[94,151,19],[210,144,16],
+      [314,138,18],[337,137,24],[356,144,2]];
+    const lowerShort = [[120,221,1],[135,226,19],[161,224,17],[205,220,15],
+      [269,215,18],[280,215,22],[296,221,2]];
+    const lowerLong = [[55,221,1],[68,228,21],[93,228,20],[212,220,16],
+      [320,214,18],[343,213,25],[361,220,2]];
+    drawPencil(c, first ? upperShort : upperLong);
+    drawPencil(c, first ? lowerLong : lowerShort);
+    drawPencil(c, [[195,75,2],[207,82,20],[212,94,24],[210,138,19],
+      [209,221,20],[210,309,21],[209,368,24],[207,386,17],[205,400,1]]);
+    drawPencil(c, [[204,220,6],[196,238,22],[173,271,24],[142,305,19],
+      [101,337,13],[65,356,6],[46,362,0.5]]);
+    drawPencil(c, [[215,220,2],[233,242,10],[260,273,17],[301,311,24],
+      [334,333,30],[353,339,18],[378,344,0.5]]);
+  }
+
+  function rubbed(c, x, y, span, amount) {
+    c.save(); c.translate(x, y); c.rotate(-0.061);
+    c.lineCap = 'round'; c.globalAlpha = amount;
+    // A rubbed out extension of the former long first stroke.
+    for (let i = 0; i < 72; i++) {
+      const q = pm() * 10, a = range(-5, span * 0.82);
+      line(c, a, q, a + range(3, span - a + 4), q + pm() * 1.3,
+        'rgba(49,65,81,0.105)', range(0.2, 1.65));
+    }
+    for (let i = 0; i < 90; i++) {
+      const a = range(-10, span + 3), b = pm() * 8;
+      line(c, a - 4, b + 11, a + range(2, 11), b - range(3, 18),
+        '#fffdf94a', range(0.25, 3.1));
+    }
+    for (let i = 0; i < 215; i++) {
+      const a = range(-5, span + 2), b = pm() * (8 + random() * 7);
+      disc(c, a, b, range(0.09, 0.66), 'rgba(40,54,72,' + range(0.04, 0.42) + ')');
+    }
+    // Paired lips of the groove catch opposite sides of the light.
+    for (const [offset, width, length] of [[-5,0.85,0.84],[0,1.65,1.05],[3,0.65,0.63],[7,0.65,0.9]]) {
+      const start = range(-4, 5), end = span * length;
+      for (const [dy, tint, scale] of [[0,'#77756d3f',2.25],[-0.48,'#49536497',0.93],
+        [0.62,'#ffffff',0.98],[-0.25,'#35475877',0.32]]) {
+        c.beginPath(); c.moveTo(start, offset + dy - 1.2);
+        c.bezierCurveTo(7, offset + dy + 1.7, end * 0.76, offset + dy - 0.6, end, offset + dy);
+        c.lineWidth = width * scale; c.strokeStyle = tint; c.stroke();
+      }
+    }
+    // Loose material, each fleck casting a fraction of a millimetre of shadow.
+    for (let i = 0; i < 31; i++) {
+      const a = range(-6, span + 1), b = (random() > 0.5 ? -1 : 1) * range(9, 21);
+      const u = range(0.2, 2.4), v = pm() * 1.1;
+      line(c, a + 0.4, b + 0.8, a + u, b + v + 0.8, '#746e6439', 1.25);
+      line(c, a, b, a + u, b + v, random() < 0.34 ? '#4a5869b8' : '#d3cfc5', 0.96);
+      line(c, a, b - 0.4, a + u, b + v - 0.4, '#ffffffd0', 0.39);
+    }
+    c.restore();
+  }
+
+  function pressMarks(c, first) {
+    c.save();
+    c.strokeStyle = RED;
+    c.lineWidth = 1.05;
+    c.beginPath(); c.arc(48, 48, 6.8, 0, TAU); c.stroke();
+    line(c, 36, 48, 60, 48, RED, 0.95);
+    line(c, 48, 36, 48, 60, RED, 0.95);
+    for (let i = 0; i <= 20; i++) {
+      const x = 76 + i * 3.6;
+      line(c, x, 51, x, 51 - (i % 5 === 0 ? 9 : 4.2), '#de5828da', i % 5 ? 0.72 : 1.08);
+    }
+    line(c, 349, 48, 368, 48, '#dd5f37d6', 1.05);
+    line(c, 368, 48, 368, 67, '#dd5f37d6', 1.05);
+    // Faint horizontal construction marks end before the punched margin.
+    for (const y of [154, 231]) {
+      line(c, 34, y, 48, y - 0.8, '#cd572ea6', 1);
+      line(c, 367, y - 18, 381, y - 18.8, '#cd572ea6', 1);
+    }
+    c.fillStyle = RED;
+    c.font = 'bold 19px ui-monospace, Menlo, monospace';
+    c.fillText(first ? '01' : '02', 44, 449);
+    line(c, 79, 442, 117, 442, RED, 1.2);
+    // A tiny lead hardness test on the untrimmed margin.
+    for (let i = 0; i < 13; i++) {
+      const x = 304 + 4.5 * i;
+      line(c, x, 449 + pm() * 2, x + 7 + pm(), 434 + pm() * 2,
+        'rgba(29,49,74,' + (0.22 + i * 0.051) + ')', range(1.45, 2.65));
+    }
+    c.restore();
+  }
+
+  function corrections(c, first) {
+    if (first) {
+      drawPencil(c, [[74,125,0.3],[97,118,2.8],[126,121,3.4],[145,137,2.7],
+        [140,157,3.3],[118,171,3.8],[86,178,3.2],[62,174,3.7],
+        [52,161,3.2],[55,144,3.8],[73,126,3.1],[100,112,2.7],[117,105,0.4]], true);
+      drawPencil(c, [[56,174,0.4],[63,178,1.7],[82,181,1.1],[96,179,0.25]], true);
+    } else {
+      drawPencil(c, [[55,181,0.5],[65,187,4.2],[75,195,4],[84,181,3.4],
+        [101,161,2.3],[113,151,0.2]], true);
+    }
+  }
+
+  function sheet(world, info, first, fibers) {
+    const cut = perforations();
+    const c = surface(PW * P, PH * P, true);
+    c.scale(P, P);
+    c.save(); c.clip(cut);
+    c.fillStyle = stops(c.createLinearGradient(80, 0, 315, PH),
+      [[0, '#fffefb'], [0.43, '#fcfbf8'], [0.8, '#fdfcf9'], [1, '#f8f6f2']]);
+    c.fillRect(0, 0, PW, PH);
+    // Long, very pale inclusions in the rag.
+    c.lineCap = 'round';
+    for (let i = 0; i < 4600; i++) {
+      const x = random() * PW, y = random() * PH;
+      const u = pm() * 6, v = pm() * 3;
+      line(c, x, y, x + u, y + v, '#88735116', range(0.1, 0.52));
+      line(c, x, y + 0.45, x + u, y + v + 0.45, '#ffffffb8', 0.55);
+    }
+    pressMarks(c, first);
+    if (first) {
+      rubbed(c, 64, 152, 71, 1);
+      rubbed(c, 285, 140, 59, 0.53);
+    }
+    printGlyph(c, first);
+    corrections(c, first);
+    c.lineWidth = 2.1; c.strokeStyle = '#e3dfd735'; c.stroke(cut);
+    c.translate(0.45, 0.75);
+    c.lineWidth = 1.15; c.strokeStyle = '#ffffff'; c.stroke(cut);
+    c.restore();
+    finish(c, fibers, true, first ? 0 : 853);
+
+    world.save();
+    world.translate(info.x, info.y); world.rotate(info.angle);
+    world.scale(info.size, info.size); world.translate(-PW / 2, -PH / 2);
+    for (const [dx, dy, blur, color] of [
+      [2.8, 6.5, 13, '#4736211c'], [1.2, 3.1, 4.5, '#42352730'], [0.55, 1.15, 1.65, '#40393230']
+    ]) {
+      world.save();
+      world.shadowColor = color; world.shadowBlur = blur * S;
+      world.shadowOffsetX = dx * S; world.shadowOffsetY = dy * S;
+      world.fillStyle = '#eeebe5'; world.fill(cut); world.restore();
+    }
+    world.save(); world.translate(0.32, 1.28);
+    world.fillStyle = '#dcd8d2'; world.fill(cut); world.restore();
+    world.drawImage(c.canvas, 0, 0, PW, PH);
+    world.restore();
+    c.canvas.width = 1;
+  }
+
+  function master() {
+    const ctx = surface((W + 2 * PAD) * S, H * S, true), grain = tooth();
+    ctx.setTransform(S, 0, 0, S, PAD * S, 0);
+    makeDesk(ctx, grain);
+    sheet(ctx, other, false, grain);
+    sheet(ctx, card, true, grain);
+    const base = desk.getContext('2d', { alpha: false });
+    base.imageSmoothingQuality = 'high';
+    base.drawImage(ctx.canvas, PAD * S, 0, W * S, H * S, 0, 0, desk.width, desk.height);
+    const mip = surface(W + 2 * PAD, H, true);
+    mip.imageSmoothingQuality = 'high';
+    mip.drawImage(ctx.canvas, 0, 0, mip.canvas.width, H);
+    const coarse = mip.getImageData(0, 0, mip.canvas.width, H);
+    const atlas = ctx.getImageData(0, 0, ctx.canvas.width, ctx.canvas.height);
+    ctx.canvas.width = 1;
+    return { fine: atlas, coarse };
+  }
+
+  // The glass, the turned metal and its shadow all move as a single unit.
+  const FRAME = 312;
+  function makeFrame(scale) {
+    const c = surface(2 * FRAME * scale, 2 * FRAME * scale);
+    c.setTransform(scale, 0, 0, scale, FRAME * scale, FRAME * scale);
+    const ring = (r, width, color, start = 0, end = TAU) => {
+      c.beginPath(); c.arc(0, 0, r, start, end);
+      c.strokeStyle = color; c.lineWidth = width; c.stroke();
+    };
+    const metal = (colors, angle) => {
+      const g = c.createConicGradient ? c.createConicGradient(angle, 0, 0) :
+        c.createLinearGradient(-R, -R, R, R);
+      return stops(g, colors);
+    };
+    function radial(r, colors) {
+      return stops(c.createRadialGradient(0, 0, 0, 0, 0, r), colors);
+    }
+    // Soft far shadow, short contact shadow. Excise the opaque core.
+    for (const [dx, dy, blur, alpha] of [[3, 10, 19, 0.16],[1.5, 4, 6.6, 0.22],[0.5, 1.4, 2.4, 0.2]]) {
+      c.save();
+      c.shadowOffsetX = dx * scale; c.shadowOffsetY = dy * scale;
+      c.shadowBlur = blur * scale; c.shadowColor = 'rgba(47,36,28,' + alpha + ')';
+      disc(c, 0, 0, R - 0.6, '#423d39'); c.restore();
+    }
+    c.save(); c.globalCompositeOperation = 'destination-out';
+    disc(c, 0, 0, GLASS + 2, '#000'); c.restore();
+
+    const bevel = metal([[0,'#6a6059'],[0.065,'#f1ede7'],[0.16,'#8f8882'],
+      [0.24,'#46403d'],[0.35,'#beb4aa'],[0.4,'#f6eee5'],[0.48,'#a49a8f'],
+      [0.58,'#534c46'],[0.66,'#827a72'],[0.74,'#ece5dc'],[0.81,'#a39a8e'],
+      [0.93,'#46423f'],[1,'#6a6059']], 0.44);
+    const face = metal([[0,'#524d49'],[0.13,'#605954'],[0.26,'#756e67'],
+      [0.31,'#79726c'],[0.44,'#645f5c'],[0.5,'#55504d'],[0.61,'#635d58'],
+      [0.71,'#746c66'],[0.79,'#635c57'],[0.94,'#504c49'],[1,'#524d49']], 1.84);
+    ring(250, 28, '#383532');
+    ring(250, 26.7, bevel);
+    ring(250.6, 23.1, face);
+    ring(261.9, 0.7, '#f7f1e9b0');
+    ring(260.9, 0.6, '#281f197c');
+    ring(242.4, 1.1, '#2d2926a3');
+    ring(241.5, 0.55, '#fff8ed8f');
+    ring(239.5, 2.75, bevel);
+    ring(237.0, 2.5, '#393532');
+    ring(236.4, 0.85, '#f4efe7ad');
+    // Circular brushing, irregular but stationary even when the view resizes.
+    const savedSeed = seed;
+    seed = 0x359a77d;
+    for (let i = 0; i < 2400; i++) {
+      const a = random() * TAU;
+      ring(range(242.9,260.7), range(0.08,0.39),
+        random() < 0.5 ? '#e7d7c91a' : '#3429221a', a, a + range(0.01,0.43));
+    }
+    seed = savedSeed;
+    // Long, half and fifth divisions, cut with a dark side and a light side.
+    for (let i = 0; i < 240; i++) {
+      const t = i * TAU / 240;
+      const length = i % 10 === 0 ? 13.7 : i % 5 === 0 ? 10.7 : i % 2 === 0 ? 7.6 : 5.7;
+      const width = i % 10 === 0 ? 1.38 : 0.89;
+      c.save(); c.rotate(t);
+      line(c, 0.52,-258.4,0.52,-258.4 + length,'#28211eb5',width + 0.42);
+      line(c, 0,-258.9,0,-258.9 + length, i % 5 ? '#f1ece2cc' : '#fffaf2',width);
+      c.restore();
+    }
+    // The glass is transparent across the centre. Only the lip has appreciable falloff.
+    disc(c, 0, 0, GLASS + 0.3, radial(GLASS, [[0,'#adbdcd00'],[0.52,'#adbdcd00'],
+      [0.73,'#9ba8b905'],[0.86,'#756d6816'],[0.94,'#48474730'],
+      [0.974,'#39373653'],[0.989,'#e7e5e369'],[1,'#43393385']]));
+    c.save(); c.beginPath(); c.arc(0, 0, GLASS, 0, TAU); c.clip();
+    const drop = c.createRadialGradient(5, 9, 194, 5, 9, 246);
+    disc(c, 0, 0, 237, stops(drop, [[0,'#3a383800'],[0.55,'#3a38380e'],[1,'#2f292778']]));
+    const light = c.createLinearGradient(-178,-164, 160,174);
+    disc(c, 0, 0, GLASS, stops(light, [[0,'#ffffff34'],[0.17,'#ffffff0c'],
+      [0.36,'#ffffff00'],[0.88,'#ffffff00'],[1,'#e1f5fa18']]));
+    // Tapered streaks of reflected light on the polished glass bevel.
+    for (const [r, from, to, weight, opacity] of [
+      [231.6,2.98,4.97,3.8,0.68],[227.5,3.4,4.77,1.25,0.64],
+      [232.7,0.07,1.68,2.5,0.69],[224.5,0.51,1.32,0.75,0.45],
+      [233.5,5.34,6.21,1.2,0.58]
+    ]) {
+      for (let i = 0; i < 90; i++) {
+        const v = Math.sin(Math.PI * (i + 0.5) / 90);
+        c.globalAlpha = opacity * v;
+        ring(r, weight * v, '#ffffff', lerp(from,to,i / 90), lerp(from,to,(i + 1.13) / 90));
+      }
+    }
+    c.restore();
+    return c.canvas;
+  }
+
+  // Inverse radial map. At the rim, f(1) = f'(1) = 1, so a line returns
+  // to its actual position and direction as it leaves the lens. Two source
+  // resolutions avoid aliasing when the radial derivative rises quickly.
+  function optics(scale, zoom, scene) {
+    const radius = Math.round(GLASS * scale), side = 2 * radius;
+    const c = surface(side, side), pix = c.createImageData(side, side);
+    const output = pix.data;
+    const sampled = new Float32Array(side * side * 4);
+    const index = new Uint32Array(side * side);
+    let low = 0, high = index.length;
+    for (let y = 0; y < side; y++) {
+      for (let x = 0; x < side; x++) {
+        const dx = (x + 0.5 - radius) / scale, dy = (y + 0.5 - radius) / scale;
+        const r = Math.sqrt(dx * dx + dy * dy) / GLASS;
+        if (r > 1.001) continue;
+        const u = clamp((r - 0.68) / 0.32, 0, 1);
+        const factor = lerp(1 / zoom, 1, smooth(u));
+        const rim = r > 0.73;
+        const i = rim ? --high : low++, mul = rim ? 1 : S;
+        index[i] = 4 * (y * side + x);
+        sampled[i * 4] = dx * factor * mul;
+        sampled[i * 4 + 1] = dy * factor * mul;
+        if (rim) {
+          const split = 2.6 * Math.sin(Math.PI * (r - 0.73) / 0.27) / (r * GLASS);
+          sampled[i * 4 + 2] = dx * split;
+          sampled[i * 4 + 3] = dy * split;
+        }
+        output[4 * (y * side + x) + 3] = 255;
+      }
+    }
+    function channel(d, offset, stride, a, b) {
+      const top = d[offset] + a * (d[offset + 4] - d[offset]);
+      offset += stride;
+      return top + b * (d[offset] + a * (d[offset + 4] - d[offset]) - top);
+    }
+    function capture(cx, cy, img, start, end, mul, fringe) {
+      const d = img.data, w = img.width, stride = w * 4;
+      const ox = (cx + PAD) * mul - 0.5, oy = cy * mul - 0.5;
+      const limitX = w - 1.001, limitY = img.height - 1.001;
+      for (let i = start; i < end; i++) {
+        const j = i * 4, k = index[i];
+        const x = clamp(ox + sampled[j], 0, limitX);
+        const y = clamp(oy + sampled[j + 1], 0, limitY);
+        const a = x | 0, b = y | 0, off = (a + b * w) * 4;
+        output[k + 1] = channel(d, off + 1, stride, x - a, y - b);
+        if (!fringe) {
+          output[k] = channel(d, off, stride, x - a, y - b);
+          output[k + 2] = channel(d, off + 2, stride, x - a, y - b);
+        } else {
+          const rx = clamp(x - sampled[j + 2], 0, limitX), ry = clamp(y - sampled[j + 3], 0, limitY);
+          const bx = clamp(x + sampled[j + 2] * 0.52, 0, limitX), by = clamp(y + sampled[j + 3] * 0.52, 0, limitY);
+          const ra = rx | 0, rb = ry | 0, ba = bx | 0, bb = by | 0;
+          output[k] = channel(d, 4 * (ra + rb * w), stride, rx - ra, ry - rb);
+          output[k + 2] = channel(d, 4 * (ba + bb * w) + 2, stride, bx - ba, by - bb);
+        }
+      }
+    }
+    return (x, y) => {
+      capture(x, y, scene.fine, 0, low, S, false);
+      capture(x, y, scene.coarse, high, index.length, 1, true);
+      c.putImageData(pix, 0, 0);
+      return c.canvas;
+    };
+  }
+
+  const corner = onCard(54, 59);
+  const evidence = onCard(143, 184);
+  const scan = onCard(266, 159);
+  const enter = [-FRAME - 4, 482], leave = [W + FRAME + 4, 618];
+  const duration = 8000;
+  function arc(a, b, c, d, u) {
+    const v = 1 - u;
+    return a.map((x, i) => v*v*v*x + 3*v*v*u*b[i] + 3*v*u*u*c[i] + u*u*u*d[i]);
+  }
+  function position(t) {
+    if (t < 1.44) return enter;
+    if (t < 3.82) {
+      const u = smooth((t - 1.44) / 2.38);
+      return arc(enter, [117,536], [108,326], corner, u);
+    }
+    if (t < 4.27) return corner;
+    if (t < 5.59) {
+      const u = smooth((t - 4.27) / 1.32);
+      return arc(corner, onCard(136,69), onCard(271,102), scan, u);
+    }
+    if (t < 6.68) {
+      const u = smooth((t - 5.59) / 1.09);
+      return arc(scan, onCard(259,204), onCard(171,183), evidence, u);
+    }
+    if (t < 7.27) return evidence;
+    const u = smooth((t - 7.27) / 0.73);
+    return arc(evidence, [523,434], [770,626], leave, u);
+  }
+
+  const scene = master();
+  let zoom = 2.35, scale, frame, glass;
+  let lastX, lastY, here = enter;
+  let epoch, manual = null, active = null, offset = [0, 0];
+  function paint(at) {
+    here = at;
+    const [x, y] = at;
+    if (x === lastX && y === lastY) return;
+    const outside = x <= -FRAME || x >= W + FRAME;
+    if (outside && (lastX <= -FRAME || lastX >= W + FRAME)) return;
+    lastX = x; lastY = y;
+    display.clearRect(0, 0, W, H);
+    if (outside) return;
+    display.drawImage(glass(x,y), x - GLASS, y - GLASS, 2 * GLASS, 2 * GLASS);
+    display.drawImage(frame, x - FRAME, y - FRAME, 2 * FRAME, 2 * FRAME);
+  }
+  function resize() {
+    const ratio = view.getBoundingClientRect().width * (window.devicePixelRatio || 1) / W;
+    const next = clamp(Math.ceil(ratio * 4) / 4, 1, 1.75);
+    if (next === scale) return;
+    scale = next;
+    view.width = W * scale; view.height = H * scale;
+    display.setTransform(scale, 0, 0, scale, 0, 0);
+    frame = makeFrame(scale);
+    glass = optics(scale, zoom, scene);
+    lastX = null; paint(here);
+  }
+  resize();
+  window.addEventListener('resize', resize);
+  const phase = time => (((time - epoch) % duration + duration) % duration) / 1000;
+  function animate(now) {
+    if (!manual) {
+      paint(position(phase(Math.max(now, epoch))));
+    } else if (active !== null || now <= manual.until) {
+      paint(manual.at);
+    } else {
+      const u = (now - manual.until) / 880;
+      if (u >= 1) {
+        epoch = manual.until + 880 - manual.t * 1000;
+        manual = null;
+        paint(position(phase(now)));
+      } else {
+        const target = position(manual.t);
+        paint(manual.at.map((v, i) => lerp(v, target[i], smooth(u))));
+      }
+    }
+    requestAnimationFrame(animate);
+  }
+  // Keep a grabbed point under the pointer. In the paused clocks input
+  // can still request a single redraw, without advancing the timeline.
+  const requested = new URLSearchParams(location.search).get('t');
+  const fixed = requested !== null && requested.trim() !== '' && Number.isFinite(parseFloat(requested)) && parseFloat(requested) >= 0;
+  function inputFrame() {
+    if (fixed || document.documentElement.dataset.reducedMotion === 'frozen') paint(manual.at);
+  }
+  function hold(x, y) {
+    const now = performance.now();
+    manual = {
+      at: [clamp(x,0,W),clamp(y,0,H)],
+      t: manual ? manual.t : phase(now),
+      until: now + 1800
+    };
+    inputFrame();
+  }
+  function locate(e) {
+    const rect = view.getBoundingClientRect();
+    return [(e.clientX - rect.left) * W / rect.width, (e.clientY - rect.top) * H / rect.height];
+  }
+  view.addEventListener('pointerdown', e => {
+    if (active !== null || e.button !== 0) return;
+    e.preventDefault();
+    view.focus({preventScroll: true});
+    active = e.pointerId;
+    view.setPointerCapture(active);
+    const [x, y] = locate(e), dx = x - here[0], dy = y - here[1];
+    offset = dx * dx + dy * dy <= R * R && here[0] >= 0 && here[0] <= W ? [dx, dy] : [0, 0];
+    hold(x - offset[0], y - offset[1]);
+  });
+  view.addEventListener('pointermove', e => {
+    if (e.pointerId !== active) return;
+    const [x,y] = locate(e);
+    hold(x - offset[0], y - offset[1]);
+  });
+  function release(e) {
+    if (e.pointerId !== active) return;
+    active = null;
+    manual.until = performance.now() + 1800;
+    if (view.hasPointerCapture(e.pointerId)) view.releasePointerCapture(e.pointerId);
+    inputFrame();
+  }
+  for (const event of ['pointerup', 'pointercancel', 'lostpointercapture']) view.addEventListener(event, release);
+  const directions = {ArrowLeft:[-1,0], ArrowRight:[1,0], ArrowUp:[0,-1], ArrowDown:[0,1]};
+  window.addEventListener('keydown', e => {
+    if (active !== null || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (e.key === 'Escape' && manual) {
+      manual.until = performance.now();
+      if (fixed || document.documentElement.dataset.reducedMotion === 'frozen') {
+        paint(position(manual.t)); manual = null;
+      }
+      return;
+    }
+    const p = manual && manual.until > performance.now() ? manual.at : here;
+    const [x, y] = p[0] < 0 || p[0] > W ? corner : p;
+    if (Object.hasOwn(directions, e.key)) {
+      e.preventDefault();
+      const [dx,dy] = directions[e.key], n = e.shiftKey ? 18 : 5;
+      hold(x + n * dx, y + n * dy);
+    } else if (['+', '=', '-', '_'].includes(e.key)) {
+      e.preventDefault();
+      const next = clamp(zoom + (e.key === '-' || e.key === '_' ? -0.1 : 0.1), 2, 3);
+      if (zoom !== next) { zoom = next; glass = optics(scale, zoom, scene); lastX = null; }
+      hold(x,y);
+    }
+  });
+  epoch = performance.now();
+  requestAnimationFrame(animate);
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,767 @@
+<!doctype html>
+<html lang="zh-Hans" data-reduced-motion-t="10.8">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>今晚谁来剪片</title>
+  <style>
+* { box-sizing: border-box; }
+html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; }
+body { display: grid; place-items: center; background: #f3f0e9; }
+main { width: min(100vw, 56.25vh); aspect-ratio: 9 / 16; }
+@supports (height: 100dvh) {
+  main { width: min(100vw, 56.25dvh); }
+}
+canvas { width: 100%; height: 100%; display: block; }
+</style>
+</head>
+<body>
+  <main>
+    <canvas width="1080" height="1920" aria-label="今晚谁来剪片？粗剪组还缺一人。带一段没剪完的素材来。" role="img"></canvas>
+  </main>
+  <script>
+/* FallArt 约定：URL 参数 ?t=<秒> 跳到该时间点并暂停；?t= 不带值或没有该参数时正常播放。
+   做法：接管 performance.now 与 requestAnimationFrame，用虚拟时钟从 0 快进到 t（不改 demo 自身逻辑）。 */
+(function () {
+  var q = new URLSearchParams(location.search);
+  if (!q.has('t')) return;
+  var raw = (q.get('t') || '').trim();
+  if (raw === '') return;
+  var target = parseFloat(raw);
+  if (!isFinite(target) || target < 0) return;
+  var STEP = 1000 / 30, targetMs = target * 1000;
+  var vnow = 0, frozen = false, cbs = new Map(), nextId = 1;
+  var nativeRAF = window.requestAnimationFrame.bind(window);
+  performance.now = function () { return vnow; };
+  if (window.Date) { var base = Date.now(); Date.now = function () { return base + vnow; }; }
+  window.requestAnimationFrame = function (cb) { var id = nextId++; cbs.set(id, cb); return id; };
+  window.cancelAnimationFrame = function (id) { cbs.delete(id); };
+  function runFrame() { var list = Array.from(cbs.values()); cbs.clear(); list.forEach(function (cb) { try { cb(vnow); } catch (e) { console.error(e); } }); }
+  function advance() {
+    if (vnow >= targetMs) { frozen = true; runFrame(); return; }
+    vnow = Math.min(targetMs, vnow + STEP);
+    runFrame();
+    setTimeout(advance, 0);
+  }
+  function start() { setTimeout(advance, 0); }
+  if (document.readyState === 'complete') start(); else window.addEventListener('load', start);
+})();
+</script>
+  <script>
+/* FallArt 约定：响应 prefers-reduced-motion。
+   系统开启「减弱动效」时：demo 停在代表帧（data-reduced-motion-t，默认 6 秒）并暂停；未开启时不改变 demo 行为。
+   做法与 seek.js 相同：接管 performance.now / requestAnimationFrame，用虚拟时钟从 0 快进到代表帧后冻结。
+   若 URL 带 ?t=<秒>（seek.js 接管），本脚本不介入。 */
+(function () {
+  var q = new URLSearchParams(location.search);
+  if (q.has('t') && (q.get('t') || '').trim() !== '') return;
+  var mq = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+  if (!mq || !mq.matches) return;
+  var attr = document.documentElement.getAttribute('data-reduced-motion-t');
+  var target = parseFloat(attr);
+  if (!isFinite(target) || target < 0) target = 6;
+  var STEP = 1000 / 30, targetMs = target * 1000;
+  var vnow = 0, cbs = new Map(), nextId = 1;
+  performance.now = function () { return vnow; };
+  window.requestAnimationFrame = function (cb) { var id = nextId++; cbs.set(id, cb); return id; };
+  window.cancelAnimationFrame = function (id) { cbs.delete(id); };
+  function runFrame() { var list = Array.from(cbs.values()); cbs.clear(); list.forEach(function (cb) { try { cb(vnow); } catch (e) { console.error(e); } }); }
+  function markPausedUI() {
+    // 统一把播放控件显示成暂停态（各 demo 的控件写法不同，这里按常见约定逐一设置）
+    try {
+      document.body.classList.add('paused');
+      var btns = document.querySelectorAll('#play, #playback, .play-toggle');
+      btns.forEach(function (b) {
+        b.classList.add('paused');
+        b.setAttribute('data-paused', 'true');
+        var zh = /[\u4e00-\u9fff]/.test(b.getAttribute('aria-label') || '');
+        var lab = zh ? '继续播放' : 'Play';
+        b.setAttribute('aria-label', lab); b.title = lab;
+      });
+      document.querySelectorAll('#status, .status, #live-label, #play-label').forEach(function (el) {
+        el.setAttribute('data-paused', '');
+        var leaf = el.children.length ? el.lastElementChild : el;
+        var t = (leaf.textContent || '').trim();
+        if (/^(Playing|Live|PLAYING)$/i.test(t)) leaf.textContent = 'Paused';
+        else if (/^(Pause|PAUSE)$/.test(t)) leaf.textContent = 'Still';
+      });
+    } catch (e) { console.error(e); }
+  }
+  function advance() {
+    if (vnow >= targetMs) { runFrame(); document.documentElement.setAttribute('data-reduced-motion', 'frozen'); markPausedUI(); return; }
+    vnow = Math.min(targetMs, vnow + STEP);
+    runFrame();
+    setTimeout(advance, 0);
+  }
+  function start() { setTimeout(advance, 0); }
+  if (document.readyState === 'complete') start(); else window.addEventListener('load', start);
+})();
+</script>
+  <script>
+(() => {
+  'use strict';
+
+  const W = 1080, H = 1920, PERIOD = 12;
+  const ink = '#280b4d', black = '#191325', acid = '#f3fc32';
+  const mint = '#56f6bc', lilac = '#c3a6ff', white = '#fffdf2';
+  const ctx = document.querySelector('canvas').getContext('2d', { alpha: false });
+  const rad = a => a * Math.PI / 180;
+  const lerp = (a, b, t) => a + (b - a) * t;
+  const limit = x => Math.max(0, Math.min(x, 1));
+  const phase = (t, a, b) => limit((t - a) / (b - a));
+  const smooth = x => x * x * (3 - 2 * x);
+  const move = (t, a, b) => smooth(phase(t, a, b));
+  const snap = x => 1 - (1 - x) ** 4;
+
+  function sheet(w, h, draw) {
+    const layer = document.createElement('canvas');
+    layer.width = w;
+    layer.height = h;
+    const c = layer.getContext('2d');
+    c.lineCap = c.lineJoin = 'round';
+    if (draw) draw(c);
+    return layer;
+  }
+
+  function at(c, x, y, rotation, draw, sx = 1, sy = sx) {
+    c.save();
+    c.translate(x, y);
+    if (rotation) c.rotate(rad(rotation));
+    c.scale(sx, sy);
+    draw(c);
+    c.restore();
+  }
+
+  function paint(c, path, fill, line, weight = 1) {
+    if (fill) {
+      c.fillStyle = fill;
+      c.fill(path, 'evenodd');
+    }
+    if (line) {
+      c.strokeStyle = line;
+      c.lineWidth = weight;
+      c.stroke(path);
+    }
+  }
+
+  const paths = new Map();
+  function form(d) {
+    if (!paths.has(d)) paths.set(d, new Path2D(d));
+    return paths.get(d);
+  }
+  function shape(c, d, fill, line, width) {
+    paint(c, form(d), fill, line, width);
+  }
+  function oval(c, x, y, rx, ry, color, outline, weight) {
+    const p = new Path2D();
+    p.ellipse(x, y, rx, ry, 0, 0, 2 * Math.PI);
+    paint(c, p, color, outline, weight);
+  }
+  function roundBox(x, y, w, h, r) {
+    const p = new Path2D();
+    p.moveTo(x + r, y);
+    p.arcTo(x + w, y, x + w, y + h, r);
+    p.arcTo(x + w, y + h, x, y + h, r);
+    p.arcTo(x, y + h, x, y, r);
+    p.arcTo(x, y, x + w, y, r);
+    p.closePath();
+    return p;
+  }
+  function star(c, x, y, r, angle, color, inner = 0.402) {
+    const p = new Path2D();
+    for (let i = 0; i < 10; i++) {
+      const a = rad(angle - 90 + i * 36), s = (i % 2 ? inner : 1) * r;
+      p.lineTo(x + s * Math.cos(a), y + s * Math.sin(a));
+    }
+    p.closePath();
+    paint(c, p, color);
+  }
+
+  // A 1000-unit drawing grid. Stroke all parts first, then flood the joins
+  // with a single ink so crossing strokes have no interior outlines.
+  const han = {
+    今: [
+      'M362 2H638Q747 166 997 244V490Q721 406 502 208Q307 396 3 490V244Q252 171 362 2Z',
+      'M343 404L568 322L674 485L438 549Z',
+      'M28 581H967V767L707 998H354L626 776H28Z'
+    ],
+    晚: [
+      'M4 58H298V927H4ZM125 224V404H179V224ZM125 562V761H179V562Z',
+      'M321 163Q410 96 462 1H675L650 50H922V174L833 293H617L713 195H550Q457 292 321 337Z',
+      'M342 296H971V648H342ZM495 441V510H559V441ZM746 441V510H815V441Z',
+      'M552 616H735C693 854 551 953 333 997L264 834Q488 791 552 616Z',
+      'M630 616H795V801Q795 827 815 827H826Q847 827 847 785V697L998 731V842Q998 986 886 986H760Q630 986 630 856Z'
+    ],
+    谁: [
+      'M39 161L99 2L321 83L253 253Z',
+      'M4 300H261V685L331 644V845L99 988L31 824L80 787V484H4Z',
+      'M421 2H615Q589 100 550 185V999H357V446L285 502V263Q379 148 421 2Z',
+      'M633 40L821 1L876 170L695 205Z',
+      'M506 170H985V328H506ZM516 379H965V528H516ZM514 579H965V728H514ZM509 783H998V946H509Z',
+      'M677 271H854V877H677Z'
+    ],
+    来: [
+      'M387 2H613V998H387Z',
+      'M47 73H953V250H47ZM3 470H997V643H3Z',
+      'M55 301L248 264L358 431L154 464ZM642 427L744 263L947 304L835 464Z',
+      'M300 613H506Q370 876 23 998L3 790Q190 730 300 613Z',
+      'M494 613H700Q785 718 997 790L977 998Q628 870 494 613Z'
+    ],
+    剪: [
+      'M147 34L362 1L438 151H208ZM576 148L648 1L867 37L786 150Z',
+      'M5 127H995V246H5Z',
+      'M60 278H567V552Q567 639 480 639H322L300 553H376Q391 553 391 533V523H230V635H60ZM230 355V394H391V355ZM230 438V477H391V438Z',
+      'M606 293H757V520H606ZM798 278H965V528Q965 639 844 639H626L604 542H771Q798 542 798 521Z',
+      'M24 674H972L952 882Q943 998 805 998H553L509 855H696Q734 855 736 796H24Z',
+      'M295 780H544Q482 946 55 997L4 865Q215 853 295 780Z'
+    ],
+    片: [
+      'M124 28L362 3V532Q362 840 166 999L2 840Q124 728 124 531Z',
+      'M538 3H779V225H996V421H282V225H538Z',
+      'M271 510H913V998H667V709H271Z'
+    ],
+
+    // Work roles
+    粗: [
+      'M151 12H312V996H151ZM0 369H441V531H0Z',
+      'M0 98L104 56L151 305L48 344ZM310 302L363 47L468 92L414 341Z',
+      'M127 487H215Q189 744 43 926L0 710Q84 635 127 487ZM270 608L344 532L465 684L392 824Z',
+      'M483 29H953V925H483ZM654 193V307H779V193ZM654 451V561H779V451ZM654 707V825H779V707Z',
+      'M384 817H999V972H384Z'
+    ],
+    组: [
+      'M173 0L368 45L217 290L304 280L399 311L233 443L43 468L0 319Q109 200 173 0Z',
+      'M319 206L465 286L234 573L418 535V692L43 763L1 623Q148 497 319 206ZM4 826L415 748V900L25 997Z',
+      'M483 29H953V925H483ZM654 193V307H779V193ZM654 451V561H779V451ZM654 707V825H779V707Z',
+      'M394 817H999V972H394Z'
+    ],
+
+    // Stamp
+    还: [
+      'M15 83L145 0L285 177L145 265ZM8 322H252V739Q315 812 466 812H999L964 982H462Q285 982 201 886L64 999L2 802L83 734V491H8Z',
+      'M317 47H976V224H317ZM561 195H790Q664 472 307 655V432Q486 326 561 195Z',
+      'M530 348H713V755H530ZM700 416L841 320L1000 555L862 658Z'
+    ],
+    缺: [
+      'M93 0L244 38L213 119H448V269H154L99 350L0 273Z',
+      'M7 391H452V538H7ZM168 242H299V817H168ZM16 600H119V776H350V600H453V918H16Z',
+      'M501 146H950V459H998V613H498V459H806V301H501Z',
+      'M595 0H748V421Q745 822 554 1000L432 865Q595 739 595 420Z',
+      'M662 610L799 541Q858 749 1000 845L900 1000Q731 874 662 610Z'
+    ],
+    一: ['M4 370H996V628H4Z'],
+    人: [
+      'M378 12H640C630 514 467 813 112 996L1 791Q378 593 378 12Z',
+      'M566 213Q641 614 998 787L884 996Q571 837 448 497Z'
+    ],
+
+    // Closing line
+    带: [
+      'M20 108H980V255H20ZM141 30H318V374H141ZM412 5H588V378H412ZM682 30H861V374H682Z',
+      'M20 409H980V655H826V545H174V655H20ZM116 593H884V823Q884 938 764 938H668L629 789H696V720H304V938H116ZM407 497H593V1000H407Z'
+    ],
+    段: [
+      'M75 95L461 8L500 162L247 219V1000H75ZM154 315H453V467H154ZM154 555H453V701H154ZM9 784L469 714V866L9 942Z',
+      'M541 28H898V254Q898 276 918 276H997V417H843Q751 417 751 333V176H680Q679 365 545 446L447 334Q541 274 541 28Z',
+      'M510 460H971V585Q887 865 518 998L449 849Q698 781 789 608H510Z',
+      'M514 626H687Q780 792 1000 844L932 998Q628 917 514 626Z'
+    ],
+    没: [
+      'M46 128L139 0L362 129L263 273ZM1 409L92 276L314 411L221 554ZM6 891L178 592L318 693L157 999Z',
+      'M435 30H879V268H999V421H810Q711 421 711 318V181H602Q584 355 400 455L292 330Q435 271 435 30Z',
+      'M352 473H945V602Q826 886 361 1000L300 841Q592 789 718 624H352Z',
+      'M382 620H578Q719 799 999 837L930 999Q543 913 382 620Z'
+    ],
+    完: [
+      'M380 13L597 0L638 94H969V364H791V245H209V364H31V94H410Z',
+      'M222 311H778V449H222ZM34 502H966V658H34Z',
+      'M280 630H486Q469 914 92 1000L0 850Q268 791 280 630ZM537 627H732V809Q732 835 758 835H785Q821 835 821 716L995 752Q999 988 849 988H679Q537 988 537 842Z'
+    ],
+    的: [
+      'M174 0L366 29L317 147H455V942H28V147H128ZM194 307V468H293V307ZM194 621V782H293V621Z',
+      'M569 0L766 36L721 162H985L969 839Q960 986 819 986H616L570 806H735Q783 806 785 741L793 338H654L559 506L424 370Q534 203 569 0ZM477 531L623 450L752 668L598 747Z'
+    ],
+    素: [
+      'M401 0H599V406H401ZM71 57H929V163H71ZM121 205H879V300H121ZM18 341H982V452H18Z',
+      'M336 421L521 450L372 529H557L493 594L164 621L115 535ZM665 448L829 504L500 644L750 633L713 586L849 545L996 721L838 772L805 735L75 776L42 677Z',
+      'M410 708H596V1000H410ZM219 785L371 849L130 990L9 885ZM636 851L785 773L998 887L883 991Z'
+    ],
+    材: [
+      'M159 2H335V999H159ZM0 188H465V357H0Z',
+      'M130 332H226Q200 622 31 839L0 592Q89 500 130 332ZM282 485L384 401L514 574L414 704Z',
+      'M486 188H1000V357H486ZM734 1H922V843Q922 990 762 990H610L566 808H701Q734 808 734 777Z',
+      'M713 332H845Q759 681 467 864L362 716Q624 554 713 332Z'
+    ]
+  };
+
+  function ideograph(c, ch, x, y, w, h, color, edge = null) {
+    const outlines = han[ch].map(form);
+    at(c, x, y, 0, () => {
+      if (edge) {
+        c.strokeStyle = edge;
+        c.lineWidth = 25;
+        c.lineJoin = 'round';
+        for (const p of outlines) c.stroke(p);
+      }
+      c.fillStyle = color;
+      // Counters run anticlockwise, overlapping stems clockwise.
+      for (const p of outlines) c.fill(p, 'nonzero');
+    }, w / 1000, h / 1000);
+  }
+
+  function typeHan(c, text, x, y, w, h, gap, color) {
+    const n = text.length;
+    const cell = (w + gap) / n;
+    [...text].forEach((ch, i) => ideograph(c, ch, x + i * cell, y, cell - gap, h, color));
+  }
+
+  // Condensed display alphabet. The side bearings and widths are fitted
+  // per line, including the small spaces in the vertical repeat.
+  const caps = {
+    W: [146, 'M0 0H41L46 103H48L55 0H91L98 103H100L105 0H146L130 160H81L74 83H72L65 160H16Z'],
+    H: [100, 'M0 0H41V63H59V0H100V160H59V91H41V160H0Z'],
+    O: [100, 'M24 0H76Q100 0 100 24V136Q100 160 76 160H24Q0 160 0 136V24Q0 0 24 0ZM47 24Q41 24 41 30V130Q41 136 47 136H53Q59 136 59 130V30Q59 24 53 24Z'],
+    C: [100, 'M24 0H76Q100 0 100 24V66H59V30Q59 24 53 24H47Q41 24 41 30V130Q41 136 47 136H53Q59 136 59 130V87H100V136Q100 160 76 160H24Q0 160 0 136V24Q0 0 24 0Z'],
+    U: [100, 'M0 0H41V130Q41 136 47 136H53Q59 136 59 130V0H100V136Q100 160 76 160H24Q0 160 0 136Z'],
+    T: [95, 'M0 0H95V26H68V160H27V26H0Z'],
+    S: [100, 'M24 0H76Q100 0 100 24V54H59V30Q59 24 53 24H47Q41 24 41 30V54Q41 59 47 61L87 78Q100 83 100 96V136Q100 160 76 160H24Q0 160 0 136V104H41V130Q41 136 47 136H53Q59 136 59 130V105Q59 100 53 98L13 81Q0 76 0 63V24Q0 0 24 0Z'],
+    N: [110, 'M0 0H46L72 88H73L71 0H110V160H66L38 74H37L39 160H0Z'],
+    I: [41, 'M0 0H41V160H0Z'],
+    G: [100, 'M24 0H76Q100 0 100 24V52H59V30Q59 24 53 24H47Q41 24 41 30V130Q41 136 47 136H53Q59 136 59 130V93H50V69H100V136Q100 160 76 160H24Q0 160 0 136V24Q0 0 24 0Z'],
+    '?': [95, 'M0 24Q0 0 24 0H71Q95 0 95 24V60Q95 72 84 80L63 95V115H22V90Q22 80 31 73L54 56V30Q54 24 48 24H44Q38 24 38 30V51H0ZM22 125H63V160H22Z'],
+    R: [102, 'M0 0H76Q100 0 100 24V58Q100 74 85 77Q100 81 100 98V138Q100 152 102 160H61Q59 154 59 140V98Q59 91 51 91H41V160H0ZM41 24V66H52Q59 66 59 59V30Q59 24 52 24Z'],
+    A: [111, 'M22 0H88L111 160H68L66 132H45L43 160H0ZM53 34L47 108H64L58 34Z'],
+    B: [100, 'M0 0H75Q99 0 99 24V56Q99 73 82 77Q100 81 100 98V136Q100 160 76 160H0ZM41 24V65H51Q58 65 58 58V31Q58 24 51 24ZM41 90V136H52Q59 136 59 129V97Q59 90 52 90Z'],
+    E: [90, 'M0 0H90V25H41V64H82V89H41V135H90V160H0Z'],
+    ' ': [35, null]
+  };
+  function display(c, text, x, y, w, h, color, tracking = 6) {
+    const letters = [...text].map(key => caps[key]);
+    const length = letters.reduce((total, [width]) => total + width + tracking, -tracking);
+    at(c, x, y, 0, () => {
+      for (const [width, d] of letters) {
+        if (d) shape(c, d, color);
+        c.translate(width + tracking, 0);
+      }
+    }, w / length, h / 160);
+  }
+
+  // Five by seven pin printer. Each lit cell is a separate impression.
+  const pins = {
+    A: [14,17,17,31,17,17,17], B: [30,17,17,30,17,17,30],
+    C: [15,16,16,16,16,16,15], D: [30,17,17,17,17,17,30],
+    E: [31,16,16,30,16,16,31], F: [31,16,16,30,16,16,16],
+    G: [15,16,16,19,17,17,15], H: [17,17,17,31,17,17,17],
+    I: [31,4,4,4,4,4,31], J: [31,2,2,2,2,18,12],
+    K: [17,18,20,24,20,18,17], L: [16,16,16,16,16,16,31],
+    M: [17,27,21,21,17,17,17], N: [17,25,25,21,19,19,17],
+    O: [14,17,17,17,17,17,14], P: [30,17,17,30,16,16,16],
+    Q: [14,17,17,17,21,18,13], R: [30,17,17,30,20,18,17],
+    S: [15,16,16,14,1,1,30], T: [31,4,4,4,4,4,4],
+    U: [17,17,17,17,17,17,14], V: [17,17,17,17,17,10,4],
+    W: [17,17,17,21,21,27,17], X: [17,17,10,4,10,17,17],
+    Y: [17,17,10,4,4,4,4], Z: [31,1,2,4,8,16,31],
+    '2': [14,17,1,6,8,16,31], '4': [2,6,10,18,31,2,2],
+    '-': [0,0,0,31,0,0,0], '/': [1,1,2,4,8,16,16],
+    '+': [0,4,4,31,4,4,0], '.': [0,0,0,0,0,0,4]
+  };
+  const printed = new Map();
+  function dots(c, text, x, y, pitch, color = ink) {
+    if (!printed.has(text)) {
+      const p = new Path2D();
+      [...text].forEach((letter, index) => {
+        if (letter === ' ') return;
+        pins[letter].forEach((bits, row) => {
+          for (let col = 0; col < 5; col++) {
+            if (bits & (16 >> col)) {
+              const a = index * 6 + col + 0.5, b = row + 0.5;
+              p.moveTo(a + 0.431, b);
+              p.arc(a, b, 0.431, 0, Math.PI * 2);
+            }
+          }
+        });
+      });
+      printed.set(text, p);
+    }
+    at(c, x, y, 0, () => paint(c, printed.get(text), color), pitch * 0.87, pitch);
+  }
+
+  function wash(c, h, stops) {
+    const g = c.createLinearGradient(0, 0, 0, h);
+    stops.forEach(([t, color]) => g.addColorStop(t, color));
+    return g;
+  }
+
+  // Grain is fixed to the paper. Translucent ink pits, pale fibres and
+  // two slightly misaligned screens are generated once at print size.
+  const grain = sheet(W, H, c => {
+    const plate = c.createImageData(W, H), data = plate.data;
+    let state = 0xa37d65;
+    function noise() {
+      state ^= state << 13;
+      state ^= state >>> 17;
+      state ^= state << 5;
+      return (state >>> 0) / 4294967296;
+    }
+    const sine = Float32Array.from({ length: 1024 }, (_, n) => Math.sin(n * Math.PI / 512));
+    for (let y = 0, i = 0; y < H; y++) {
+      for (let x = 0; x < W; x++, i += 4) {
+        const screen = sine[(x * 281 + y * 137) & 1023] * sine[(y * 276 - x * 134) & 1023];
+        const n = (noise() + noise() + noise() - 1.5) * 32 + screen * 11;
+        const fleck = noise();
+        const strength = n + (fleck < 0.012 ? -55 : fleck > 0.985 ? 60 : 0);
+        if (strength > 0) {
+          data[i] = 255; data[i + 1] = 253; data[i + 2] = 243;
+        } else {
+          data[i] = 36; data[i + 1] = 5; data[i + 2] = 77;
+        }
+        data[i + 3] = Math.abs(strength);
+      }
+    }
+    c.putImageData(plate, 0, 0);
+  });
+
+  const margin = sheet(109, H, c => {
+    c.fillStyle = acid;
+    c.fillRect(0, 0, 109, H);
+    c.fillStyle = wash(c, H, [[0, '#68f9c8'], [0.38, '#8cffe2'], [0.68, lilac], [1, '#d0affd']]);
+    c.fillRect(0, 0, 58, H);
+    for (let i = 0; i < 4; i++) {
+      at(c, 55, 8 + i * 480, 90, () => display(c, 'CUT ON THE BEAT', 0, 0, 464, 52, black, 5));
+    }
+    for (let i = 0; i < 37; i++) {
+      star(c, 83.5, (i + 0.5) * H / 37, 19.7, 0, black, 0.387);
+    }
+  });
+
+  // Portrait booth. The character is a rounded block wearing headphones.
+  // All the coordinates below are local to its little 320 × 352 window.
+  const booth = sheet(640, 704, c => {
+    c.scale(2, 2);
+    c.fillStyle = '#70ffd0';
+    c.fillRect(0, 0, 320, 352);
+    for (let j = 0; j < 73; j++) {
+      for (let i = 0; i < 66; i++) {
+        const x = (i + 0.5 * (j % 2)) * 5, y = j * 5;
+        const k = Math.max((y - x * 1.6 - 98) / 160, (x - 214 - y * 0.83) / 104);
+        if (k > 0) oval(c, x, y, 1.92 * limit(k), 1.92 * limit(k), '#3bcfa4');
+      }
+    }
+    star(c, 32, 47, 23, -16, ink);
+    star(c, 293, 83, 15, 16, white);
+    star(c, 281, 265, 26, 19, white);
+    shape(c, 'M262 10Q264 36 280 37Q264 39 262 61Q259 39 245 37Q260 34 262 10ZM34 243Q36 259 48 260Q36 262 34 278Q32 262 20 260Q32 259 34 243Z', white);
+  });
+
+  function eye(c, x, y, rx, blink, look) {
+    const open = 1 - blink;
+    at(c, x, y, 4, () => {
+      if (open > 0.14) {
+        const ry = 39 * open;
+        oval(c, 0, 0, rx, ry, white, ink, 5.3);
+        c.save();
+        c.beginPath();
+        c.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
+        c.clip();
+        const pupil = 10 + look, top = -1 + look * 0.35;
+        oval(c, pupil, top, 15.2, 26.5, ink);
+        oval(c, pupil + 4, top - 10, 5.2, 7, white);
+        oval(c, pupil - 6, top + 6, 2.6, 3.2, white);
+        c.restore();
+      } else {
+        shape(c, 'M-23 7Q-4 -13 22 3', null, ink, 8);
+      }
+    });
+  }
+
+  function portrait(c, t) {
+    c.save();
+    c.clip(roundBox(0, 0, 320, 352, 18));
+    c.drawImage(booth, 0, 0, 320, 352);
+    const nod = move(t, 4.23, 4.41) - move(t, 4.51, 4.81);
+    const blink = move(t, 4.42, 4.51) - move(t, 4.68, 4.79);
+    const look = -9 * (1 - move(t, 4.02, 4.25));
+
+    // Ribbed collar and two contrasting panels of the windbreaker.
+    shape(c, 'M22 365L28 339Q35 299 92 282L131 263L214 266L233 287Q286 298 307 364Z', ink, ink, 8);
+    shape(c, 'M33 352Q42 310 94 293L141 345L129 368H33ZM221 290Q276 298 297 356H235L210 327Z', '#8561df');
+    shape(c, 'M64 350Q69 324 106 312M226 303Q255 316 261 352', null, white, 10);
+    shape(c, 'M100 275L155 326L173 367H205L211 327L232 276L208 250Z', white, ink, 6);
+    shape(c, 'M108 256Q162 285 223 253L213 287L186 320L145 293Z', acid, ink, 7);
+    shape(c, 'M88 282L108 256L180 320L143 340ZM225 259L245 294L216 336L193 317Z', mint, ink, 6);
+    shape(c, 'M187 321L190 356', null, ink, 4);
+    oval(c, 189, 337, 4.6, 6, lilac, ink, 2.2);
+
+    at(c, 160, 169 + nod * 6, -5 + nod * 9, () => {
+      c.translate(-160, -169);
+      // Far pad, headband, compressed foam.
+      shape(c, 'M239 125C264 112 295 124 298 151L300 188Q300 218 261 222L244 219Z', lilac, ink, 7);
+      paint(c, roundBox(234, 122, 47, 102, 19), ink);
+      shape(c, 'M46 164C28 -14 279 -32 278 154', null, ink, 29);
+      shape(c, 'M38 134C38 23 156 -12 232 45', null, '#ae8bf7', 6.5);
+      shape(c, 'M66 72Q83 48 107 39', null, white, 4);
+      shape(c, 'M282 159L282 185', null, white, 3);
+
+      // Square citrus face, warm shadow along the underside.
+      const face = 'M116 59L209 59Q265 59 268 116L271 202Q272 270 207 274L131 274Q60 274 60 207L60 121Q59 59 116 59Z';
+      shape(c, face, acid);
+      shape(c, 'M73 98Q83 77 104 74Q76 104 87 179Q95 250 148 254H211Q252 254 267 225Q258 273 206 273H130Q60 273 61 204L62 118Z', '#ffcb4c');
+      shape(c, face, null, ink, 7);
+      shape(c, 'M104 78Q112 72 128 72H150', null, white, 5);
+      shape(c, 'M218 73Q242 78 248 100', null, '#ffffad', 6);
+
+      // Asymmetric brows, glossy eyes, cheek hatching.
+      shape(c, 'M111 105Q119 82 152 86Q131 88 117 109ZM197 88Q224 78 240 102Q218 92 201 96Z', ink, ink, 3);
+      eye(c, 142, 147, 30, 0, look);
+      eye(c, 218, 144, 27.5, blink, look);
+      oval(c, 104, 192, 18, 10.5, '#ff90a7');
+      oval(c, 249, 186, 14, 9, '#ff90a7');
+      shape(c, 'M94 195L99 188M105 195L110 188M242 189L246 182M252 189L256 182', null, ink, 2.7);
+      shape(c, 'M175 168Q184 165 190 174Q188 179 178 179', null, ink, 4.4);
+
+      const grin = 'M124 201Q178 220 231 193Q223 248 184 249Q144 252 124 201Z';
+      shape(c, grin, ink);
+      c.save();
+      c.clip(form(grin));
+      shape(c, 'M126 193L230 183L222 206Q178 230 134 213Z', white);
+      shape(c, 'M158 251Q174 222 196 237Q210 229 222 242L200 263Z', '#ff88b4');
+      c.restore();
+      shape(c, grin, null, ink, 5.5);
+      shape(c, 'M119 206L127 196M226 190L236 195', null, ink, 4.7);
+
+      // Near ear cup with a padded, printed rim.
+      paint(c, roundBox(40, 127, 54, 107, 22), ink);
+      paint(c, roundBox(18, 134, 56, 91, 23), lilac, ink, 7);
+      paint(c, roundBox(26, 144, 25, 69, 12), '#8560df', ink, 3);
+      shape(c, 'M63 152L63 204M29 172V163Q29 155 33 153', null, white, 3.6);
+      shape(c, 'M37 122H53V151Q45 164 37 151Z', mint, ink, 5);
+      oval(c, 45, 146, 3.6, 3.6, ink);
+      shape(c, 'M45 223V241', null, ink, 10);
+      shape(c, 'M45 239C44 283 119 245 115 308Q114 341 96 369', null, ink, 6.5);
+      shape(c, 'M48 246Q51 259 77 262', null, lilac, 1.8);
+    });
+    c.restore();
+  }
+
+  // Pen pressure is the third coordinate. Draw each stroke in pen order.
+  function penStroke(points) {
+    const trail = [];
+    for (let j = 0; j < points.length - 1; j++) {
+      const a = points[Math.max(0, j - 1)], b = points[j];
+      const d = points[j + 1], e = points[Math.min(points.length - 1, j + 2)];
+      for (let k = 0; k < 12; k++) {
+        const u = k / 12;
+        trail.push(b.map((v, i) => v + 0.5 * u * (
+          d[i] - a[i] + u * (2*a[i] - 5*v + 4*d[i] - e[i]
+          + u * (-a[i] + 3*v - 3*d[i] + e[i])))));
+      }
+    }
+    return trail;
+  }
+  const script = [
+    penStroke([[0,61,1],[23,48,3],[54,10,4],[61,6,5],[57,20,6],
+      [34,63,6],[32,70,4],[56,43,3],[83,23,4],[70,50,6],[68,60,5],
+      [82,56,4],[108,32,3],[96,54,6],[97,63,5],[116,59,4],[144,36,3],
+      [157,11,4],[154,3,5],[143,9,6],[130,40,7],[132,62,6],[148,70,4],
+      [171,57,3],[187,34,3],[186,26,5],[177,28,6],[172,41,6],
+      [188,54,4],[212,47,3],[246,23,0.9]]),
+    penStroke([[51,84,0.6],[96,74,3],[146,68,4],[199,63,3],[224,65,0.8]]),
+    penStroke([[216,9,1],[198,28,4],[173,76,5],[164,88,1]])
+  ];
+  function autograph(c, progress) {
+    c.strokeStyle = ink;
+    c.lineCap = 'round';
+    let remaining = Math.floor(progress * script.reduce((n, s) => n + s.length, 0));
+    for (const stroke of script) {
+      for (let j = 1; j < Math.min(remaining, stroke.length); j++) {
+        const [x, y, pressure] = stroke[j];
+        c.beginPath();
+        c.moveTo(stroke[j - 1][0], stroke[j - 1][1]);
+        c.lineTo(x, y);
+        c.lineWidth = Math.max(0.5, pressure);
+        c.stroke();
+      }
+      remaining -= stroke.length;
+    }
+  }
+
+  const cardStock = sheet(1648, 1028, c => {
+    c.scale(2, 2);
+    paint(c, roundBox(0, 0, 824, 514, 35), white);
+    paint(c, roundBox(15, 15, 794, 484, 23), lilac);
+    for (let j = 0; j < 3; j++) {
+      display(c, 'ROUGH CUT', 32 + 267 * j, 28, 226, 49, black);
+      if (j < 2) star(c, 278 + 267 * j, 53, 17, -12, ink);
+    }
+    dots(c, 'LIKES', 382, 102, 4.9);
+    dots(c, 'J-CUTS', 382, 145, 4.9);
+    typeHan(c, '粗剪组', 380, 195, 408, 132, 8, black);
+    for (let j = 0; j < 7; j++) star(c, 407 + j * 59, 393, 27, -7, ink);
+    dots(c, 'PICTURE', 36, 460, 3.25);
+    dots(c, 'SOUND', 706, 460, 3.25);
+    for (let i = 0; i < 84; i++) oval(c, 169 + 6.3 * i, 472, 1.65, 1.65, ink);
+  });
+
+  function badge(c, t) {
+    c.drawImage(cardStock, 0, 0, 824, 514);
+    at(c, 34, 92, 0, () => portrait(c, t));
+    at(c, 546, 92, -2, () => autograph(c, phase(t, 4.61, 5.4)));
+  }
+
+  // The deep notches are hand-placed outside the four characters.
+  const burst = 'M-383 -24L-232 -40L-223 -132L-165 -73L-183 -148L-102 -79L-71 -111L-42 -74L36 -142L35 -75L110 -108L96 -70L203 -130L166 -70L296 -100L226 -65L283 -24L230 9L294 22L225 65L271 115L143 74L157 168L66 75L21 142L-18 73L-92 126L-102 73L-199 102L-172 69L-271 84L-224 64L-365 60L-234 0Z';
+
+  function sticker(c) {
+    shape(c, burst, acid);
+    typeHan(c, '还缺一人', -213, -56, 426, 112, 7, ink);
+  }
+
+  // The first lockup fills the sheet. Tightening its leading makes room
+  // for the pass while the three English words reset in the left gutter.
+  function headline(c, t, fold) {
+    const h = lerp(492, 355, fold), row = h + 13;
+    const second = 15 + row, third = 15 + row * 2;
+    const lines = [
+      ['今', 126, 15, 341], ['晚', 480, 15, 352],
+      ['谁', 360, second, 344], ['来', 718, second, 347],
+      ['剪', 393, third, 338], ['片', 746, third, 319]
+    ];
+    for (const [ch, x, y, w] of lines) {
+      ideograph(c, ch, x, y, w, h, mint, ink);
+    }
+
+    star(c, 957, h * 0.32 + 21, 111, 14 + 72 * fold, black, 0.382);
+    dots(c, '24 FPS', 859, h - 83, 6.25);
+    dots(c, 'STEREO', 859, h - 32, 6.25);
+
+    const punch = move(t, 6.84, 7.14);
+    const sideStarY = lerp(948, 1082, fold);
+    star(c, 234, sideStarY, 104, -11 - 72 * fold + 72 * punch, black, 0.382);
+
+    const onLeft = move(t, 2.2, 2.44) - move(t, 11.56, 11.83);
+    if (onLeft < 1) {
+      at(c, 130, second + 44, 0, () => {
+        dots(c, 'MATCH', 0, 0, 7.3);
+        dots(c, 'CUT', 0, 60, 7.3);
+      }, 1 - onLeft, 1);
+      at(c, 130, third + h - 110, 0, () => {
+        dots(c, 'SYNC', 0, 0, 7.3);
+        dots(c, 'SOUND', 0, 60, 7.3);
+      }, 1 - onLeft, 1);
+    }
+    const words = [
+      // word, footer origin & width, reset y, reset width & height
+      ['WHO', 124, 209, second, 216, 170],
+      ['CUTS', 358, 242, second + 178, 216, 177],
+      ['TONIGHT?', 625, 441, third, 249, 127]
+    ];
+    words.forEach(([word, x, w, y, sw, sh], i) => {
+      const lag = 0.065 * i;
+      const bottom = 1 - move(t, 2.23 + lag, 2.5 + lag) + move(t, 11.59 + lag, 11.85 + lag);
+      if (bottom > 0) display(c, word, x, 1903 - 291 * bottom, w, 291 * bottom, black, 7);
+      const stack = move(t, 2.84 + lag, 3.13 + lag) - move(t, 11.32 + lag, 11.53 + lag);
+      if (stack > 0) display(c, word, 126, y, sw, sh * stack, black, 8);
+    });
+
+    const readout = move(t, 3.18, 3.41) - move(t, 11.28, 11.53);
+    if (readout > 0) {
+      at(c, 129, 914, 0, () => dots(c, 'MATCH CUT', 0, 0, 5.25), readout, 1);
+    }
+  }
+
+  function lowerType(c, t) {
+    const enter = move(t, 3.51, 3.85);
+    const sound = enter - move(t, 7.96, 8.16);
+    if (sound > 0) {
+      at(c, 130, 1799, 0, () => {
+        dots(c, 'SYNC SOUND', 0, 0, 6.25);
+        dots(c, 'ROOM TONE', 0, 54, 6.25);
+      }, sound, 1);
+    }
+    const trim = enter - move(t, 6.45, 6.68);
+    if (trim > 0) {
+      at(c, 1057, 1718, 0, () => {
+        dots(c, 'TRIM', -123, 0, 6.1);
+        dots(c, 'TO BEAT', -219, 52, 6.1);
+      }, trim, 1);
+    }
+    const phrase = '带一段没剪完的素材来';
+    const exit = move(t, 11.02, 11.31);
+    for (let i = 0; i < phrase.length; i++) {
+      const delay = [0,0,0,0.19,0.19,0.19,0.38,0.38,0.38,0.52][i];
+      const up = snap(phase(t, 8.22 + delay, 8.67 + delay));
+      const visible = up - exit;
+      if (visible > 0) {
+        ideograph(c, phrase[i], 126 + 94.6 * i, 1791 + 140 * (1 - visible), 88, 113, black);
+      }
+    }
+  }
+
+  function landing(c, t) {
+    if (t <= 3.02 || t >= 11.79) return;
+    const slide = snap(phase(t, 3.02, 4.01));
+    const catchUp = move(t, 3.61, 3.93) - move(t, 3.93, 4.21);
+    const leave = phase(t, 11.13, 11.79) ** 2;
+    const impact = move(t, 6.85, 6.905) - move(t, 6.905, 7.09);
+    const rebound = move(t, 6.9, 7.025) - move(t, 7.025, 7.24);
+    at(c, 562 + leave * 477, 1435 + leave * 933, 11 * leave, () => {
+      const x = -1005 * (1 - slide) + catchUp * 17 - 4 * impact;
+      const y = 520 * (1 - slide) - catchUp * 5 + 10 * impact - 3 * rebound;
+      const angle = -9 - 15 * (1 - slide) + 1.3 * catchUp + 0.65 * impact;
+      at(c, x, y, angle, () => {
+        c.translate(-412, -257);
+        badge(c, t);
+      });
+
+      if (t > 6.62) {
+        const drop = phase(t, 6.62, 6.89);
+        const hit = move(t, 6.81, 6.89) - move(t, 6.89, 7.025);
+        const size = 1 + 1.58 * (1 - drop * drop) - 0.081 * hit + 0.046 * rebound;
+        const turn = -12 - 18 * (1 - drop) + 1.6 * hit - rebound;
+        c.globalAlpha = move(t, 6.62, 6.704);
+        at(c, 218 - 4 * impact, 195 + 10 * impact - 3 * rebound, turn,
+          () => sticker(c), size);
+      }
+    });
+  }
+
+  function poster(t) {
+    const fold = move(t, 2.41, 3.14) - move(t, 11.29, 11.97);
+    const edge = lerp(1517, 1106, fold);
+    ctx.fillStyle = wash(ctx, H, [
+      [0, '#f2fb32'], [0.51 * edge / H, '#eeff32'], [0.834 * edge / H, '#eaff3a'],
+      [edge / H, '#c6ff62'], [(edge + 245) / H, '#71ffac'], [1, '#55f6c4']
+    ]);
+    ctx.fillRect(0, 0, W, H);
+    headline(ctx, t, fold);
+    lowerType(ctx, t);
+    landing(ctx, t);
+    ctx.drawImage(margin, 0, 0);
+    ctx.drawImage(grain, 0, 0);
+  }
+
+  // No state is integrated across frames. A held print needs one paint
+  // regardless of playback speed or the number of virtual seek steps.
+  function exposure(t) {
+    if (t < 2.2 || t >= 11.98) return 0;
+    if (t >= 5.4 && t <= 6.45) return 6;
+    if (t >= 7.24 && t <= 7.96) return 7.5;
+    if (t >= 9.19 && t <= 11.02) return 10.8;
+    return t;
+  }
+  poster(0);
+  const epoch = performance.now();
+  let previous = 0;
+  function frame(timestamp) {
+    const t = exposure((Math.max(0, timestamp - epoch) / 1000) % PERIOD);
+    if (t !== previous) {
+      poster(t);
+      previous = t;
+    }
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>

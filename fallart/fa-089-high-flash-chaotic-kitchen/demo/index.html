@@ -1,0 +1,1364 @@
+<!doctype html>
+<html lang="zh-Hans" data-reduced-motion-t="10.8">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FA-089</title>
+<style>
+*{margin:0}body{height:100vh;height:100dvh;background:#100e0d;display:grid;place-items:center;overflow:hidden}
+canvas{display:block;width:min(100vw,56.25vh);width:min(100vw,56.25dvh);height:auto;aspect-ratio:9/16}
+</style>
+</head>
+<body>
+<canvas width="720" height="1280" aria-label="面粉、番茄和黄油的厨房三重奏"></canvas>
+<script>
+/* FallArt 约定：URL 参数 ?t=<秒> 跳到该时间点并暂停；?t= 不带值或没有该参数时正常播放。
+   做法：接管 performance.now 与 requestAnimationFrame，用虚拟时钟从 0 快进到 t（不改 demo 自身逻辑）。 */
+(function () {
+  var q = new URLSearchParams(location.search);
+  if (!q.has('t')) return;
+  var raw = (q.get('t') || '').trim();
+  if (raw === '') return;
+  var target = parseFloat(raw);
+  if (!isFinite(target) || target < 0) return;
+  var STEP = 1000 / 30, targetMs = target * 1000;
+  var vnow = 0, frozen = false, cbs = new Map(), nextId = 1;
+  var nativeRAF = window.requestAnimationFrame.bind(window);
+  performance.now = function () { return vnow; };
+  if (window.Date) { var base = Date.now(); Date.now = function () { return base + vnow; }; }
+  window.requestAnimationFrame = function (cb) { var id = nextId++; cbs.set(id, cb); return id; };
+  window.cancelAnimationFrame = function (id) { cbs.delete(id); };
+  function runFrame() { var list = Array.from(cbs.values()); cbs.clear(); list.forEach(function (cb) { try { cb(vnow); } catch (e) { console.error(e); } }); }
+  function advance() {
+    if (vnow >= targetMs) { frozen = true; runFrame(); return; }
+    vnow = Math.min(targetMs, vnow + STEP);
+    runFrame();
+    setTimeout(advance, 0);
+  }
+  function start() { setTimeout(advance, 0); }
+  if (document.readyState === 'complete') start(); else window.addEventListener('load', start);
+})();
+</script>
+<script>
+/* FallArt 约定：响应 prefers-reduced-motion。
+   系统开启「减弱动效」时：demo 停在代表帧（data-reduced-motion-t，默认 6 秒）并暂停；未开启时不改变 demo 行为。
+   做法与 seek.js 相同：接管 performance.now / requestAnimationFrame，用虚拟时钟从 0 快进到代表帧后冻结。
+   若 URL 带 ?t=<秒>（seek.js 接管），本脚本不介入。 */
+(function () {
+  var q = new URLSearchParams(location.search);
+  if (q.has('t') && (q.get('t') || '').trim() !== '') return;
+  var mq = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+  if (!mq || !mq.matches) return;
+  var attr = document.documentElement.getAttribute('data-reduced-motion-t');
+  var target = parseFloat(attr);
+  if (!isFinite(target) || target < 0) target = 6;
+  var STEP = 1000 / 30, targetMs = target * 1000;
+  var vnow = 0, cbs = new Map(), nextId = 1;
+  performance.now = function () { return vnow; };
+  window.requestAnimationFrame = function (cb) { var id = nextId++; cbs.set(id, cb); return id; };
+  window.cancelAnimationFrame = function (id) { cbs.delete(id); };
+  function runFrame() { var list = Array.from(cbs.values()); cbs.clear(); list.forEach(function (cb) { try { cb(vnow); } catch (e) { console.error(e); } }); }
+  function markPausedUI() {
+    // 统一把播放控件显示成暂停态（各 demo 的控件写法不同，这里按常见约定逐一设置）
+    try {
+      document.body.classList.add('paused');
+      var btns = document.querySelectorAll('#play, #playback, .play-toggle');
+      btns.forEach(function (b) {
+        b.classList.add('paused');
+        b.setAttribute('data-paused', 'true');
+        var zh = /[\u4e00-\u9fff]/.test(b.getAttribute('aria-label') || '');
+        var lab = zh ? '继续播放' : 'Play';
+        b.setAttribute('aria-label', lab); b.title = lab;
+      });
+      document.querySelectorAll('#status, .status, #live-label, #play-label').forEach(function (el) {
+        el.setAttribute('data-paused', '');
+        var leaf = el.children.length ? el.lastElementChild : el;
+        var t = (leaf.textContent || '').trim();
+        if (/^(Playing|Live|PLAYING)$/i.test(t)) leaf.textContent = 'Paused';
+        else if (/^(Pause|PAUSE)$/.test(t)) leaf.textContent = 'Still';
+      });
+    } catch (e) { console.error(e); }
+  }
+  function advance() {
+    if (vnow >= targetMs) { runFrame(); document.documentElement.setAttribute('data-reduced-motion', 'frozen'); markPausedUI(); return; }
+    vnow = Math.min(targetMs, vnow + STEP);
+    runFrame();
+    setTimeout(advance, 0);
+  }
+  function start() { setTimeout(advance, 0); }
+  if (document.readyState === 'complete') start(); else window.addEventListener('load', start);
+})();
+</script>
+<script>
+"use strict";
+function createStudio() {
+  // FA-089 · centimetre-scale sets in an orthographic camera. Z is height above the worktop.
+  const PI=Math.PI, TAU=PI*2,{sin,cos,sqrt,abs,floor,max,min,pow,exp}=Math;
+  function sat(x){return x<0?0:x>1?1:x}
+  function smooth(x){x=sat(x);return x*x*(3-2*x)}
+  function mix(a,b,t){return a+(b-a)*t}
+  function signed(x,p){return Math.sign(x)*pow(abs(x),p)}
+  function generator(n){return ()=>((n=Math.imul(n,1664525)+1013904223>>>0)/4294967296)}
+  let random=generator(89);
+  function rand(a=0,b=1){return a+(b-a)*random()}
+  function pick(a){return a[floor(random()*a.length)]}
+  function surface(w,h){if(typeof document==='undefined')return new OffscreenCanvas(w,h);let c=document.createElement('canvas');c.width=w;c.height=h;return c}
+  const field=Float32Array.from({length:65536},()=>random());
+  function noise(x,y){
+   let a=floor(x),b=floor(y),i=(a+131*b)&65535;
+   x-=a;y-=b;x*=x*(3-2*x);y*=y*(3-2*y);
+   return mix(mix(field[i],field[(i+1)&65535],x),mix(field[(i+131)&65535],field[(i+132)&65535],x),y)
+  }
+  function fb(x,y){
+   return noise(x,y)*.48+noise(x*2.12+y*.38,y*2.12-x*.38)*.27+noise(x*5.4,y*5.4)*.16+noise(y*12,x*12)*.09
+  }
+  function rgb(h){let n=parseInt(h,16);return [n>>16,(n>>8)&255,n&255]}
+  let paints=[];
+  function paint(h,kind='',gloss=.12,rough=.015,extra=0){
+   paints.push([...rgb(h),kind,gloss,rough,extra]);return paints.length-1
+  }
+  paint('100e0b');
+  const W=880,H=1460,CX=W/2,TOP=90,SW=1560,SH=2048;
+  const depth=new Float32Array(W*H),ids=new Uint16Array(W*H),shadows=new Float32Array(SW*SH);
+  let mat,el,ce,cy,baseCount=0;
+  function start(e,center,seed){
+   el=sin(e);ce=cos(e);cy=center+TOP;
+   mat=[1,0,0,0,1,0,0,0,1,0,0,0];
+   depth.fill(-4000);ids.fill(0);shadows.fill(-4000);
+   random=generator(seed);if(baseCount)paints.length=baseCount
+  }
+  function point(x,y,z){
+   let m=mat;
+   return [m[0]*x+m[1]*y+m[2]*z+m[9],m[3]*x+m[4]*y+m[5]*z+m[10],m[6]*x+m[7]*y+m[8]*z+m[11]]
+  }
+  function group(x,y,z,yaw,pitch,roll,fn){
+   let m=mat,o=point(x,y,z),a=cos(yaw),b=sin(yaw),c=cos(pitch),d=sin(pitch),e=cos(roll),f=sin(roll);
+   let r=[a*e-b*d*f,-b*c,a*f+b*d*e,b*e+a*d*f,a*c,b*f-a*d*e,-c*f,d,c*e];
+   mat=[];
+   for(let i=0;i<9;i+=3)for(let j=0;j<3;j++)mat.push(m[i]*r[j]+m[i+1]*r[j+3]+m[i+2]*r[j+6]);
+   mat.push(...o);fn();mat=m
+  }
+  function vertex(x,y,z){
+   let p=point(x,y,z),a=p[0],b=p[1],c=p[2];
+   return [CX+a,cy-el*b-ce*c,-ce*b+el*c,780+a+.54*c,1024+b+.87*c,c]
+  }
+  // Scan-convert the same surface for the eye and the flash. No face culling on open vessels.
+  function tri(a,b,c,id,k){
+   let w=k?SW:W,h=k?SH:H,buf=k?shadows:depth;
+   let ax=a[k],ay=a[k+1],az=a[k+2],bx=b[k],by=b[k+1],cx=c[k],yy=c[k+1];
+   let y0=max(0,Math.ceil(min(ay,by,yy))),y1=min(h-1,floor(max(ay,by,yy)));
+   if(y0>y1)return;
+   let dx=bx-ax,dy=by-ay,ex=cx-ax,ey=yy-ay,det=dx*ey-dy*ex;
+   if(abs(det)<1e-7)return;
+   let u=b[k+2]-az,v=c[k+2]-az,s=(u*ey-v*dy)/det,t=(v*dx-u*ex)/det;
+   for(let y=y0;y<=y1;y++){
+    let l=1e5,r=-1e5;
+    if((ay<=y&&y<=by||by<=y&&y<=ay)&&dy){l=r=ax+dx*((y-ay)/dy)}
+    if((ay<=y&&y<=yy||yy<=y&&y<=ay)&&ey){let x=ax+ex*((y-ay)/ey);l=min(l,x);r=max(r,x)}
+    if((by<=y&&y<=yy||yy<=y&&y<=by)&&yy!==by){let x=bx+(cx-bx)*((y-by)/(yy-by));l=min(l,x);r=max(r,x)}
+    let low=max(0,Math.ceil(l-1e-5)),high=min(w-1,floor(r+1e-5));
+    let z=az+(low-ax)*s+(y-ay)*t,i=y*w+low;
+    for(let x=low;x<=high;x++,i++,z+=s)if(z>buf[i]){buf[i]=z;if(!k)ids[i]=id}
+   }
+  }
+  function grid(id,n,m,fn,cast=true){
+   let last=[];
+   for(let j=0;j<=m;j++){
+    let row=[];
+    for(let i=0;i<=n;i++){
+     let a=fn(i/n,j/m,i,j),q=vertex(a[0],a[1],a[2]);row.push(q);
+     if(i&&j){
+      let p=row[i-1],b=last[i-1],c=last[i],h=typeof id==='function'?id((i-.5)/n,(j-.5)/m,i,j):id;
+      tri(p,b,c,h,0);tri(p,c,q,h,0);
+      if(cast){tri(p,b,c,h,3);tri(p,c,q,h,3)}
+     }
+    }
+    last=row
+   }
+  }
+  function ball(id,x,y,z,a,b=a,c=a,n=18,f=0){
+   grid(id,n,n>>1,(u,v)=>{
+    u*=TAU;v=(v-.5)*PI;
+    let r=1+f*(sin(5*u+v)*cos(v)+.45*cos(9*v-3*u)*cos(v)+.25*sin(13*u)*cos(v));
+    return [x+r*a*cos(u)*cos(v),y+r*b*sin(u)*cos(v),z+r*c*sin(v)]
+   })
+  }
+  function lathe(id,pts,n=72,wobble=0){
+   grid(id,n,pts.length-1,(u,v,i,j)=>{
+    let [r,z]=pts[j],a=u*TAU;r*=1+wobble*(sin(a*5)+.34*cos(a*11));
+    return [r*cos(a),r*sin(a),z]
+   })
+  }
+  function disc(id,x,y,z,r,h,n=60){
+   group(x,y,z,0,0,0,()=>lathe(id,[[0,0],[r,0],[r,h],[0,h]],n))
+  }
+  function ring(id,x,y,z,r,t,n=80){
+   grid(id,n,10,(u,v)=>{u*=TAU;v*=TAU;return [x+cos(u)*(r+cos(v)*t),y+sin(u)*(r+cos(v)*t),z+sin(v)*t]})
+  }
+  // Rounded cuboids with true flat faces and tangent fillets.
+  function box(id,x,y,z,a,b,c,r=0,k=4){
+   a/=2;b/=2;c/=2;r=min(r,a,b,c);
+   const dim=[a,b,c];
+   for(let d=0;d<3;d++)for(let s of [-1,1]){
+    let n=r?2*k+1:1;
+    function edge(i,l){return r?(i<=k?-l+r*i/k:l-r*(n-i)/k):i?l:-l}
+    grid(id,n,n,(u,v,i,j)=>{
+     let p=[0,0,0],q=(d+1)%3,t=(d+2)%3;
+     p[d]=s*dim[d];p[q]=edge(i,dim[q]);p[t]=edge(j,dim[t]);
+     if(r){
+      let h=p.map((v,l)=>Math.sign(v)*max(0,abs(v)-dim[l]+r)),len=Math.hypot(...h);
+      for(let l=0;l<3;l++)p[l]+=h[l]*(r/len-1)
+     }
+     return [x+p[0],y+p[1],z+p[2]]
+    })
+   }
+  }
+  function tube(id,pts,n=10){
+   let rings=[],cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
+   let norm=v=>{let f=Math.hypot(...v)||1;return v.map(x=>x/f)},side;
+   for(let i=0;i<pts.length;i++){
+    let p=pts[max(0,i-1)],q=pts[min(pts.length-1,i+1)],d=norm([q[0]-p[0],q[1]-p[1],q[2]-p[2]]);
+    let a=norm(cross(d,side|| (abs(d[2])>.9?[1,0,0]:[0,0,1])));
+    side=norm(cross(a,d));rings.push([a,side])
+   }
+   grid(id,n,pts.length-1,(u,v,i,j)=>{
+    let p=pts[j],[a,b]=rings[j],ang=u*TAU;
+    return a.map((v,l)=>p[l]+p[3]*(v*cos(ang)+b[l]*sin(ang)))
+   })
+  }
+  function curve(id,num,f,n=10){tube(id,Array.from({length:num+1},(_,i)=>f(i/num)),n)}
+  function grad(i,k,z){
+   let a=z-depth[i-k],b=depth[i+k]-z;
+   return abs(a-b)<1.7?(a+b)*.5:abs(a)<abs(b)?a:b
+  }
+  const aoOffsets=[];
+  for(let j=0;j<22;j++){
+   let a=j*2.4,r=3+j*j*.19,dx=Math.round(cos(a)*r),dy=Math.round(sin(a)*r);
+   aoOffsets.push([dx+W*dy,dx,dy,r])
+  }
+  function shade(alpha=false){
+   const canvas=surface(W,H),ctx=canvas.getContext('2d'),im=ctx.createImageData(W,H),out=im.data;
+   const rng=generator(7364);
+   for(let j=0,i=0;j<H;j++)for(let col=0;col<W;col++,i++){
+    if(alpha&&!ids[i])continue;
+    let z=depth[i],h=paints[ids[i]],kind=h[3],r=h[0],g=h[1],b=h[2],gl=h[4],rough=h[5],code=h[6];
+    let x=col-CX,dy=cy-j,y=dy*el-ce*z,ht=dy*ce+el*z;
+    let fx=grad(i,1,z)||0,fy=grad(i,W,z)||0,inv=1/sqrt(1+fx*fx+fy*fy);
+    let nx=-fx*inv,ny=(el*fy-ce)*inv,nz=(ce*fy+el)*inv;
+    let ao=0,step=(y>450||y< -470)?2:1;
+    for(let k=0;k<22;k+=step){
+     let a=aoOffsets[k],d=depth[i+a[0]]-z;
+     if(d> -a[3]&&d<a[3]*6){
+      let s=(nx*a[1]+fy*inv*-a[2]+d*inv)/sqrt(a[3]*a[3]+d*d);
+      if(s>.055)ao+=(s-.055)*(1-a[3]*.004)
+     }
+    }
+    ao=max(.27,1-ao*.108*step);
+    let nl=(-.54*nx-.87*ny+nz)*.698;
+    let px=x+.54*ht+780,py=y+.87*ht+1024,idx=floor(px+.5)+floor(py+.5)*SW;
+    let bias=ht+1.25/max(.14,nl),lit=1;
+    if(px>1&&px<SW-2&&py>1&&py<SH-2){
+     let dx=px%1<.5?1:-1,dd=py%1<.5?SW:-SW;
+     lit=1-((shadows[idx]>bias)*.46+(shadows[idx+dx]>bias+.65)*.21+(shadows[idx+dd]>bias+.65)*.21+(shadows[idx+dx+dd]>bias+1)*.12)
+    }
+    let grain=rng()+rng()+rng()-1.5,dust=rng()-.5;
+    let u=x+.37*ht+11,v=y-.79*ht+520,small=noise(u*.36,v*.36),fine=noise(u*.87,v*.87);
+    let tone=1,trans=0;
+    if(kind==='wood'){
+     let a=x+.2*y,c=y-.2*x-ht*1.2;
+     if(code===1){a=x;c=ht*1.3-y*.34}
+     c+=noise(a*.004,c*.014)*9+3*sin(a*.019+c*.035);
+     let stripe=fb(a*.007,c*.19),crack=noise(a*.021,c*.67);
+     tone=.65+.54*stripe+.23*crack+.18*(noise(a*.011,c*.031)-.5)+grain*.076;
+     if(stripe<.29)tone*=.63+stripe;
+     if(crack<.2)tone*=.7+crack;
+    }else if(kind==='cloth'||kind==='plaid'){
+     let a=x*.91+y*.416+ht*.42,bx=y*.91-x*.416-ht*.28;
+     a+=5*sin(bx*.013)+3*sin(.022*a);bx+=6*cos(.018*a);
+     let d=kind==='plaid'?85:110;
+     let q=abs((a+2200*d)%d-d/2),p=abs((bx+2200*d)%d-d/2);
+     let dye=kind==='plaid'?.48*((q<20)+(p<20))+.65*((q<3||abs(q-29)<1.6)+(p<3||abs(p-29)<1.6)):q<24||abs(q-29)<1.2?1:0;
+     dye=sat(dye+grain*.08);
+     r=mix(245,r,dye);g=mix(230,g,dye);b=mix(207,b,dye);
+     tone=.97+.057*sin(a*2.51)*cos(bx*2.47)+grain*.117+fine*.05;
+    }else if(kind==='stone'||kind==='char'){
+     tone=.79+.21*fb(u*.04,v*.04)+.13*small+.12*grain;
+     if(kind==='char'){
+      let burnt=fb(u*.026,v*.026)+small*.18+grain*.095;
+      tone*=.5+1.1*burnt;r+=max(0,burnt-.6)*124;g+=max(0,burnt-.6)*41
+     }
+    }else if(kind==='tile'){
+     tone=.94+.085*noise(u*.018,v*.018);
+    }else if(kind==='dough'||kind==='flour'){
+     let n=fb(u*.037,v*.037);
+     tone=.83+n*.24+.1*small+grain*.052;
+     if(kind==='dough'){
+      let fl=smooth((n+.21*small+.11*grain+.17*nz-.81)*6);
+      r+=fl*11;g+=fl*39;b+=fl*68;rough+=fl*.12;trans=.14;
+      if(fine*.5+small*.5>.86)tone*=.78
+     }else{tone+=.12*grain}
+    }else if(kind==='toast'||kind==='crust'||kind==='bake'){
+     let coarse=fb(u*.024,v*.024),pore=fb(u*.21,v*.21),m=small*.34+fine*.22+pore*.44;
+     let brown=sat(.47+(coarse-.5)*1.67+(pore-.5)*.68+grain*.12+code);
+     if(kind==='crust')brown=sat(brown+.27+.1*sin(ht*1.7+coarse*9));
+     if(kind==='bake')brown=sat(brown-.06-.33*nz);
+     r=mix(255,79,brown*brown);g=mix(218,27,brown);b=mix(139,7,sqrt(brown));
+     let holes=smooth((.37-m)*6.1);
+     tone=(1.1+.14*grain+.2*(fine-.5))*(1-.7*holes);
+     if(kind==='toast'){
+      let large=smooth((.36-fb(x*.075,y*.075)-.14*(fine-.48))*10);
+      tone*=1-.72*large;
+      // Open cells, with a charred back wall and a thin illuminated inner lip.
+      let X=x*.071,Y=y*.073,ix=floor(X),iy=floor(Y);
+      let nearest=4,rim=0;
+      for(let sy=iy-1;sy<=iy+1;sy++)for(let sx=ix-1;sx<=ix+1;sx++){
+       let k=(((sx+221)*1577)^((sy+333)*3853))&65535;
+       let dx=X-sx-field[k],dy=Y-sy-field[(k+512)&65535];
+       let rad=.083+.338*field[(k+91)&65535]**3;
+       let d=(dx*dx+dy*dy*1.46)/(rad*rad);
+       if(d<nearest){nearest=d;rim=dy/rad}
+      }
+      if(nearest<1.55){
+       tone*=.32+.68*smooth((nearest-.48)*1.17)+max(0,-rim)*.52;
+       rough+=.17
+      }
+      tone+=.19*max(0,1-abs(m-.405)*14);
+     }
+     rough+=holes*.16;gl+=max(0,small-.69)*1.27;trans=.085
+    }else if(kind==='butter'){
+     let churn=fb(u*.083,v*.035);
+     tone=.961+.062*churn+.016*sin(2.2*v+churn*6)+grain*.016;
+     let thin=abs((u*.33+v+.5*churn+5000)%48-21);
+     if(thin<1.3)tone*=.91+thin*.069;
+     let scrape=noise(u*.058+v*.0011,1.78*v+.19*u);
+     tone*=.963+.046*(scrape-.5);
+     g-=10*(1-nz*.55);b-=6*(1-nz*.55);
+     trans=.19;
+    }else if(kind==='sauce'||kind==='tomato'||kind==='honey'){
+     let meat=fb(u*.06,v*.06);
+     tone=.84+.26*meat+.078*small;trans=.28;
+     if(kind==='sauce'){g+=meat*24;b+=meat*6;rough+=.07*small;g+=max(0,meat-.6)*148}
+    }else if(kind==='leaf'){
+     tone=.56+.67*fb(u*.09,v*.09)+.22*small;trans=.13;
+    }else if(kind==='glass'){
+     tone=.57+.65*noise(x*.19,ht*.015)+.12*small;
+    }else if(kind==='steel'){
+     tone=.83+.16*fine+grain*.12
+    }else if(kind==='foam'){
+     tone=.88+.22*small+grain*.06;trans=.22
+    }else tone+=.018*grain+.021*(small-.5);
+    // Light grazing the microrelief and a point-flash reflection.
+    let du=(small-.5)*1.6+grain*.43,dv=(fine-.5)*1.45+dust*.49;
+    let bx=nx+du*rough,by=ny+dv*rough,bz=nz-(du+dv)*rough*.62;
+    let iv=1/sqrt(bx*bx+by*by+bz*bz);bx*=iv;by*=iv;bz*=iv;
+    let dot=(-.54*bx-.87*by+bz)*.698;
+    let eye=max(.001,-by*ce+bz*el);
+    let fall=1/(1+.0000016*x*x+.0000014*(j-775)*(j-775)+max(y-220,0)*.00138);
+    let light=sat(dot*(1-trans)+trans);
+    let intensity=(.26+.13*nz+.06*inv+1.03*lit*light)*fall;
+    let refl=2*eye*bz-el,rx=2*eye*bx,ry=2*eye*by+ce;
+    let windowLight=ry<-.24&&refl>-.26&&refl<.76&&(rx<-.42||rx>.58)?1:0;
+    let strip=abs(rx+.39+refl*.06)<.04||abs(rx-.72)<.027||abs(rx+.83)<.055;
+    let env=(refl>.65?.5:refl>.27?.16:refl>.12?.049:refl>-.36?.24:.08)+windowLight*.84+(strip?.87:0);
+    if(refl<-.55)env+=.15*noise(rx*5,ry*4);
+    let fres=pow(1-sat(eye),4);
+    let spec=sat(dot*eye*2-(-.87*-ce+el)*.698);
+    let shine=gl*((1.6*pow(spec,138)+.31*pow(spec,19))*lit+(fres*.75+.068)*env);
+    let val=255*shine*fall*ao;
+    if(kind==='steel'||kind==='glass'){
+     intensity=(.12+env*(kind==='steel'?1.53:.89)+lit*light*.19)*fall;
+     val+=fall*(kind==='steel'?28:54)*env*env
+    }
+    let mult=tone*intensity*ao;
+    let film=grain*8+3*dust;
+    let warm=1-lit*light;
+    let red=r*mult*(1.025+.06*warm)+val+film;
+    let green=g*mult+val+film;
+    let blue=b*mult*.966+val*.985+film+warm*5;
+    // Gentle highlight shoulder, black point and cool shadow floor.
+    let k=i*4;
+    out[k]=red>220?220+min(35,(red-220)*.53):red*1.04-9;
+    out[k+1]=green>220?220+min(35,(green-220)*.59):green*1.04-9;
+    out[k+2]=blue>220?220+min(35,(blue-220)*.63):blue*1.015-3;
+    out[k+3]=255
+   }
+   if(!alpha)lens(out);
+   ctx.putImageData(im,0,0);return canvas
+  }
+
+  // Short-focus optics on distant tiles, cabinet hardware and the nearest table edge.
+  // Sampling happens before film grain, and only once per cached view.
+  function lens(pixels){
+   const src=new Uint8ClampedArray(pixels);
+   for(let j=6;j<H-6;j++)for(let col=6,i=j*W+6;col<W-6;col++,i++){
+    let y=(cy-j)*el-ce*depth[i],d=smooth((abs(y)-348)/487);
+    if(d<.02)continue;
+    let k=4*i,offset=d>.58?8:4,amp=.92*d;
+    for(let c=0;c<3;c++,k++){
+     let a=k+(c-1)*4*(d>.66?1:0);
+     let v=src[a]*2+src[a-offset]+src[a+offset]+src[a-W*offset]+src[a+W*offset];
+     let w=src[a-offset*(W+1)]+src[a+offset*(W+1)]+src[a+offset*(W-1)]+src[a-offset*(W-1)];
+     pixels[k]=mix(src[k],v*.112+w*.082,amp)
+    }
+   }
+  }
+  return { PI,TAU,sin,cos,sqrt,abs,floor,max,min,pow,exp,
+    ball,box,curve,disc,fb,generator,grid,group,lathe,mix,noise,paint,pick,rand,ring,shade,signed,smooth,start,tube,
+    surface,sat,random:()=>random(),sealPalette(){baseCount=paints.length} };
+}
+</script>
+<script>
+"use strict";
+function createKitchen(studio) {
+  const { PI,TAU,sin,cos,sqrt,abs,floor,max,min,pow,exp,
+    ball,box,curve,disc,fb,generator,grid,group,lathe,mix,noise,paint,pick,rand,ring,shade,signed,smooth,start,tube,
+    random,sealPalette } = studio;
+  const oak=paint('ac6230','wood',.11,.09),walnut=paint('683317','wood',.09,.074,1),
+  board=paint('cc8643','wood',.15,.078),white=paint('ede6d5','tile',.82,.013),
+  grout=paint('918779','stone',.07,.14),onyx=paint('181915','',.27,.036),
+  metal=paint('c4c4b8','steel',1.7,.024),silver=paint('f3ede1','steel',1.87,.011),
+  glass=paint('837a5a','glass',1.65,.015),bottle=paint('344d26','glass',1.62,.012),
+  teal=paint('147c72','',1.23,.014),jade=paint('104740','',1.12,.014),turq=paint('77beb1','',.84,.019),
+  milk=paint('f6e3c6','',1.32,.009),navy=paint('18375b','',.89,.018),
+  berry=paint('a21223','',.88,.027),gold=paint('c77b22','steel',1.17,.05),
+  bluecloth=paint('26416a','plaid',.035,.135),redcloth=paint('c01826','cloth',.028,.129),
+  crimson=paint('aa1928','plaid',.049,.125),granite=paint('beaa94','stone',.13,.19),
+  bakepan=paint('49372e','char',.43,.2),iron=paint('222124','char',.39,.135),
+  flour=paint('f0e6d1','flour',.028,.22),dough=paint('e6ba7e','dough',.08,.106),
+  bun=paint('df953e','bake',.23,.14),sesame=paint('f9da98','',.18,.07),
+  bread=paint('c28638','toast',.16,.19),crust=paint('a54b12','crust',.18,.18),burn=paint('733714','crust',.08,.23,.15),
+  butter=paint('ffc84a','butter',.56,.032),cream=paint('ffdc79','butter',.42,.027),
+  liquid=paint('f6ac16','honey',1.34,.033),foam=paint('ffdc86','foam',.75,.033),
+  red=paint('d01b09','tomato',1.13,.024),scarlet=paint('ed3911','tomato',.98,.019),
+  sauce=paint('b31b04','sauce',1.03,.09),juice=paint('e32a04','sauce',1.62,.037),
+  pips=paint('ebb349','honey',.88,.046),inside=paint('972003','honey',1.09,.046),
+  green=paint('468324','leaf',.35,.059),darkgreen=paint('205611','leaf',.35,.08),
+  stem=paint('9cab39','leaf',.23,.08),jam=paint('730b1b','honey',1.23,.047),
+  orange=paint('ea8410','honey',.97,.061);
+  sealPalette();
+  function scatter(n,x,y,a,b,fn){
+   for(let i=0;i<n;i++){let t=rand(0,TAU),r=sqrt(random());fn(x+r*a*cos(t),y+r*b*sin(t),r)}
+  }
+  function crumbs(x,y,a,b,z,n,type){
+   scatter(n,x,y,a,b,(u,v)=>{
+    let r=.6+pow(random(),4)*(type===flour?5:7);
+    ball(type||pick([crust,bun,burn]),u,v,z+r*.21,r,r*rand(.4,1.4),r*.74,6,.19)
+   })
+  }
+  function textile(id,x,y,z,angle,w,l){
+   group(x,y,z,angle,0,0,()=>{
+    function warp(a,b){
+     let crease=sin(a*.023+.66*sin(b*.021));
+     return 5+5*crease+3*sin(a*.063+b*.018)+18*pow(.5+.5*cos(a*.037+sin(b*.012)),7)*(.55+.45*sin(.023*b))+noise(a*.044,b*.029)*3
+    }
+    grid(id,156,135,(u,v)=>{
+     let a=(u-.5)*w,b=(v-.5)*l;
+     return [a+sin(.034*b)*3,b+sin(.036*a)*4,warp(a,b)]
+    });
+    for(let side of [-1,1])for(let i of [3,7]){
+     curve(id,160,t=>{let a=(w/2-i)*side,b=(t-.5)*l;return [a+3*sin(.034*b),b+sin(.036*a)*4,warp(a,b)+.4,1.2]},5)
+    }
+   })
+  }
+  function jar(x,y,z,r,h,color,lid=metal){
+   group(x,y,z,0,0,0,()=>{
+    lathe(glass,[[0,0],[r*.9,0],[r,6],[r,h*.78],[r*.94,h*.83],[r*.8,h*.86],[r*.8,h],[0,h]],44);
+    lathe(color,[[r+1,11],[r+1,h*.69],[r*.97,h*.73],[0,h*.74]],44);
+    for(let i of [6,h*.72,h*.77])ring(glass,0,0,i,r,2.5,48);
+    disc(lid,0,0,h-9,r*.87,16,48);ring(lid,0,0,h+5,r*.84,3,48)
+   })
+  }
+  function pot(x,y,z,r,h){
+   group(x,y,z,.15,0,0,()=>{
+    lathe(metal,[[0,0],[r-11,0],[r,11],[r,h],[r+4,h+4],[r+3,h+9],[0,h+9]],94);
+    ring(silver,0,0,h,r,5);ring(onyx,0,0,h+6,r,3);
+    lathe(silver,[[r,h+8],[r-12,h+18],[r*.58,h+30],[0,h+32]]);
+    disc(onyx,0,0,h+32,21,18);ball(onyx,0,0,h+52,36,36,17);
+    for(let s of [-1,1]){
+     curve(metal,26,t=>[s*(r-8+sin(PI*t)*69),cos(PI*t)*59,h-38+sin(t*PI)*17,9],12);
+     curve(onyx,16,t=>[s*(r-8+69*sin(PI*(.27+t*.46))),59*cos(PI*(.27+t*.46)),h-38+17*sin(PI*(.27+t*.46)),13],12)
+    }
+   })
+  }
+  function room(){
+   // Recessed cabinet doors below a tiled splashback, two narrow ledges.
+   box(granite,0,0,-22,2200,2700,44);
+   box(grout,0,963,390,2450,24,1040);
+   for(let j=0;j<7;j++)for(let i=-4;i<=4;i++)
+    box(white,256*i+((j%2)*112),948,65+j*130,253,18,127,6,2);
+   for(let i=-2;i<=2;i++){
+    let x=i*287;box(jade,x,846,86,284,188,171,5);
+    box(teal,x,747,87,277,11,152,4);
+    box(jade,x,739,85,241,8,119,4);
+    ball(gold,x+96,719,111,12,16,12)
+   }
+   box(walnut,0,835,182,1370,249,24,5);
+   box(oak,0,830,451,1370,220,25,4);
+   for(let i=-4;i<=4;i++){
+    let x=i*119+rand(-7,7);
+    jar(x,rand(785,853),194,rand(40,57),rand(104,232),pick([bottle,walnut,berry,glass,oak]),pick([gold,metal,onyx]));
+    jar(x,820,464,49,rand(115,210),bottle,gold)
+   }
+  }
+  function cuttingBoard(x,y,z,w,l,angle){
+   group(x,y,z,angle,0,0,()=>{
+    box(walnut,0,0,13,w,l,25,10);
+    box(board,0,0,24,w-2,l-2,17,7);
+    for(let i=0;i<27;i++){
+     let a=rand(-.32,.32)*w,b=rand(-.36,.36)*l,dx=rand(-82,82);
+     tube(oak,[[a,b,32.5,.14],[a+dx,b+34,32.5,.7],[a+dx*1.4,b+57,32.5,.13]],4)
+    }
+   })
+  }
+  function dish(x,y,z,r,id,edge){
+   group(x,y,z,0,0,0,()=>{
+    lathe(id,[[0,1],[r*.59,1],[r*.68,4],[r*.81,14],[r*.91,32],[r-3,47],[r,51],[r-1,55],[r-6,57],[r-16,56],[r*.89,44],[r*.78,24],[r*.71,19],[0,19]],136);
+    ring(edge,0,0,55,r-5,3.2,140);
+    ring(edge,0,0,50,r-34,1.9,130);ring(edge,0,0,25,r*.782,1.7,130)
+   })
+  }
+  function whisk(x,y,z,a){
+   group(x,y,z,a,.093,0,()=>{
+    group(0,0,0,0,PI/2,0,()=>{
+     lathe(metal,[[0,0],[15,0],[18,9],[18,236],[17,247],[0,250]],36);
+     for(let i of [10,15,21,232,237])ring(silver,0,0,i,18,1.7,36)
+    });
+    for(let k=0;k<7;k++){
+     let a=PI*k/7;
+     curve(silver,55,t=>{
+      let r=sin(TAU*t)*44*(.66+.45*sin(t*PI));
+      return [cos(a)*r,sin(t*PI)*227,sin(a)*r,1.9]
+     },6)
+    }
+   })
+  }
+  function bowl(tipping=false){
+   group(tipping?39:79,62,tipping?320:252,-.87,tipping?.69:1.48,0,()=>{
+    const p=[[0,-236],[104,-236],[111,-230],[112,-221],[119,-217],[139,-208],[154,-194],[170,-175],[185,-149],[197,-116],[205,-83],[210,-48],[213,-18],[215,-12],[216,-4],[212,1],[205,1],[201,-5],[198,-37],[194,-74],[185,-116],[174,-144],[158,-169],[138,-187],[115,-200],[82,-208],[0,-209]];
+    lathe((u,v,i,j)=>j<=3?milk:j<14?teal:j<18?milk:turq,p,132);
+    for(let [r,z,t] of [[213,-13,4],[212,-23,1.9],[210,-35,1.4],[112,-220,3]])ring(milk,0,0,z,r,t,132);
+    ring(jade,0,0,-2,214,1.7,140);
+    if(tipping){
+     doughFold(-21,-11,-38,.24,167,153,87);
+     doughFold(37,-57,-5,-.26,107,104,52);
+     crumbs(0,0,152,152,4,111,flour)
+    }
+    // Flour flecks cling to the glazed inside wall, just above the pooled dough.
+    let flecks=generator(70);
+    for(let k=0;k<85;k++){
+     let a=4.24+flecks()*1.73,z=-114+flecks()*77,r=184+(z+116)*.16;
+     ball(flour,r*cos(a),r*sin(a),z,.5+flecks()*2,.5+flecks()*2,.6+flecks()*2.7,6)
+    }
+   })
+  }
+  function flourDrift(x,y,z,a,b){
+   grid(flour,120,34,(u,v)=>{
+    let t=u*TAU,k=v*(.88+.085*sin(t*5)+.059*cos(9*t)+.035*sin(t*22));
+    let dx=k*a*cos(t),dy=k*b*sin(t);
+    return [x+dx,y+dy,z+.7+pow(1-v,1.6)*(16+19*fb(dx*.036,dy*.036))+2.7*noise(dx*.18,dy*.18)]
+   })
+  }
+  function doughFold(x,y,z,angle,w,l,h){
+   group(x,y,z,angle,0,0,()=>{
+    grid(dough,108,48,(u,v)=>{
+     let a=u*TAU,b=(v-.5)*PI,p=signed(cos(b),.77),dx=w*p*cos(a),dy=l*p*sin(a);
+     let fold=.08*sin(4*a+b*2)+.045*cos(a*7-3*b)+.022*sin(11*a+b*4);
+     let ridges=7*sin(3*a+b)*p-8*pow(.5+.5*sin(7*a+b*2),9)*p;
+     return [dx*(1+fold*p),dy*(1+fold*p),h*sin(b)+ridges+8*(fb(dx*.052,dy*.052)-.5)]
+    })
+   })
+  }
+  function breadRoll(x,y,z,angle,s){
+   group(x,y,z,angle,0,0,()=>{
+    ball(bun,0,0,34*s,101*s,74*s,56*s,48,.036);
+    for(let i=0;i<4;i++){
+     group((i-1.5)*39*s,0,51*s,-.32,0,(i-1.5)*.21,()=>{
+      ball(bun,0,0,0,32*s,(73-abs(i-1.5)*8)*s,(69-abs(i-1.5)*13)*s,30,.046)
+     })
+    }
+    for(let j=0;j<35;j++){
+     let i=floor(rand(0,4)),u=rand(-16,16),v=rand(-38,38);
+     let a=(i-1.5)*39+u+.32*v,b=51+(69-abs(i-1.5)*13)*sqrt(max(.1,1-(u/32)**2-(v/65)**2));
+     ball(sesame,a*s,v*s,b*s,3.6,1.8,1.6,6)
+    }
+   })
+  }
+  function baking(done,tipping=false){
+   start(.534,833,177);
+   room();pot(-360,499,0,162,222);
+   textile(bluecloth,388,100,8,.1,502,1850);
+   textile(crimson,-241,-742,7,-.2,1100,562);
+   cuttingBoard(-101,-82,7,873,874,-.175);
+   whisk(70,-612,68,1.31);
+   if(!done)group(-331,8,97,-.18,0,0,()=>{
+    group(0,0,0,0,PI/2,0,()=>{
+     lathe(board,[[0,-348],[17,-348],[24,-333],[18,-233],[50,-226],[55,-220],[55,213],[49,219],[19,224],[23,335],[17,345],[0,345]]);
+     ring(oak,0,0,204,55,2)
+    })
+   });
+   if(!done){
+    bowl(tipping);
+    flourDrift(-41,-132,40,361,254);flourDrift(-212,-207,42,133,154);
+    crumbs(-40,-136,345,259,45,980,flour);
+    crumbs(82,-293,258,124,43,300,flour);
+    if(tipping)return shade();
+    doughFold(2,-12,104,-.47,113,146,64);
+    doughFold(-73,-147,103,-.43,189,112,81);
+    doughFold(-143,-89,112,-.55,123,73,72);
+    doughFold(64,-217,74,.35,102,61,35);
+    for(let i=0;i<14;i++){
+     let a=rand(-PI,0),r=rand(201,285);
+     ball(dough,-68+r*cos(a),-124+r*.69*sin(a),57,rand(7,22),rand(6,17),rand(5,15),12,.19)
+    }
+   }else{
+    group(4,15,48,.24,0,0,()=>{
+     box(iron,0,0,6,714,887,14,7);
+     box(bakepan,0,0,14,694,874,11,5);
+     for(let s of [-1,1]){
+      box(iron,345*s,0,37,16,886,69,7);
+      box(metal,345*s,0,69,18,878,7,3);
+      box(iron,0,s*434,37,682,15,68,7);
+      box(metal,0,s*434,69,695,17,9,4)
+     }
+     crumbs(0,0,328,403,23,444);
+     for(let i=-1;i<=1;i++)for(let j=-1;j<=1;j++)breadRoll(207*i+rand(-9,9),j*245+rand(-20,20),30,rand(-.45,.42),rand(.97,1.18))
+    })
+   }
+   return shade()
+  }
+  function basil(x,y,z,w,a,tilt=0){
+   group(x,y,z,a,tilt,rand(-.3,.3),()=>{
+    function shape(u,t){
+     let b=sin(t*PI);
+     return [u*w*pow(max(b,0),.72)*(.94+.05*sin(38*t)),w*2.8*t,w*(.55*b-.29*abs(u)*b+.073*cos(5*PI*t+u)*u-.09*t)]
+    }
+    grid(pick([darkgreen,green]),16,26,(u,v)=>shape(2*u-1,v));
+    curve(stem,18,t=>[...shape(0,t),(.04-.033*t)*w],5);
+    for(let i=1;i<=4;i++)for(let s of [-1,1]){
+     curve(green,6,t=>[...shape(t*.86*s,.135*i+.23*t),w*.019*(1-.74*t)],4)
+    }
+   })
+  }
+  function cherry(x,y,z,r,cut,ang=0,pitch=0){
+   group(x,y,z,ang,pitch,0,()=>{
+    if(cut){
+     grid(scarlet,54,16,(u,v)=>{
+      let t=u*TAU,a=(v-1)*PI/2,b=r*cos(a)*(1+.024*sin(5*t)+.04*sin(2*t));
+      return [b*cos(t),b*sin(t),r*.92*sin(a)]
+     });
+     disc(red,0,0,-2,r*.989,2,66);ring(scarlet,0,0,0,r*.963,r*.042,62);
+     ball(scarlet,0,0,0,r*.23,r*.27,3);
+     for(let k of [0,1,2])group(0,0,0,k*TAU/3,0,0,()=>{
+      ball(inside,0,r*.51,.7,r*.458,r*.268,2.4,24,.069);
+      for(let i=-2;i<=2;i++){
+       let a=i*.47;
+       group(r*.334*sin(a),r*(.33+.178*cos(a)),3,-a,0,0,()=>ball(pips,0,0,0,r*.042,r*.088,1.5,10))
+      }
+     })
+    }else{
+     ball(pick([red,scarlet]),0,0,0,r,r*.97,r*1.08,40,.018);
+     for(let i=0;i<5;i++){
+      let a=i*TAU/5;
+      group(0,0,r*1.06,a,.05,0,()=>ball(darkgreen,0,r*.24,-2,r*.088,r*.39,3,12,.12))
+     }
+     tube(green,[[0,0,r,3],[-3,1,r*1.34,2.3],[1,1,r*1.49,.6]])
+    }
+   })
+  }
+  function puddle(id,x,y,z,w,h,thick,n=3){
+   grid(id,92,26,(u,v)=>{
+    let a=u*TAU,b=v*(.937+.092*sin(n*a)+.068*cos(5*a)+.046*sin(a*11)+.015*sin(24*a));
+    let dx=w*cos(a)*b,dy=h*sin(a)*b;
+    return [x+dx,y+dy,z+thick*(1-pow(v,10))*(.85+.3*noise(.068*dx,.068*dy))]
+   })
+  }
+  function hotButter(){
+   group(-82,-76,92,-.26,0,0,()=>{
+    puddle(liquid,0,0,1,162,143,9);
+    puddle(foam,10,-7,8,148,124,7);
+    for(let i=0;i<285;i++){
+     let a=rand(0,TAU),d=rand(.62,1.17),r=rand(2,5)+pow(random(),4)*9;
+     let x=129*cos(a)*d,y=109*sin(a)*d;
+     let id=pick([liquid,foam,foam,cream]);
+     ball(id,x,y,11,r,r,r*.74,10);
+     if(i%3===0)ring(foam,x,y,13,r,.98,12)
+    }
+    box(butter,0,0,35,165,112,49,12,6);
+    box(cream,-3,2,54,159,106,13,6,5);
+    for(let i=0;i<7;i++){
+     let x=rand(-76,76);ball(butter,x,-54,32,rand(3,9),4,18,12)
+    }
+   })
+  }
+  function gnocchi(x,y,z,a){
+   group(x,y,z,a,rand(-.25,.25),rand(-.27,.26),()=>{
+    grid(bun,42,40,(u,v)=>{
+     let t=TAU*u,b=PI*(v-.5),r=signed(cos(b),.65)*(1-.115*pow(.5+.5*cos(48*v+sin(t)),3));
+     return [r*34*cos(t),signed(sin(b),.77)*51,r*26*sin(t)]
+    })
+   })
+  }
+  function hob(){
+   room();textile(crimson,-379,-70,4,-.09,316,2033);
+   box(metal,117,-42,13,793,1370,29,13);
+   for(let [x,y,r] of [[-5,2,263],[90,531,161],[25,-517,141]]){
+    disc(onyx,x,y,27,r,16);ring(iron,x,y,43,r-14,10);
+    disc(iron,x,y,40,r*.61,16);
+    for(let k=0;k<4;k++)group(x,y,51,k*PI/2+.25,0,0,()=>box(iron,0,r*.74,0,24,r,54,8))
+   }
+   pot(316,565,53,193,203);
+   cherry(-324,362,92,63,true,1.2,.28);
+   cherry(-228,465,98,57,false);
+   basil(-239,342,54,37,-.33,.17);
+   jar(-107,670,27,82,222,bottle,gold);
+   jar(-318,694,27,68,181,berry,metal);
+   for(let k=0;k<4;k++){
+    let x=k*137-164;disc(onyx,x,-590,26,48,55);disc(metal,x,-590,82,45,6);box(onyx,x,-592,91,19,73,22,6)
+   }
+  }
+  function pan(served){
+   start(.888,809,317);
+   hob();
+   group(0,0,0,0,0,0,()=>{
+    lathe(iron,[[0,68],[289,68],[312,78],[338,111],[358,165],[359,178],[352,180],[346,176],[337,144],[321,118],[297,92],[0,92]],160);
+    ring(metal,0,0,178,355,4.4,164);
+    ring(iron,0,0,170,348,3,164);
+    group(0,0,0,-.72,.08,0,()=>{
+     box(metal,0,382,118,80,127,28,11);
+     box(onyx,0,560,125,83,317,51,25);
+     box(silver,0,427,127,84,46,52,15);
+     for(let x of [-32,32])ball(metal,x,332,119,12,9,13)
+    });
+    group(-45,-338,161,-.27,0,0,()=>{
+     curve(iron,34,t=>[113*cos(PI*t),-102*sin(t*PI)+10,11*sin(PI*t),18],14)
+    });
+    grid(sauce,174,65,(u,v)=>{
+     let a=u*TAU,r=317*v,x=r*cos(a),y=r*sin(a);
+     return [x,y,95+noise(.041*x,.041*y)*9+noise(.12*x,.12*y)*3+v**6*12]
+    });
+    scatter(267,0,0,306,300,(x,y)=>{
+     let r=rand(1.5,10);ball(pick([juice,red,inside,liquid]),x,y,101,r,r*.88,r*.67,8,.06)
+    });
+    for(let i=0;i<22;i++){
+     let a=(i+.31*sin(i*8))*TAU/22,d=rand(223,273),x=d*cos(a),y=d*sin(a),r=rand(32,56);
+     cherry(x,y,rand(109,138),r,i%3!==0,a+rand(-1,1),rand(.05,.46))
+    }
+    for(let i=0;i<14;i++){
+     let a=rand(0,TAU);
+     basil(258*cos(a),258*sin(a),155,rand(14,29),a+rand(-2.7,2.7),.23)
+    }
+    if(served){
+     for(let i=-2;i<=2;i++)for(let j=-2;j<=2;j++){
+      if(i*i+j*j>6)continue;
+      gnocchi(84*i+rand(-14,14),j*79+rand(-8,8),132+rand(0,19),rand(-2,2))
+     }
+     for(let k=0;k<6;k++)basil(15,-22,184,rand(26,38),k*1.09,.19);
+     scatter(240,0,0,247,231,(x,y)=>ball(sesame,x,y,166,rand(2,8),rand(.9,2),1.5,6))
+    }else{
+     hotButter();
+     for(let i=0;i<8;i++)cherry(rand(93,189),rand(-131,114),132,rand(32,58),i%2,rand(0,6),rand(-.21,.53));
+     basil(91,-100,193,34,-.94,.09);basil(92,-105,194,30,2.18,.16);
+     basil(-120,76,164,27,.52,.32)
+    }
+   });
+   return shade()
+  }
+  // The torn meniscus, jets and suspended tomato halves share the same local gravity.
+  function splash(){
+   start(.888,809,141);
+   group(0,114,122,0,0,0,()=>{
+    function lip(u,t){
+     const a=PI*(u*1.22-.12),w=smooth(min(u,1-u)*9);
+     const peak=pow(.5+.5*sin(9*a+1.8*sin(5*a)),4);
+     let r=108+w*(t*120+18*sin(a*7+t)*t+22*t*t*cos(5*a)+10*noise(20*u,t*7));
+     let h=(72+142*peak+32*sin(a*5)+15*cos(22*a)+24*noise(33*a,2))*w;
+     let drift=t*t*(10*sin(7*a)+6*cos(13*a));
+     return [r*cos(a)+drift,r*.72*sin(a),t*h+w*(24*sin(PI*t)+5*noise(31*u,9*t))]
+    }
+    grid(juice,280,52,lip);
+    curve(scarlet,288,u=>[...lip(u,1),.38+smooth(min(u,1-u)*8)*(2.1+3.3*noise(54*u,4))],10);
+    for(let i=0;i<14;i++){
+     let a=rand(-.24,3.46),r=rand(135,356),h=rand(144,485),x=r*cos(a),y=r*.68*sin(a);
+     curve(pick([red,scarlet,juice]),34,t=>{
+      let w=.28+.72*t;
+      return [x*w+12*sin(6*t+a),y*w,h*t*(1.55-.55*t),rand(.88,1.12)*(1.7+17*(1-t)**2+3*pow(t,14))]
+     },9);
+     ball(red,x+12*sin(6+a),y,h,5.5,6,9,12);
+    }
+    for(let i=0;i<94;i++){
+     let a=rand(-.18,3.4),r=rand(140,380),w=rand(1.6,8.5);
+     ball(pick([scarlet,juice,red]),r*cos(a),r*.59*sin(a),rand(140,495),w,w,rand(1,2.35)*w,10,.09)
+    }
+    cherry(-166,129,291,54,true,-.33,.65);
+    cherry(152,123,385,62,false,1,.43);
+    cherry(230,83,205,37,true,2.13,.32);
+    basil(-57,194,399,38,-.81,.61);
+    basil(-209,30,137,33,2.12,.34)
+   });
+   return shade(true)
+  }
+  function loafXY(a,r){
+   let c=signed(cos(a),.43),s=signed(sin(a),.43);
+   let rim=1+r*(.017*sin(9*a)+.012*cos(15*a)+.006*cos(27*a));
+   let l=1-.079*exp(-((s-.47)**2)*58)+.095*exp(-((s-.78)**2)*25);
+   return [264*c*r*l*rim,223*s*r*rim+15*r*(1-abs(c))*s]
+  }
+  function toast(over){
+   grid((u,v)=>v<.28?burn:v<.44?crust:over?burn:v<.51?bun:bread,200,48,(u,v)=>{
+    let a=u*TAU;
+    let r=v<.28?.965+.034*sin(v*PI/.34):.98*(1-v)/.72;
+    let [x,y]=loafXY(a,r),h=min(1,v/.28);
+    let z=46+h*103+5.2*sin(h*PI)-4.1*smooth((v-.28)*19);
+    return [x+2*sin(13*h+3*a)*r,y+1.5*sin(18*h+4*a)*r,z+6*(fb(x*.13,y*.13)-.5)+r*2*sin(a*7)]
+   });
+   // Irregular blistering and deep open cells around the crumb.
+   scatter(1020,0,0,251,211,(x,y,r)=>{
+    let a=rand(1,3.9);
+    if(r>.74||random()<.3)ball(pick([over?burn:bread,crust,bun]),x,y,rand(142,145),a*rand(.7,1.7),a,a*.78,6,.18)
+   });
+   for(let i=0;i<520;i++){
+    let a=rand(PI,TAU),[x,y]=loafXY(a,rand(.985,1.003)),r=rand(1,4);
+    ball(pick([burn,bun,crust]),x,y,rand(55,143),r,r,rand(.4,2.3)*r,6,.09)
+   }
+  }
+  function pillow(id,x,y,z,a,b,c,p,q,divots=false){
+   grid(id,112,50,(u,v)=>{
+    let ang=u*TAU,t=(v-.5)*PI,r=signed(cos(t),q);
+    let dx=signed(cos(ang),p)*r,dy=signed(sin(ang),p)*r,dz=signed(sin(t),q);
+    let hollow=0;
+    if(divots){
+     for(let k=-1;k<=1;k++)hollow+=exp(-54*(dx-k*.57)**2-17*(dz-.12)**2)
+    }
+    let w=1+.008*sin(9*ang)*r+.007*sin(12*t);
+    return [x+a*dx*w,y+b*dy*w+15*hollow,z+c*dz*w]
+   })
+  }
+  function butterSofa(){
+   group(0,18,154,0,0,0,()=>{
+    // Cast butter plinth. The radiused lip and notches catch the frontal flash.
+    pillow(butter,0,-4,24,189,107,29,.35,.48);
+    box(butter,0,0,48,358,185,53,23,7);
+    group(0,78,108,0,-.12,0,()=>{
+     pillow(butter,0,3,13,180,41,100,.44,.46);
+     pillow(cream,0,-17,31,167,39,79,.41,.54,true);
+     for(let i=-1;i<=1;i++){
+      ball(butter,95*i,-44,40,8,6,8,20);
+      for(let s of [-1,1])curve(butter,10,t=>[95*i+s*(7+19*t),-53-2*t,39+26*t,1.35*(1-t)+.2],6)
+     }
+    });
+    for(let s of [-1,1]){
+     group(65*s,-30,79,-s*.015,0,s*.013,()=>{
+      pillow(cream,0,0,0,64,83,29,.37,.56);
+      curve(butter,44,t=>[t*114-57,-82+5*pow(2*t-1,6),-3+1.3*sin(PI*t),1.45],7)
+     });
+     group(163*s,-7,87,0,0,0,()=>{
+      pillow(butter,-s*4,0,-6,35,110,61,.52,.55);
+      group(s*5,-1,41,0,PI/2,0,()=>{
+       lathe(cream,[[0,-93],[30,-93],[40,-88],[45,-75],[46,85],[45,103],[41,111],[33,117],[21,119],[0,118]],74,.012);
+       ring(butter,0,0,116,34,2.8);
+       curve(butter,72,t=>{
+        let a=s*t*PI*2.49,r=28-24*t;
+        return [r*cos(a),r*sin(a),119+sin(t*PI),2.2]
+       },8)
+      });
+      for(let j of [-1,0,1])tube(butter,[[-24*s,j*27,78,.5],[-4*s,j*27+6,87,1.4],[21*s,j*27+12,84,.45]],6)
+     })
+    }
+    for(let i=0;i<18;i++){
+     let x=rand(-151,147),z=rand(10,37);
+     tube(liquid,[[x,-109,z,.22],[x+5,-110,z+5,.78],[x+rand(8,19),-110,z+12,.12]],5)
+    }
+    for(let [x,r,len] of [[-166,8,44],[-112,10,53],[-89,4,25],[44,8,46],[115,11,54],[158,7,71]]){
+     curve(butter,21,t=>[x+cos(5*t)*2,-110+4*cos(t*PI),len*(1-t),r*(.94+.28*cos(TAU*t))],12);
+     ball(liquid,x,-117,3,1.74*r,2.3*r,7)
+    }
+   })
+  }
+  function melt(){
+   puddle(liquid,-6,-15,144,229,169,9,4);
+   puddle(butter,28,-26,149,196,136,7);
+   for(let [a,w,h] of [[4.28,16,104],[4.55,8,51],[4.78,20,110],[4.91,9,71],[5.57,14,96],[5.79,7,63],[3.46,12,68],[6.12,10,108]]){
+    let [x,y]=loafXY(a,1);
+    let qx=x*1.005,qy=y*1.005-3;
+    grid(butter,30,53,(u,v)=>{
+     let bend=smooth((v-.49)/.16),down=smooth((v-.55)/.45);
+     let k=.46+.54*(1-(1-min(v/.64,1))**1.55);
+     let angle=u*TAU,phi=1.571*bend,spread=w*(.88+.33*cos(16*v+a)+.20*sin(26*v));
+     let width=mix(w*(2.2-.62*v)+.5*spread,spread*.7+2.3,bend);
+     let depth=mix(6+.13*w+1.7*sin(v*22),w*.65+1,bend);
+     let lateral=cos(angle)*width+sin(11*v+7*a)*(1-down)*6;
+     let normal=sin(angle)*depth;
+     let norm=Math.hypot(qx,qy),dx=qx/norm,dy=qy/norm;
+     let f=sin(phi)*normal+3*sin(PI*down);
+     return [qx*k+f*dx-lateral*dy,qy*k+f*dy+lateral*dx,151+cos(phi)*normal-h*down+2*sin(14*v+a)]
+    });
+    ball(butter,qx,qy,152-h,w*1.04,w,w,24);
+    if(h>94)puddle(liquid,x,y,46,w*2.5,w*1.9,6)
+   }
+   for(let k=0;k<98;k++){
+    let a=rand(0,TAU),[x,y]=loafXY(a,rand(.72,.93)),r=rand(1.4,5.2);
+    ball(liquid,x,y,146,r,1.34*r,.8*r,10)
+   }
+  }
+  function raspberry(x,y,z,r){
+   group(x,y,z,rand(0,6),rand(-.9,.6),0,()=>{
+    ball(jam,0,0,0,r*.89,r*.87,r*.97);
+    for(let j=0;j<5;j++){
+     let t=(j-1.9)*.55,k=cos(t);
+     for(let i=0;i<10*k;i++){
+      let a=i*TAU/Math.ceil(10*k)+j*.37;
+      ball(pick([berry,berry,jam]),cos(a)*r*k,sin(a)*r*k,r*sin(t)*1.2,r*.31,r*.32,r*.35,10,.04)
+     }
+    }
+   })
+  }
+  function preserveJar(x,y,z){
+   group(x,y,z,0,0,0,()=>{
+    lathe(glass,[[0,0],[91,0],[98,7],[98,136],[89,157],[85,159],[85,184],[77,184],[77,149],[0,111]],84);
+    lathe(jam,[[97,11],[100,17],[100,115],[98,133],[76,141],[0,138]],84);
+    for(let h of [8,18,154,166,175,183])ring(glass,0,0,h,h<140?97:86,4);
+    scatter(68,0,0,72,74,(a,b)=>ball(jam,a,b,139,rand(5,17),rand(6,15),rand(2,14),12,.15));
+    group(-20,5,133,0,-.19,.59,()=>{
+     box(silver,0,0,138,22,7,305,3);
+     ball(silver,0,0,283,20,4,53,24)
+    })
+   })
+  }
+  function breakfast(done,onlyProp=false){
+   start(.657,889,138);
+   if(!onlyProp){
+    room();
+    for(let i=-4;i<=4;i++)box(oak,i*161,0,3,160,1930,9,3);
+    textile(redcloth,-56,-228,11,.07,946,1326);
+    cuttingBoard(-262,504,14,577,518,.3);
+    preserveJar(-233,460,47);
+    dish(153,562,12,185,turq,jade);
+    group(189,567,31,0,0,0,()=>{
+     lathe(glass,[[0,0],[70,0],[78,13],[95,220],[95,232],[91,235],[87,232],[85,200],[0,192]],88);
+     lathe(orange,[[80,16],[94.5,190],[87,199],[0,199]],112);
+     ring(glass,0,0,17,79,2,112);
+     ring(white,0,0,232,93,2);ring(foam,0,0,198,88,3);
+     scatter(80,0,0,87,85,(x,y)=>ball(foam,x,y,199,rand(1,4),rand(1,4),2,7))
+    });
+    for(let i=0;i<7;i++)raspberry(rand(-85,61),rand(340,480),rand(58,89),rand(20,35));
+    dish(5,-23,25,397,milk,navy);
+    group(0,-25,0,-.36,0,0,()=>{
+     crumbs(0,0,333,302,49,350);
+     if(done){toast(false);melt();butterSofa()}
+     for(let i=0;i<4;i++)raspberry(-165+49*i,-277+rand(-20,15),rand(78,96),rand(24,32));
+     basil(-173,-260,91,21,1.86,.14);
+     basil(-161,-263,88,20,.93,.29)
+    });
+    group(127,-522,52,-1.28,.015,0,()=>{
+     group(0,0,0,0,-PI/2,0,()=>lathe(silver,[[0,-273],[10,-271],[15,-255],[17,-227],[8,-102],[9,-24],[12,0],[0,8]],44));
+     grid(silver,54,14,(u,v)=>[51*v*cos(u*TAU),66+81*v*sin(u*TAU),24*v*v-17])
+    });
+    crumbs(-121,-487,196,107,37,133);
+    return shade()
+   }
+   group(0,-25,0,-.36,0,0,()=>toast(true));
+   return shade(true)
+  }
+  function flyingFruit(){
+   start(.888,650,908);
+   cherry(0,0,0,96,true,.44,.65);return shade(true)
+  }
+  function renderSet(name){
+   switch(name){
+    case 'tilt':return baking(false,true);
+    case 'spill':return baking(false);
+    case 'rolls':return baking(true);
+    case 'skillet':return pan(false);
+    case 'splash':return splash();
+    case 'fruit':return flyingFruit();
+    case 'supper':return pan(true);
+    case 'plate':return breakfast(false);
+    case 'charred':return breakfast(false,true);
+    case 'sofa':return breakfast(true)
+   }
+  }
+  return { renderSet,loafXY };
+}
+</script>
+<script>
+"use strict";
+// The same self-contained render functions run on the page and in a local
+// worker. No fetch or importScripts call is needed when opened from disk.
+function cacheFrames(){
+  const {renderSet}=createKitchen(createStudio());
+  self.onmessage=event=>{
+    for(const name of event.data){
+      const bitmap=renderSet(name).transferToImageBitmap();
+      self.postMessage({name,bitmap},[bitmap])
+    }
+  };
+}
+function prepareFrames(pending,accept,fallback){
+  const source=[createStudio.toString(),createKitchen.toString(),cacheFrames.toString(),'cacheFrames();'].join('\n');
+  const url=URL.createObjectURL(new Blob([source],{type:'text/javascript'}));
+  let worker;
+  function release(){
+    URL.revokeObjectURL(url);
+    if(worker)worker.terminate()
+  }
+  try{
+    worker=new Worker(url);
+    worker.onmessage=event=>{
+      const {name,bitmap}=event.data;
+      accept(name,bitmap);
+      if(name===pending[pending.length-1])release()
+    };
+    worker.onerror=event=>{event.preventDefault();release();fallback()};
+    worker.postMessage(pending)
+  }catch(error){release();fallback()}
+}
+</script>
+<script>
+"use strict";
+const studio=createStudio();
+const { PI,TAU,sin,cos,sqrt,abs,floor,max,min,pow,exp,sat,smooth,noise,fb,generator,surface }=studio;
+const {renderSet,loafXY}=createKitchen(studio);
+const stage=document.querySelector('canvas');
+const ctx=stage.getContext('2d',{alpha:false});
+const shots=Object.create(null);
+const order=['tilt','spill','rolls','skillet','fruit','splash','supper','plate','charred','sofa'];
+function plate(name){if(!shots[name])shots[name]=renderSet(name);return shots[name]}
+function img(name){ctx.drawImage(plate(name),-80,-90)}
+function range(a,b,t){return sat((t-a)/(b-a))}
+function ease(a,b,t){return smooth(range(a,b,t))}
+function pulse(a,t){return t<a?0:exp(-10*(t-a))*sin(56*(t-a))}
+function hand(t){return 2.9*sin(13*t+.6)+sin(t*26.7)*1.2+.45*sin(t*51)}
+function camera(scale,roll,x,y){
+ ctx.save();ctx.translate(360+x,640+y);ctx.rotate(roll);ctx.scale(scale,scale);ctx.translate(-360,-640)
+}
+function ellipse(g,x,y,a,b,color,angle=0){
+ g.beginPath();g.ellipse(x,y,a,b,angle,0,TAU);g.fillStyle=color;g.fill()
+}
+function tint(g,x,y,r,stops){
+ let grad=g.createRadialGradient(x,y,0,x,y,r);
+ for(let [a,b] of stops)grad.addColorStop(a,b);
+ return grad
+}
+function flake(rng,base){
+ let c=surface(36,36),g=c.getContext('2d');
+ g.beginPath();
+ for(let i=0;i<12;i++){
+  let r=10+6.8*rng(),a=TAU*i/12;
+  g.lineTo(18+r*cos(a),18+r*sin(a))
+ }
+ g.closePath();g.clip();
+ let f=tint(g,12,11,21,base);
+ g.fillStyle=f;g.fillRect(0,0,36,36);
+ for(let i=0;i<56;i++)ellipse(g,rng()*36,rng()*36,rng()*2,1,rng()>.5?'#fff6de66':'#180a042e');
+ return c
+}
+const grainRand=generator(1792),flakes=[];
+for(let i=0;i<10;i++){
+ let p=i<5?[[0,'#fff'],[.5,'#fff9e7'],[1,'#a98d6b']]:i<8?[[0,'#ffdc7b'],[.43,'#ce6d14'],[1,'#3f1605']]:[[0,'#895027'],[.4,'#482417'],[1,'#180c07']];
+ flakes.push(flake(grainRand,p))
+}
+// Fractal, optically thin billows with a sharp particulate core and a softer edge.
+function vapor(seed){
+ let c=surface(302,302),g=c.getContext('2d'),im=g.createImageData(302,302),d=im.data,rng=generator(seed);
+ for(let y=0,k=0;y<302;y++)for(let x=0;x<302;x++,k+=4){
+  let a=x-151,b=y-151,r=sqrt(a*a+b*b)/150;
+  if(r>1)continue;
+  let u=x*.025+seed,v=y*.025+61;
+  let n=fb(u+1.58*fb(v*.81,u*.76),v+1.3*noise(u,v)),m=fb(u*4,v*4);
+  let f=n*.76+.24*m;
+  let value=205+54*f-28*r+25*m+19*(rng()-.5);
+  d[k]=value+11;d[k+1]=value+4;d[k+2]=value-11;
+  d[k+3]=255*sat((.68-r+.91*(f-.42))*1.49)*sat((f-.17)*2.48)*(rng()*.47+.67)
+ }
+ g.putImageData(im,0,0);return c
+}
+let puffs;
+function cloud(x,y,w,h,a,rot,n){
+ if(!puffs)puffs=[vapor(4),vapor(109),vapor(307),vapor(724)];
+ if(a<=.003)return;
+ ctx.save();ctx.globalAlpha=sat(a);ctx.translate(x,y);ctx.rotate(rot);
+ ctx.drawImage(puffs[n%4],-w/2,-h/2,w,h);ctx.restore()
+}
+function dustBurst(t){
+ const launch=ease(.118,.488,t),fall=max(0,t-.78),k=launch+.22*fall,gravity=fall*fall*417;
+ const fade=launch*(1-ease(1.34,2.2,t)),rng=generator(871);
+ if(fade<=0)return;
+ // Two narrow fans burst in different planes, preserving the silhouette of the bowl.
+ for(let i=0;i<47;i++){
+  let d=rng(),side=i%4===0?1:-1;
+  let a=side<0?-1.42-rng()*.77:-.81-rng()*.5;
+  let v=d*(side<0?478:259)+55;
+  let x=203+v*k*cos(a)+sin(d*18)*48,y=742-v*k*abs(sin(a))+gravity*(.35+.32*d);
+  let r=(67+152*rng())*(.26+k*.85+fall*.24);
+  cloud(x,y,r,r*(1.17+.52*rng()),(side>0?.31:.54)*fade*(1-.43*d),a+1.4+fall*(d-.4),i)
+ }
+ for(let i=0;i<13;i++){
+  let d=rng();cloud(313+310*k*d,799-95*sin(d*PI)*k+gravity*.27,100+rng()*160,60+rng()*113,fade*(.43-.27*d),d-.8,i)
+ }
+ // Ballistic powder. Small grains travel further than the larger lumps.
+ for(let i=0;i<1620;i++){
+  let angle=-.38-2.56*rng(),d=rng(),vx=cos(angle)*(103+368*d);
+  let vy=sin(angle)*(117+541*d),s=.48+pow(rng(),4)*4.95;
+  let x=236+vx*k+(rng()-.5)*130,y=772+vy*k+gravity*(.88+d*.44)+(rng()-.5)*87;
+  let floorY=862+rng()*272;
+  if(y>floorY)y=floorY-abs(44*sin(9*(t-1.44)))*max(0,1-(t-1.33));
+  if(x< -20||x>749||y< -12||y>1322)continue;
+  ctx.globalAlpha=sat((.39+.7*d)*fade);
+  if(s<1.54){ctx.fillStyle=i%5?'#fffcee':'#dfc8a4';ctx.fillRect(x,y,s,s*1.23)}
+  else ctx.drawImage(flakes[i%5],x-s,y-s,2*s,1.8*s)
+ }
+ ctx.globalAlpha=1
+}
+function crumbsAir(t,kind,n,originX,originY,strength){
+ let rng=generator(685),a=range(0,1.21,t);
+ if(a<=0||a>=1)return;
+ ctx.save();
+ for(let i=0;i<n;i++){
+  let dx=(rng()-.5)*2,vy=randParticle(rng,.56,1.33),size=1.6+pow(rng(),3)*8;
+  let x=originX+dx*(128+450*a),y=originY+(rng()-.5)*82+strength*(a*a*1.86-1.67*vy*a);
+  ctx.globalAlpha=sat((1-a)*4);
+  ctx.drawImage(flakes[kind+i%2],x-size,y-size,size*2,size*2.22)
+ }
+ ctx.restore()
+}
+function randParticle(rng,a,b){return a+(b-a)*rng()}
+function steam(t,x,y,opacity,wide){
+ for(let i=0;i<16;i++){
+  let p=(i*.3819+t*.63)%1;
+  let w=71+118*p;
+  cloud(x+sin(i*16.78)*wide+sin(i*5+t*3)*p*63,y-350*p,w,w*1.67,opacity*sin(p*PI),sin(t*4+i)*.48,i)
+ }
+}
+function baker(t){
+ if(t<2.26){
+  let hit=pulse(.355,t)+.33*pulse(.88,t);
+  let f=ease(.03,.419,t),drop=ease(.86,1.59,t);
+  if(t<.258){
+   let p=range(0,.258,t);
+   camera(1.063+.255*p*p,.14-.36*p*p,-36+32*p,22+105*p*p)
+  }else if(t<1.69){
+   let push=ease(.258,.439,t);
+   camera(1.214-.189*push+.086*drop+.021*hit,-.153+.086*f+.053*drop+.016*hit,
+    -17*(1-f)+hand(t)*.56+8*hit,72*(1-f)-38*drop+13*hit);
+  }else{
+   camera(1.41+.23*ease(1.69,2.18,t),.121+hand(t)*.004,68,-197+19*sin(5*t))
+  }
+  img(t<.258?'tilt':'spill');dustBurst(t);
+  ctx.restore()
+ }else{
+  let p=t-2.26,hit=pulse(0,p),q=ease(0,.25,p);
+  if(p<1.08)camera(1.356-.27*q+.13*p,.127-.041*p+.022*hit,19*hit,-36+34*hit);
+  else camera(1.68+.25*ease(1.08,1.75,p),-.168,-92-25*sin(8*p),-133+35*sin(7*p));
+  img('rolls');steam(t,354,667,.096,201);steam(t,435,926,.052,189);
+  crumbsAir(p,5,139,360,751,458);
+  ctx.restore()
+ }
+}
+function makeDrop(type){
+ let c=surface(56,56),g=c.getContext('2d');
+ const s=type===0?[[0,'#ff8c40'],[.26,'#ff4813'],[.56,'#d81805'],[.85,'#850b03'],[1,'#e63809']]:
+ type===1?[[0,'#cf771616'],[.6,'#d0781755'],[.87,'#8d460b9b'],[1,'#fff0aff9']]:
+ [[0,'#fff395'],[.51,'#ffcf3c'],[.83,'#d88112'],[1,'#fff0ba']];
+ ellipse(g,28,28,26,26,tint(g,23,22,32,s));
+ ellipse(g,17,14,7,3.7,'#fffff6ea',-.67);ellipse(g,9,22,1.7,2.3,'#fff9dbde');
+ ellipse(g,41,44,5,1.8,'#ffda897e',-.65);
+ return c
+}
+const drops=[makeDrop(0),makeDrop(1),makeDrop(2)];
+function fizzy(t){
+ let rng=generator(7661);
+ for(let i=0;i<178;i++){
+  let a=rng()*TAU,d=.86+rng()*.48,p=(rng()+t*(.68+1.45*rng()))%1;
+  let x=277+cos(a)*d*126,y=785+sin(a)*89*d+.16*(x-277);
+  let r=(3+pow(rng(),2)*10)*sqrt(p);
+  if(i%5===1){
+   y-=p*(1-p)*251;x+=p*56*cos(a);
+   r*=.61
+  }
+  if(p<.91)ctx.drawImage(drops[1],x-r,y-r,2*r,2*r);
+  else{
+   ctx.globalAlpha=sat((1-p)*9);
+   ellipse(ctx,x,y,r*1.17,r*.84,'#fff5bc9d');
+   ctx.globalAlpha=1
+  }
+ }
+}
+function tomatoFlight(t){
+ if(t<4.79||t>5.52)return;
+ let p=range(4.79,5.52,t);
+ ctx.save();
+ ctx.translate(208+194*p,99+p*p*555);ctx.rotate(2.38*p-1.8);ctx.scale(1-.42*p,1-.43*p-.31*sin(p*PI));
+ ctx.drawImage(plate('fruit'),-440,-740);
+ ctx.restore()
+}
+function cascade(t){
+ if(t<5.37||t>6.93)return;
+ let p=ease(5.37,5.82,t),q=range(6.17,6.93,t),h=sat(p-1.25*q*q);
+ if(h<.01)return;
+ let w=.42+.58*p+.21*q,k=h*(1+.095*q);
+ ctx.save();
+ ctx.translate(360+29*q,643+103*q*q);ctx.scale(w,k);ctx.translate(-360,-643);
+ ctx.globalAlpha=sat(h*4);
+ img('splash');ctx.restore();
+ const rng=generator(7621);
+ for(let i=0;i<82;i++){
+  let speed=rng(),u=rng()-.5,v=rng(),a=pow(rng(),2);
+  let x=359+u*914*(.39+.61*p+.43*q),y=672-(115+v*431)*p+(speed-.5)*147+783*q*q;
+  if(x< -60||x>780)continue;
+  let r=1.72+a*(u<-.31||u>.31?16:8);
+  ctx.save();ctx.translate(x,y);ctx.rotate(.95*u+q*1.2);
+  ctx.globalAlpha=sat(h*5);ctx.drawImage(drops[0],-r,-r*(1+speed),2*r,2*r*(1+speed));
+  ctx.restore()
+ }
+}
+function cook(t){
+ if(t<6.925){
+  let hit=pulse(5.407,t)+.37*pulse(6.355,t);
+  if(t<4.87){
+   let p=t-4,zoom=ease(0,.32,p);
+   camera(1.24+.59*zoom+.09*p,.05-.15*zoom+hand(t)*.003,92*zoom+17*sin(p*6),-209*zoom+hand(t))
+  }else{
+   let p=ease(4.87,5.39,t),b=ease(5.39,5.76,t),f=ease(6.2,6.91,t);
+   camera(1.39-.186*p-.19*b+f*.13+.023*hit,.162-.085*p-.028*b-.11*f+.018*hit,
+    -42+43*p+hit*15+hand(t)*.45,-75+91*p+hit*23-26*f)
+  }
+  img('skillet');fizzy(t<5.83?t:t<6.15?5.83:t-.32);steam(t,269,711,.036,134);
+  tomatoFlight(t);cascade(t);
+  ctx.restore()
+ }else{
+  let p=t-6.925,h=pulse(0,p);
+  camera(1.38-.26*ease(0,.33,p)+.24*p,-.137+.17*p+.024*h,19*h,-66+28*h);
+  img('supper');crumbsAir(p,1,145,365,662,359);steam(t,343,726,.091,225);
+  ctx.restore()
+ }
+}
+function charred(t){
+ let p=t-8,apex=range(0,1.08,p),height=4*apex*(1-apex),
+ bounce=max(0,p-1.08),hop=abs(sin(bounce*17))*88*exp(-bounce*5);
+ let shake=pulse(1.08,p);
+ camera(1.147-.116*height+.167*bounce,-.083+.165*apex+.021*shake,hand(t)*1.45,-61+55*height+shake*31);
+ img('plate');
+ let lift=height*413+hop;
+ ctx.save();
+ ctx.translate(378+lift*.18,843-87*height);ctx.rotate(.18-.61*height);
+ ctx.globalAlpha=.46-.22*height;
+ ctx.beginPath();
+ for(let i=0;i<108;i++){
+  const [x,y]=loafXY(i*TAU/108,1-.086*height);
+  ctx.lineTo(x,-y*(.61-.26*sin(apex*TAU)**2))
+ }
+ ctx.closePath();ctx.fillStyle='#341c12';ctx.fill();
+ ctx.restore();
+ ctx.save();
+ ctx.translate(360+56*sin(apex*TAU),809-lift);
+ ctx.rotate(-.86*height+.05*shake);
+ ctx.scale(1+.087*height,1-.57*sin(apex*TAU)**2+.055*shake);
+ ctx.translate(-360,-809);img('charred');
+ steam(t*1.56,331,724,.22,174);
+ ctx.restore();
+ crumbsAir(p-.09,8,85,369,694,672);
+ crumbsAir(bounce,8,96,336,881,327);
+ ctx.restore()
+}
+function glints(t){
+ let rng=generator(8923);
+ for(let k=0;k<22;k++){
+  let a=rng()*TAU,d=rng(),f=(.5+.5*cos(t*6.2+11*k))**7;
+  let x=360+199*cos(a)+40*sin(a),y=792+87*sin(a)+39*cos(a);
+  ctx.globalAlpha=f*.85;
+  ellipse(ctx,x,y,1.3+d*3,1.35,'#fffde9',a*.5)
+ }
+ ctx.globalAlpha=1
+}
+function toastShot(t){
+ if(t<9.642){charred(t);return}
+ let p=t-9.642,shake=pulse(.28,p),lock=ease(0,.475,p);
+ if(t<11.33){
+  camera(1.32-.25*lock+.033*shake-.025*ease(.6,1,p),
+   .146-.217*lock+shake*.024,20*(1-lock)+8*shake+hand(t)*.31,-85+53*lock+21*shake)
+ }else{
+  let f=ease(11.33,12,t);
+  camera(1.41+.23*f,.04+.069*f,6-36*f,-122-58*f)
+ }
+ img('sofa');glints(t);
+ crumbsAir(p,5,83,353,844,308);
+ // Trace the front lip of the loaf in precisely the same projection as the set.
+ for(let [a,w,h,lag] of [[4.28,16,104,.04],[4.55,8,51,.07],[4.78,20,110,.32],[4.91,9,71,.61],[5.57,14,96,.8]]){
+  let [x,y]=loafXY(a,1),dx=x*cos(.36)+(y-3)*sin(.36),dy=-x*sin(.36)+(y-3)*cos(.36)-25;
+  let q=range(lag,lag+1.48,p),d=(112-h)*q*q;
+  let xx=360+dx,yy=889-sin(.657)*dy-(154-h)*cos(.657);
+  let r=w*(.32+.49*q);
+  if(d>1){
+   ctx.lineCap='round';ctx.beginPath();ctx.moveTo(xx,yy);
+   ctx.quadraticCurveTo(xx+1,yy+.47*d,xx-.3,yy+.75*d);
+   ctx.lineWidth=r*1.28;ctx.strokeStyle='#ffc537';ctx.stroke();
+   ctx.lineWidth=max(.8,r*.17);ctx.strokeStyle='#fff3a5';ctx.stroke()
+  }
+  ctx.drawImage(drops[2],xx-r,yy+.75*d-1.1*r,2*r,2.2*r)
+ }
+ ctx.restore()
+}
+const vignette=ctx.createRadialGradient(363,674,193,365,666,791);
+vignette.addColorStop(0,'rgba(26,13,8,0)');vignette.addColorStop(.63,'rgba(26,13,8,.047)');vignette.addColorStop(1,'rgba(14,8,9,.31)');
+const film=surface(226,233);
+{
+ let g=film.getContext('2d'),im=g.createImageData(226,233);
+ for(let i=0;i<im.data.length;i+=4){
+  let c=grainRand()>.49?255:0;
+  im.data[i]=im.data[i+1]=im.data[i+2]=c;im.data[i+3]=floor(grainRand()*11)
+ }
+ g.putImageData(im,0,0)
+}
+const filmPattern=ctx.createPattern(film,'repeat');
+function draw(seconds){
+ let t=(seconds%12+12)%12;
+ ctx.setTransform(1,0,0,1,0,0);
+ ctx.globalAlpha=1;ctx.fillStyle='#271911';ctx.fillRect(0,0,720,1280);
+ if(t<4)baker(t);else if(t<8)cook(t);else toastShot(t);
+ ctx.fillStyle=vignette;ctx.fillRect(0,0,720,1280);
+ for(let t0 of [.386,2.26,4,5.58,6.925,8,9.642,10.04,11.33]){
+  let k=t-t0;
+  if(k>=0&&k<.116){
+   ctx.globalAlpha=.29*(1-k/.116)**3;
+   ctx.fillStyle='#fff7e3';ctx.fillRect(0,0,720,1280);ctx.globalAlpha=1
+  }
+ }
+ let x=floor(t*24)*47%226,y=floor(t*24)*97%233;
+ ctx.save();ctx.translate(-x,-y);ctx.fillStyle=filmPattern;ctx.fillRect(0,0,961,1515);ctx.restore()
+}
+// The supplied clocks still own RAF. For fixed times paint just the requested instant.
+const rawTime=(new URLSearchParams(location.search).get('t')||'').trim();
+const seekTime=parseFloat(rawTime);
+const reduced=!rawTime&&window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches;
+function play(){
+ let startTime;
+ function tick(now){
+  if(startTime===undefined)startTime=now;
+  draw((now-startTime)*.001);requestAnimationFrame(tick)
+ }
+ requestAnimationFrame(tick)
+}
+function prepare(){
+ draw(0);
+ const pending=order.filter(n=>!shots[n]);
+ let begun=false;
+ function ready(){if(begun)return;begun=true;play()}
+ function fallback(){
+  let i=0;
+  function bake(){if(i===pending.length)return ready();plate(pending[i++]);setTimeout(bake,1)}
+  setTimeout(bake,1)
+ }
+ if(!window.Worker||!window.OffscreenCanvas){fallback();return}
+ prepareFrames(pending,(name,bitmap)=>{
+  if(shots[name])bitmap.close();
+  else shots[name]=bitmap;
+  if(shots.tilt&&shots.spill)ready()
+ },fallback)
+}
+if((Number.isFinite(seekTime)&&seekTime>=0)||reduced){
+ const target=reduced?Number(document.documentElement.dataset.reducedMotionT):seekTime;
+ requestAnimationFrame(()=>draw(target))
+}else prepare()
+</script>
+</body>
+</html>
