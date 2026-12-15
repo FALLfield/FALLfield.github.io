@@ -1,0 +1,522 @@
+<!doctype html>
+<html lang="zh-Hans" data-reduced-motion-t="6">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>FA-105</title>
+  <style>
+    * { margin: 0 }
+    body {
+      display: grid;
+      place-items: center;
+      height: 100vh;
+      height: 100dvh;
+      overflow: hidden;
+      overscroll-behavior: none;
+      background: #020819;
+    }
+    canvas {
+      display: block;
+      width: min(100vw, 56.25vh);
+      width: min(100vw, 56.25dvh);
+      height: auto;
+      aspect-ratio: 9 / 16;
+      touch-action: none;
+      user-select: none;
+      -webkit-user-select: none;
+      -webkit-tap-highlight-color: transparent;
+    }
+    canvas.ready { cursor: pointer }
+  </style>
+</head>
+<body>
+  <canvas width="1080" height="1920" aria-label="请、轻、放。放字落稳后可点击、向下滚动或向上滑动来压弯签收线。"></canvas>
+  <script>
+/* FallArt 约定：URL 参数 ?t=<秒> 跳到该时间点并暂停；?t= 不带值或没有该参数时正常播放。
+   做法：接管 performance.now 与 requestAnimationFrame，用虚拟时钟从 0 快进到 t（不改 demo 自身逻辑）。 */
+(function () {
+  var q = new URLSearchParams(location.search);
+  if (!q.has('t')) return;
+  var raw = (q.get('t') || '').trim();
+  if (raw === '') return;
+  var target = parseFloat(raw);
+  if (!isFinite(target) || target < 0) return;
+  var STEP = 1000 / 30, targetMs = target * 1000;
+  var vnow = 0, frozen = false, cbs = new Map(), nextId = 1;
+  var nativeRAF = window.requestAnimationFrame.bind(window);
+  performance.now = function () { return vnow; };
+  if (window.Date) { var base = Date.now(); Date.now = function () { return base + vnow; }; }
+  window.requestAnimationFrame = function (cb) { var id = nextId++; cbs.set(id, cb); return id; };
+  window.cancelAnimationFrame = function (id) { cbs.delete(id); };
+  function runFrame() { var list = Array.from(cbs.values()); cbs.clear(); list.forEach(function (cb) { try { cb(vnow); } catch (e) { console.error(e); } }); }
+  function advance() {
+    if (vnow >= targetMs) { frozen = true; runFrame(); return; }
+    vnow = Math.min(targetMs, vnow + STEP);
+    runFrame();
+    setTimeout(advance, 0);
+  }
+  function start() { setTimeout(advance, 0); }
+  if (document.readyState === 'complete') start(); else window.addEventListener('load', start);
+})();
+</script>
+  <script>
+/* FallArt 约定：响应 prefers-reduced-motion。
+   系统开启「减弱动效」时：demo 停在代表帧（data-reduced-motion-t，默认 6 秒）并暂停；未开启时不改变 demo 行为。
+   做法与 seek.js 相同：接管 performance.now / requestAnimationFrame，用虚拟时钟从 0 快进到代表帧后冻结。
+   若 URL 带 ?t=<秒>（seek.js 接管），本脚本不介入。 */
+(function () {
+  var q = new URLSearchParams(location.search);
+  if (q.has('t') && (q.get('t') || '').trim() !== '') return;
+  var mq = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+  if (!mq || !mq.matches) return;
+  var attr = document.documentElement.getAttribute('data-reduced-motion-t');
+  var target = parseFloat(attr);
+  if (!isFinite(target) || target < 0) target = 6;
+  var STEP = 1000 / 30, targetMs = target * 1000;
+  var vnow = 0, cbs = new Map(), nextId = 1;
+  performance.now = function () { return vnow; };
+  window.requestAnimationFrame = function (cb) { var id = nextId++; cbs.set(id, cb); return id; };
+  window.cancelAnimationFrame = function (id) { cbs.delete(id); };
+  function runFrame() { var list = Array.from(cbs.values()); cbs.clear(); list.forEach(function (cb) { try { cb(vnow); } catch (e) { console.error(e); } }); }
+  function markPausedUI() {
+    // 统一把播放控件显示成暂停态（各 demo 的控件写法不同，这里按常见约定逐一设置）
+    try {
+      document.body.classList.add('paused');
+      var btns = document.querySelectorAll('#play, #playback, .play-toggle');
+      btns.forEach(function (b) {
+        b.classList.add('paused');
+        b.setAttribute('data-paused', 'true');
+        var zh = /[\u4e00-\u9fff]/.test(b.getAttribute('aria-label') || '');
+        var lab = zh ? '继续播放' : 'Play';
+        b.setAttribute('aria-label', lab); b.title = lab;
+      });
+      document.querySelectorAll('#status, .status, #live-label, #play-label').forEach(function (el) {
+        el.setAttribute('data-paused', '');
+        var leaf = el.children.length ? el.lastElementChild : el;
+        var t = (leaf.textContent || '').trim();
+        if (/^(Playing|Live|PLAYING)$/i.test(t)) leaf.textContent = 'Paused';
+        else if (/^(Pause|PAUSE)$/.test(t)) leaf.textContent = 'Still';
+      });
+    } catch (e) { console.error(e); }
+  }
+  function advance() {
+    if (vnow >= targetMs) { runFrame(); document.documentElement.setAttribute('data-reduced-motion', 'frozen'); markPausedUI(); return; }
+    vnow = Math.min(targetMs, vnow + STEP);
+    runFrame();
+    setTimeout(advance, 0);
+  }
+  function start() { setTimeout(advance, 0); }
+  if (document.readyState === 'complete') start(); else window.addEventListener('load', start);
+})();
+</script>
+  <script>
+(() => {
+  'use strict';
+
+  const canvas = document.querySelector('canvas');
+  const ctx = canvas.getContext('2d', { alpha: false });
+  const W = 1080, H = 1920, CX = W / 2;
+  const PERIOD = 12;
+  const BASE = 1440, HALF_LINE = 410, FOOT = 976;
+  const PAPER = '#FFF9E9';
+
+  // 千格字身。两边分别刻版，封闭的反白孔用奇偶规则切出。
+  function bluePlate(extra = 0) {
+    return new Path2D(`
+      M 572 ${22 - extra} H 716 V ${74 - extra} H 958 V 173 H 716 V 216 H 934 V 304
+      H 716 V 347 H 982 V 449 H 309 V 347 H 572 V 304 H 354 V 216
+      H 572 V 173 H 330 V ${74 - extra} H 572 Z
+      M 361 976 V 490 H 835 Q 932 490 932 587 V 850 Q 932 976 805 976
+      H 654 L 632 884 H 756 Q 790 884 790 852 V 842 H 503 V 976 Z
+      M 503 580 V 636 H 790 V 580 Z
+      M 503 711 V 767 H 790 V 711 Z`);
+  }
+
+  const qing = [
+    new Path2D(`
+      M 58 111 L 153 20 Q 247 78 299 151 L 198 251 Q 142 172 58 111 Z
+      M 22 303 H 245 V 702 L 305 656 L 334 800 L 136 958 L 60 843
+      Q 99 815 99 762 V 441 H 22 Z`),
+    bluePlate()
+  ];
+
+  const light = [
+    new Path2D(`
+      M 169 20 L 310 42 L 281 137 H 431 V 268 H 222
+      Q 187 370 137 462 H 226 V 325 H 363 V 462 H 429 V 586
+      H 363 V 659 L 448 645 V 778 L 363 793 V 976 H 226 V 816
+      L 32 849 L 12 711 L 226 680 V 586 H 50 L 14 478
+      Q 70 376 95 268 H 26 V 137 H 138 Z`),
+    new Path2D(`
+      M 478 61 H 953 V 182 Q 901 261 824 323 Q 923 361 989 406
+      L 912 527 Q 819 457 706 412 Q 618 479 506 526
+      L 438 409 Q 645 324 764 193 H 478 Z
+      M 491 571 H 942 V 699 H 792 V 820 H 982 V 953
+      H 416 V 820 H 643 V 699 H 491 Z`)
+  ];
+
+  // 放。每段依次给出控制点、终点。落脚处保留三个尖角和一个钩底。
+  const fangCuts = [
+    [
+      [[128, 48], [273, 12], [313, 76, 328, 128], [187, 165], [161, 102, 128, 48]],
+      [[25, 199], [448, 199], [448, 334], [237, 334], [237, 410], [447, 410],
+       [447, 554, 440, 780, 421, 865], [406, 976, 290, 976], [222, 976],
+       [201, 840], [255, 840], [282, 840, 289, 804], [299, 735, 306, 628, 306, 542],
+       [233, 542], [224, 734, 186, 878, 114, 976], [6, 884],
+       [79, 769, 96, 656, 96, 397], [96, 334], [25, 334]]
+    ],
+    [
+      [[610, 16], [754, 43], [737, 122, 716, 184], [979, 184], [979, 321],
+       [933, 321], [919, 489, 879, 619, 805, 726], [881, 798, 994, 848],
+       [916, 976], [795, 918, 712, 836], [632, 916, 526, 976], [456, 846],
+       [558, 798, 622, 724], [567, 630, 539, 484], [524, 504], [455, 377],
+       [559, 249, 610, 16]],
+      [[662, 321], [622, 395], [654, 526, 715, 610], [769, 516, 791, 321]]
+    ]
+  ];
+
+  // 与签收线共享抛物线的曲率，越往字顶，弯曲量越小。
+  function cutFang(curve) {
+    return fangCuts.map(contours => {
+      const path = new Path2D();
+      for (const contour of contours) {
+        contour.forEach((points, index) => {
+          const p = points.map((v, i) => i % 2 === 0 ? v :
+            v - curve * ((points[i - 1] - 500) * v / FOOT) ** 2);
+          if (index === 0) path.moveTo(...p);
+          else if (p.length === 2) path.lineTo(...p);
+          else if (p.length === 4) path.quadraticCurveTo(...p);
+          else path.bezierCurveTo(...p);
+        });
+        path.closePath();
+      }
+      return path;
+    });
+  }
+  const flatFang = cutFang(0);
+
+  // 从纸白向外排。间距为累计比例，换字时改变两组油墨的占比。
+  const citrus = [
+    [PAPER, 0], ['#CAFF42', .16], ['#48F475', .34],
+    ['#FF9721', .57], ['#FF5320', .80], ['#C92E1B', 1]
+  ];
+  const lime = [
+    [PAPER, 0], ['#D0FF38', .24], ['#86FA32', .48],
+    ['#28E585', .68], ['#FF761E', .85], ['#DE361B', 1]
+  ];
+  const vermilion = [
+    [PAPER, 0], ['#B2FF24', .14], ['#37F16E', .29],
+    ['#FFAC27', .50], ['#FF5A19', .78], ['#EB3219', 1]
+  ];
+
+  const clamp = n => Math.min(1, Math.max(0, n));
+  function smooth(a, b, t) {
+    const u = clamp((t - a) / (b - a));
+    return u * u * (3 - 2 * u);
+  }
+
+  // 位移为正时，五块色版在字面上方。完全套准时只画白版，避免边缘染色。
+  function print(paths, inks, poses, origin) {
+    const count = poses.some(p => Math.abs(p.trail) > .25) ? 6 : 1;
+    for (let i = count - 1; i >= 0; --i) {
+      const [color, offset] = inks[i];
+      ctx.fillStyle = color;
+      for (let j = 0; j < 2; ++j) {
+        const p = poses[j];
+        if (i && Math.abs(p.trail) <= .25) continue;
+        // 青的横缝最窄只有 41 格。内沿错开至多 26 格，余量留给外沿。
+        let path = paths[j];
+        let shift = offset * p.trail;
+        if (i && path === qing[1] && p.trail > .026 * p.h) {
+          shift = offset * .026 * p.h;
+          path = bluePlate((offset * p.trail - shift) * 1000 / p.h);
+        }
+        ctx.save();
+        ctx.translate(p.x, p.y - shift);
+        ctx.scale(p.w / 1000, p.h / 1000);
+        ctx.translate(-500, -origin);
+        ctx.fill(path, 'evenodd');
+        ctx.restore();
+      }
+    }
+  }
+
+  const first = {
+    paths: qing, inks: citrus, x: 528, y: 900, enter: -.32, stop: 2.32, power: 4,
+    small: 468, large: 672, grow: 0, full: 2.26, close: .04, tail: 112,
+    exit: 3.10, end: 4.12, lead: 0
+  };
+  const second = {
+    paths: light, inks: lime, x: 540, y: 940, enter: 3.50, stop: 6.94, power: 3,
+    small: 462, large: 812, grow: 3.99, full: 6.44, close: 4.58, tail: 122,
+    exit: 7.32, end: 8.28, lead: 1
+  };
+  const STAGGER = .062;
+  function entryTime(t, start, delay) {
+    return t - delay * (1 - smooth(.12, .78, t - start));
+  }
+
+  function rollPose(spec, t, half) {
+    const lag = half === spec.lead ? 0 : STAGGER;
+    const local = entryTime(t, spec.enter, lag);
+    const fall = clamp((local - spec.enter) / (spec.stop - spec.enter));
+    const out = clamp((t - lag - spec.exit) / (spec.end - spec.exit));
+    const w = spec.small + (spec.large - spec.small) * smooth(spec.grow, spec.full, t)
+      - 152 * out ** 2;
+    const y = spec.y - (spec.y + 288) * (1 - fall) ** spec.power
+      + (BASE - spec.y + spec.large / 2 + 240) * out ** 3;
+    const trail = spec.tail * (1 - smooth(spec.close, spec.stop - .12, local))
+      + 136 * out ** 2;
+    return { x: spec.x, y, w, h: w, trail };
+  }
+
+  function roll(spec, t) {
+    if (t < spec.enter || t > spec.end + STAGGER) return;
+    print(spec.paths, spec.inks, [rollPose(spec, t, 0), rollPose(spec, t, 1)], 500);
+  }
+
+  function grid(t) {
+    ctx.fillStyle = '#060E23';
+    ctx.fillRect(0, 0, W, H);
+    const phase = t / PERIOD;
+    const dy = 360 * phase + 12 * Math.sin(6 * Math.PI * phase);
+    const dx = 120 * phase;
+    for (const [step, ink, weight] of [[15, '#0E1E3B', 1.25], [120, '#132648', 1.6]]) {
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = weight;
+      ctx.beginPath();
+      for (let x = dx % step - step; x < W + step; x += step) {
+        ctx.moveTo(x, 0);
+        ctx.lineTo(x, H);
+      }
+      for (let y = dy % step - step; y < H + step; y += step) {
+        ctx.moveTo(0, y);
+        ctx.lineTo(W, y);
+      }
+      ctx.stroke();
+    }
+  }
+
+  function baseline(sag) {
+    ctx.quadraticCurveTo(CX, BASE + 2 * sag, CX + HALF_LINE, BASE);
+  }
+
+  function signature(sag) {
+    ctx.strokeStyle = PAPER;
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.moveTo(CX - HALF_LINE, BASE);
+    baseline(sag);
+    ctx.stroke();
+    // 纸面左端的一枚小签字叉。
+    ctx.lineWidth = 8;
+    ctx.beginPath();
+    ctx.moveTo(133, BASE - 51);
+    ctx.lineTo(161, BASE - 23);
+    ctx.moveTo(133, BASE - 23);
+    ctx.lineTo(161, BASE - 51);
+    ctx.stroke();
+  }
+
+  const ARRIVE = 7.58, CONTACT = 9.36, AUTO = 10.50, EXIT = 11.78;
+  const DEPTH = 120;
+
+  // 两次自由飞行。抛物线顶点速度为零，印边也恰好收尽。
+  function flight(u, height, ink, recoil) {
+    const velocity = 2 * u - 1;
+    return {
+      lift: 4 * height * u * (1 - u),
+      sag: -recoil * Math.sin(4 * Math.PI * u) * (1 - u) ** 3,
+      squeeze: 0,
+      trail: ink * velocity
+    };
+  }
+
+  function reaction(d) {
+    let sag = 0, squeeze = 0, trail = 0;
+    if (d >= 0 && d < .32) {
+      squeeze = smooth(0, .30, d);
+      sag = DEPTH * squeeze;
+      trail = 78 * smooth(.015, .27, d) * (1 - smooth(.30, .32, d));
+    } else if (d >= .32 && d < .408) {
+      const u = (d - .32) / .088;
+      squeeze = 1 - u * u;
+      sag = DEPTH * squeeze;
+      trail = -108 * u;
+    } else if (d >= .408 && d < .768) {
+      return flight((d - .408) / .36, 248, 108, 24);
+    } else if (d >= .768 && d < .83) {
+      const u = (d - .768) / .062;
+      sag = 21 * Math.sin(Math.PI * u);
+      squeeze = sag / 64;
+      trail = 108 * (1 - smooth(0, .5, u)) - 36 * smooth(.5, 1, u);
+    } else if (d >= .83 && d < .97) {
+      return flight((d - .83) / .14, 35, 36, 5);
+    } else if (d >= .97 && d < 1.04) {
+      const u = (d - .97) / .07;
+      sag = 5 * Math.sin(Math.PI * u) * (1 - u);
+      squeeze = sag / 50;
+      trail = 36 * (1 - smooth(0, .32, u));
+    }
+    return { lift: 0, sag, squeeze, trail };
+  }
+
+  function landing(t, kick) {
+    if (t < ARRIVE) return null;
+    if (t < CONTACT) {
+      const w = 436 + 158 * smooth(7.93, CONTACT, t);
+      const poses = [0, STAGGER].map(delay => {
+        const local = entryTime(t, ARRIVE, delay);
+        const fall = clamp((local - ARRIVE) / (CONTACT - ARRIVE));
+        const y = BASE - (BASE + 36) * (1 - fall) ** 2.7;
+        const trail = 116 * (1 - smooth(7.94, CONTACT - .09, local));
+        return { x: CX, y, w, h: w, trail };
+      });
+      return { poses, paths: flatFang, sag: 0 };
+    }
+
+    const { sag, lift, squeeze, trail } = reaction(t - kick);
+    const out = clamp((t - EXIT) / (PERIOD - EXIT)) ** 2;
+    const w = 594 + 72 * squeeze - 96 * out;
+    const h = 594 - 108 * squeeze - 96 * out;
+    const y = BASE + (lift > 0 ? -lift : sag) + 786 * out;
+    const pose = { x: CX, y, w, h, trail: trail + 118 * out };
+    const curve = lift > 0 ? 0 : sag * (w / 1000 / HALF_LINE) ** 2 / (h / 1000);
+    return { poses: [pose, pose], paths: curve ? cutFang(curve) : flatFang, sag };
+  }
+
+  function draw(t, kick) {
+    grid(t);
+    const last = landing(t, kick);
+    const sag = last ? last.sag : 0;
+
+    // 纸边掩去穿过签收线的部分，接力入场的“请”跨过循环接点。
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(0, BASE);
+    ctx.lineTo(CX - HALF_LINE, BASE);
+    baseline(sag);
+    ctx.lineTo(W, BASE);
+    ctx.lineTo(W, 0);
+    ctx.lineTo(0, 0);
+    ctx.closePath();
+    ctx.clip();
+    roll(first, t >= PERIOD + first.enter ? t - PERIOD : t);
+    roll(second, t);
+    if (last) print(last.paths, vermilion, last.poses, FOOT);
+    ctx.restore();
+    signature(sag);
+  }
+
+  const rawTime = (new URLSearchParams(location.search).get('t') || '').trim();
+  const fixed = rawTime ? Number.isFinite(parseFloat(rawTime)) && parseFloat(rawTime) >= 0
+    : window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  const epoch = performance.now();
+  let cycle = -1, manual = false, kick = Infinity;
+  let drag = null, skipClick = false, wheel = 0, wheelTime = -Infinity;
+
+  function clock(now) {
+    const elapsed = Math.max(0, now - epoch);
+    const periodMs = 1000 * PERIOD;
+    const round = Math.floor(elapsed / periodMs);
+    if (round !== cycle) {
+      cycle = round;
+      manual = false;
+      kick = Infinity;
+      drag = null;
+      skipClick = false;
+      wheel = 0;
+      wheelTime = -Infinity;
+    }
+    return (elapsed % periodMs) / 1000;
+  }
+
+  // 轻划接管本轮，允许在同一轮内补划。保留足够时间完成回落。
+  function ready(t) {
+    return !fixed && t >= CONTACT && t < (manual ? 10.62 : AUTO) && kick === Infinity;
+  }
+
+  function trigger(t) {
+    if (!ready(t)) return;
+    manual = true;
+    kick = t;
+    drag = null;
+  }
+
+  function onWheel(e) {
+    if (e.ctrlKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
+    const now = performance.now();
+    const t = clock(now);
+    if (!ready(t)) return;
+    e.preventDefault();
+    if (now - wheelTime > 220 || e.deltaY <= 0) wheel = 0;
+    wheelTime = now;
+    const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? canvas.clientHeight : 1;
+    wheel += Math.max(0, e.deltaY) * unit;
+    if (wheel > 6) manual = true;
+    if (wheel >= 80) trigger(t);
+  }
+
+  function startDrag(e) {
+    if (!e.isPrimary || e.button !== 0) return;
+    skipClick = !ready(clock(performance.now()));
+    if (skipClick) return;
+    drag = { id: e.pointerId, x: e.clientX, y: e.clientY };
+    canvas.setPointerCapture(e.pointerId);
+  }
+
+  function measureDrag(e) {
+    const t = clock(performance.now());
+    if (!drag || e.pointerId !== drag.id || !ready(t)) return;
+    const dy = drag.y - e.clientY, dx = Math.abs(drag.x - e.clientX);
+    if (Math.hypot(dx, dy) > 6) skipClick = true;
+    if (dy > 6 && dy > dx) manual = true;
+    if (dy >= 48 && dy > dx) trigger(t);
+  }
+
+  if (!fixed) {
+    window.addEventListener('wheel', onWheel, { passive: false });
+    canvas.addEventListener('pointerdown', startDrag);
+    canvas.addEventListener('pointermove', measureDrag);
+    canvas.addEventListener('pointerup', e => {
+      measureDrag(e);
+      if (drag?.id === e.pointerId) drag = null;
+    });
+    canvas.addEventListener('pointercancel', e => {
+      if (drag?.id === e.pointerId) {
+        drag = null;
+        skipClick = true;
+      }
+    });
+    canvas.addEventListener('click', () => {
+      if (!skipClick) trigger(clock(performance.now()));
+    });
+  }
+
+  function paint(now) {
+    const t = clock(now);
+    canvas.classList.toggle('ready', ready(t));
+    draw(t, manual ? kick : AUTO);
+  }
+
+  function resize() {
+    const unit = Math.ceil(canvas.clientWidth * (window.devicePixelRatio || 1) / 9);
+    const scale = Math.max(120, Math.min(unit, 240));
+    canvas.width = 9 * scale;
+    canvas.height = 16 * scale;
+    ctx.setTransform(scale / 120, 0, 0, scale / 120, 0, 0);
+    paint(performance.now());
+  }
+
+  function frame(now) {
+    paint(now);
+    requestAnimationFrame(frame);
+  }
+
+  window.addEventListener('resize', resize);
+  resize();
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>

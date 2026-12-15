@@ -1,0 +1,804 @@
+<!doctype html>
+<html lang="zh-Hans" data-reduced-motion-t="4.5">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>晾衣绳上的三次搬家</title>
+  <style>
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body {
+  display: grid;
+  place-items: center;
+  background: #ececec;
+  overflow: hidden;
+}
+main {
+  width: min(100vw, 56.25vh);
+  aspect-ratio: 9 / 16;
+  overflow: hidden;
+}
+canvas { display: block; width: 100%; height: 100%; }
+</style>
+</head>
+<body>
+  <main>
+    <canvas width="1080" height="1920" aria-label="晾衣绳上的三次搬家，2011 年的小锅、2015 年的两只碗和 2022 年的圆桌。"></canvas>
+  </main>
+  <script>
+/* FallArt 约定：URL 参数 ?t=<秒> 跳到该时间点并暂停；?t= 不带值或没有该参数时正常播放。
+   做法：接管 performance.now 与 requestAnimationFrame，用虚拟时钟从 0 快进到 t（不改 demo 自身逻辑）。 */
+(function () {
+  var q = new URLSearchParams(location.search);
+  if (!q.has('t')) return;
+  var raw = (q.get('t') || '').trim();
+  if (raw === '') return;
+  var target = parseFloat(raw);
+  if (!isFinite(target) || target < 0) return;
+  var STEP = 1000 / 30, targetMs = target * 1000;
+  var vnow = 0, frozen = false, cbs = new Map(), nextId = 1;
+  var nativeRAF = window.requestAnimationFrame.bind(window);
+  performance.now = function () { return vnow; };
+  if (window.Date) { var base = Date.now(); Date.now = function () { return base + vnow; }; }
+  window.requestAnimationFrame = function (cb) { var id = nextId++; cbs.set(id, cb); return id; };
+  window.cancelAnimationFrame = function (id) { cbs.delete(id); };
+  function runFrame() { var list = Array.from(cbs.values()); cbs.clear(); list.forEach(function (cb) { try { cb(vnow); } catch (e) { console.error(e); } }); }
+  function advance() {
+    if (vnow >= targetMs) { frozen = true; runFrame(); return; }
+    vnow = Math.min(targetMs, vnow + STEP);
+    runFrame();
+    setTimeout(advance, 0);
+  }
+  function start() { setTimeout(advance, 0); }
+  if (document.readyState === 'complete') start(); else window.addEventListener('load', start);
+})();
+</script>
+  <script>
+/* FallArt 约定：响应 prefers-reduced-motion。
+   系统开启「减弱动效」时：demo 停在代表帧（data-reduced-motion-t，默认 6 秒）并暂停；未开启时不改变 demo 行为。
+   做法与 seek.js 相同：接管 performance.now / requestAnimationFrame，用虚拟时钟从 0 快进到代表帧后冻结。
+   若 URL 带 ?t=<秒>（seek.js 接管），本脚本不介入。 */
+(function () {
+  var q = new URLSearchParams(location.search);
+  if (q.has('t') && (q.get('t') || '').trim() !== '') return;
+  var mq = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+  if (!mq || !mq.matches) return;
+  var attr = document.documentElement.getAttribute('data-reduced-motion-t');
+  var target = parseFloat(attr);
+  if (!isFinite(target) || target < 0) target = 6;
+  var STEP = 1000 / 30, targetMs = target * 1000;
+  var vnow = 0, cbs = new Map(), nextId = 1;
+  performance.now = function () { return vnow; };
+  window.requestAnimationFrame = function (cb) { var id = nextId++; cbs.set(id, cb); return id; };
+  window.cancelAnimationFrame = function (id) { cbs.delete(id); };
+  function runFrame() { var list = Array.from(cbs.values()); cbs.clear(); list.forEach(function (cb) { try { cb(vnow); } catch (e) { console.error(e); } }); }
+  function markPausedUI() {
+    // 统一把播放控件显示成暂停态（各 demo 的控件写法不同，这里按常见约定逐一设置）
+    try {
+      document.body.classList.add('paused');
+      var btns = document.querySelectorAll('#play, #playback, .play-toggle');
+      btns.forEach(function (b) {
+        b.classList.add('paused');
+        b.setAttribute('data-paused', 'true');
+        var zh = /[\u4e00-\u9fff]/.test(b.getAttribute('aria-label') || '');
+        var lab = zh ? '继续播放' : 'Play';
+        b.setAttribute('aria-label', lab); b.title = lab;
+      });
+      document.querySelectorAll('#status, .status, #live-label, #play-label').forEach(function (el) {
+        el.setAttribute('data-paused', '');
+        var leaf = el.children.length ? el.lastElementChild : el;
+        var t = (leaf.textContent || '').trim();
+        if (/^(Playing|Live|PLAYING)$/i.test(t)) leaf.textContent = 'Paused';
+        else if (/^(Pause|PAUSE)$/.test(t)) leaf.textContent = 'Still';
+      });
+    } catch (e) { console.error(e); }
+  }
+  function advance() {
+    if (vnow >= targetMs) { runFrame(); document.documentElement.setAttribute('data-reduced-motion', 'frozen'); markPausedUI(); return; }
+    vnow = Math.min(targetMs, vnow + STEP);
+    runFrame();
+    setTimeout(advance, 0);
+  }
+  function start() { setTimeout(advance, 0); }
+  if (document.readyState === 'complete') start(); else window.addEventListener('load', start);
+})();
+</script>
+  <script>
+(() => {
+  'use strict';
+
+  const W = 1080, H = 1920, PERIOD = 9, TAU = Math.PI * 2;
+  const PAPER = '#ececec', INK = '#202124', BLUE = '#28468b';
+  const canvas = document.querySelector('canvas');
+  const page = canvas.getContext('2d', { alpha: false });
+  const { sin, cos, abs, sqrt, exp, floor, min, max } = Math;
+  const clamp = x => max(0, min(1, x));
+  const mix = (a, b, t) => a + (b - a) * t;
+  function smooth(a, b, x) {
+    const u = clamp((x - a) / (b - a));
+    return u * u * (3 - 2 * u);
+  }
+  function generator(seed) {
+    return () => {
+      seed = (Math.imul(1664525, seed) + 1013904223) >>> 0;
+      return seed / 4294967296;
+    };
+  }
+  function surface(width, height, read = false) {
+    const c = document.createElement('canvas');
+    c.width = width;
+    c.height = height;
+    return c.getContext('2d', { willReadFrequently: read });
+  }
+  function path(c, d, fill, stroke, width = 1) {
+    const p = new Path2D(d);
+    if (fill) { c.fillStyle = fill; c.fill(p); }
+    if (stroke) { c.lineWidth = width; c.strokeStyle = stroke; c.stroke(p); }
+  }
+  function oval(c, x, y, rx, ry, fill, stroke, width = 1) {
+    c.beginPath();
+    c.ellipse(x, y, rx, ry, 0, 0, TAU);
+    if (fill) { c.fillStyle = fill; c.fill(); }
+    if (stroke) { c.lineWidth = width; c.strokeStyle = stroke; c.stroke(); }
+  }
+  function rect(c, x, y, w, h, color) {
+    c.fillStyle = color;
+    c.fillRect(x, y, w, h);
+  }
+  function type(c, s, x, y, size, weight, spacing, width, color = INK, align = 'left') {
+    c.save();
+    c.font = weight + ' ' + size + 'px "Helvetica Neue", Arial, Helvetica, sans-serif';
+    c.letterSpacing = spacing + 'px';
+    c.fillStyle = color;
+    c.textAlign = align;
+    c.fillText(s, x, y, width);
+    c.restore();
+  }
+
+  // All three pages share the same fold, measure and baseline grid.
+  const entries = [
+    {
+      year: '2011', place: 'An attic kitchen', title: 'A pot for one.',
+      left: ['I carried the pot up five', 'flights in a box of books.', 'The lid slid off on the', 'third landing and rolled', 'all the way back down.'],
+      right: ['The gas was off until', 'Monday. I boiled an egg', 'on a hot plate and ate it', 'by the window, watching', 'the rain fill the gutters.'],
+      digit: 'M-135 167 Q45 145 66 0 H220 V1000 H55 V239 Q-24 289 -135 294 Z',
+      shift: -38
+    },
+    {
+      year: '2015', place: 'Over the bakery', title: 'Soup for two.',
+      left: ['We moved in above a', 'bakery. By four in the', 'morning the floor was', 'warm enough to stand', 'on in bare feet.'],
+      right: ['At supper the only box', 'we had opened was the', 'one with the bowls. We', 'shared a spoon and a', 'tin of tomato soup.'],
+      digit: 'M-123 0 H218 V142 H32 L13 341 Q39 311 77 311 C184 311 229 420 229 635 V678 C229 904 158 1000 -8 1000 Q-206 1000 -212 761 H-62 Q-56 869 0 869 C68 869 72 796 72 661 C72 489 65 444 0 444 Q-54 444 -68 527 H-170 Z',
+      shift: 42
+    },
+    {
+      year: '2022', place: 'The garden flat', title: 'Room for six.',
+      left: ['The table came through', 'the back door on its side.', 'We took the legs off in', 'the garden and lost a', 'screw in the grass.'],
+      right: ['By dusk four neighbours', 'had come to help look.', 'We set out six places', 'and slid a folded menu', 'under the wobbly leg.'],
+      digit: 'M-223 291 C-223 90 -152 0 6 0 C156 0 225 92 225 279 C225 474 152 538 37 672 Q-68 788 -72 858 H225 V1000 H-227 V941 C-227 757 -157 668 -42 533 C49 428 69 381 69 268 C69 164 49 134 1 134 Q-67 134 -67 291 Z',
+      shift: 43
+    }
+  ];
+  const margin = 34, strip = 76, span = H - 2 * (margin + strip);
+  const side = 32, column = 276;
+  function printPage(item, index) {
+    const c = surface(W, span);
+    rect(c, 0, 0, W, span, PAPER);
+    type(c, '0' + (index + 1) + '.', side, 50, 34, 700, -1.3, 150);
+    type(c, item.place, column, 50, 34, 600, -1.3, 555);
+    type(c, item.year, W - side, 51, 37, 700, -1.4, 150, INK, 'right');
+    rect(c, 0, 0, W, 2, INK);
+    rect(c, 0, strip - 1, W, 1.5, INK);
+    type(c, item.title, column - 5, 190, 119, 700, -4.8, W - column - side + 6);
+    [item.left, item.right].forEach((lines, col) => {
+      lines.forEach((line, row) => {
+        type(c, line, column + 398 * col, 256 + 32 * row, 32, 500, -1.08, 374);
+      });
+    });
+    c.save();
+    c.translate(0, 356);
+    c.scale(1.06, 1.19);
+    c.save();
+    c.translate(item.shift, -21);
+    path(c, item.digit, null, '#57585a', 1);
+    c.restore();
+    path(c, item.digit, INK);
+    c.restore();
+    return c.canvas;
+  }
+  const chapters = entries.map(printPage);
+  function paperGrain() {
+    const w = 384, c = surface(w, w), rng = generator(2011);
+    const p = c.createImageData(w, w);
+    for (let i = 0; i < p.data.length; i += 4) {
+      const v = rng() + rng() - 1;
+      p.data[i] = p.data[i + 1] = p.data[i + 2] = v > 0 ? 255 : 0;
+      p.data[i + 3] = abs(v) * (v > 0 ? 12 : 7);
+    }
+    c.putImageData(p, 0, 0);
+    return page.createPattern(c.canvas, 'repeat');
+  }
+  const paper = paperGrain();
+  function journal(index, travel) {
+    rect(page, 0, 0, W, H, PAPER);
+    const distance = Math.round(span * travel);
+    const top = margin + span - distance;
+    const tail = margin + span + Math.round(strip * (1 - smooth(.74, 1, travel)));
+    page.save();
+    page.beginPath();
+    page.rect(0, margin, W, H - 2 * margin);
+    page.clip();
+    page.drawImage(chapters[index], 0, margin - Math.round(112 * smooth(.14, .96, travel)));
+    page.globalAlpha = .095 * sin(Math.PI * travel);
+    rect(page, 0, margin, W, span, INK);
+    page.globalAlpha = 1;
+    page.drawImage(chapters[(index + 1) % 3], 0, top);
+    page.drawImage(chapters[(index + 2) % 3], 0, tail);
+    page.drawImage(chapters[index], 0, tail + strip);
+    page.restore();
+    rect(page, 0, H - margin - 2, W, 2, INK);
+    rect(page, 0, 0, W, H, paper);
+  }
+
+  // The printing plates are drawn flat. Coordinates here are warp/weft coordinates.
+  const TW = 900, TH = 1280;
+  const MILK = '#f1eee4', NAVY = '#182d58', LINEN = '#d9d6cf';
+  function tilt(c, x, y, angle) {
+    c.translate(x, y);
+    c.rotate(angle);
+    c.translate(-x, -y);
+  }
+  function hatch(c, boundary, color, x, y, n, space, lean, height) {
+    c.save();
+    c.clip(new Path2D(boundary));
+    c.beginPath();
+    for (let i = 0; i < n; i++) {
+      c.moveTo(x + i * space, y);
+      c.lineTo(x + i * space + lean, y + height);
+    }
+    c.strokeStyle = color;
+    c.lineWidth = space * .44;
+    c.stroke();
+    c.restore();
+  }
+  function saucepan(c) {
+    c.save();
+    tilt(c, 450, 640, -.17);
+    // A spiral burner, printed past the selvedge.
+    oval(c, 332, 874, 538, 240, BLUE);
+    for (let i = 0; i < 7; i++) {
+      oval(c, 332, 872, 505 - 23 * i, 222 - 13 * i, null, i === 6 ? MILK : NAVY, i === 6 ? 3 : 6);
+    }
+    oval(c, 344, 848, 305, 132, '#1c2030');
+    // Enamel handle, rivets, rolled rim and the crescent in the side wall.
+    path(c, 'M547 621 L802 465 C853 437 898 498 846 535 L573 697Z', NAVY);
+    path(c, 'M542 599 L807 450 C857 424 893 487 843 514 L572 673Z', MILK);
+    oval(c, 827, 481, 21, 16, INK);
+    path(c, 'M69 547 L83 795 C91 970 613 972 625 795 L639 547Z', MILK);
+    path(c, 'M69 567 C106 717 588 709 639 562 L638 591 C577 735 124 730 70 590Z', NAVY);
+    path(c, 'M87 774 C106 935 595 940 620 770 L615 810 C566 950 114 945 92 812Z', BLUE);
+    hatch(c, 'M469 681 Q591 653 622 613 L610 790 Q580 862 428 874 Q461 845 469 681Z',
+      BLUE, 419, 582, 33, 7, -32, 337);
+    oval(c, 354, 547, 285, 110, MILK);
+    oval(c, 354, 547, 263, 91, INK);
+    oval(c, 552, 701, 11, 13, INK);
+    oval(c, 593, 677, 9, 12, INK);
+    // The lid has slipped a little to one side.
+    c.save();
+    tilt(c, 347, 511, .16);
+    oval(c, 340, 515, 299, 110, BLUE);
+    path(c, 'M42 499 C52 462 104 454 128 429 C236 313 498 342 557 432 C594 453 634 458 637 497 C637 634 38 641 42 499Z', MILK);
+    path(c, 'M92 494 C183 590 538 579 595 484 C590 601 129 610 92 494Z', BLUE);
+    path(c, 'M330 366 Q502 355 556 445 Q479 389 330 366Z', BLUE);
+    oval(c, 347, 408, 84, 25, BLUE);
+    path(c, 'M293 321 H397 L381 404 Q346 417 310 405Z', NAVY);
+    oval(c, 345, 322, 59, 22, MILK);
+    c.restore();
+    path(c, 'M598 425 C718 365 537 303 659 205 C584 314 776 336 598 425Z', BLUE);
+    path(c, 'M663 402 C750 345 638 315 725 251 C682 330 801 342 663 402Z', MILK);
+    c.restore();
+  }
+
+  function bowls(c) {
+    // Two different profiles, a fluted rice bowl and a wide banded soup bowl.
+    c.save();
+    tilt(c, 342, 378, -.18);
+    path(c, 'M223 509 H468 L459 563 Q342 610 229 562Z', NAVY);
+    path(c, 'M43 295 C55 660 609 646 640 294Z', BLUE);
+    for (let i = -6; i <= 6; i++) {
+      const a = i / 7, x = 343 + 287 * a, y = 296 + 98 * sqrt(1 - a * a);
+      c.beginPath();
+      c.moveTo(x - 11, y - 14);
+      c.quadraticCurveTo(x - 8 * a, 463, 343 + 143 * a, 542 - 36 * a * a);
+      c.quadraticCurveTo(x + 20 - 23 * a, 462, x + 14, y - 10);
+      c.fillStyle = LINEN;
+      c.fill();
+    }
+    oval(c, 342, 295, 299, 106, BLUE);
+    oval(c, 342, 294, 272, 84, MILK);
+    oval(c, 342, 295, 250, 66, null, BLUE, 5);
+    path(c, 'M123 310 C184 213 516 245 543 292 C428 260 177 276 123 310Z', BLUE);
+    oval(c, 340, 320, 92, 21, BLUE);
+    c.restore();
+    c.save();
+    tilt(c, 534, 812, .12);
+    path(c, 'M413 900 H668 L658 991 Q535 1031 418 989Z', BLUE);
+    path(c, 'M200 695 C238 1083 846 1039 866 689Z', BLUE);
+    path(c, 'M237 820 C332 934 734 945 822 810 C746 987 326 979 237 820Z', LINEN);
+    path(c, 'M265 865 C396 974 692 971 799 858 C709 990 394 997 265 865Z', LINEN);
+    oval(c, 533, 695, 333, 117, BLUE);
+    oval(c, 533, 694, 310, 92, MILK);
+    oval(c, 533, 708, 267, 62, BLUE);
+    path(c, 'M321 709 C354 676 484 661 531 677 C433 689 418 685 321 709Z', LINEN);
+    path(c, 'M555 748 C630 742 692 732 748 693 Q721 751 555 748Z', LINEN);
+    c.restore();
+    // A shared spoon. The very end of the spoon is submerged.
+    path(c, 'M534 714 Q551 659 600 653 L772 237 C796 181 860 210 830 265 L629 670 Q643 697 628 723 Q578 736 534 714Z', NAVY);
+    path(c, 'M600 663 L790 236 Q801 216 815 232Z', LINEN);
+    path(c, 'M554 701 Q587 657 608 672 Q576 677 554 701Z', MILK);
+  }
+
+  function table(c) {
+    c.save();
+    tilt(c, 455, 682, -.08);
+    // Oblique floor shadows and a folded scrap under the near leg.
+    hatch(c, 'M43 1052 L402 897 L775 865 L449 1030Z', BLUE, -10, 855, 110, 8, -53, 230);
+    path(c, 'M120 517 L242 559 L182 1040 L96 1041Z M669 545 L780 504 L842 1031 L751 1036Z', BLUE);
+    path(c, 'M199 590 L242 560 L182 1040 L151 1039Z M669 545 L700 587 L781 1033 L750 1036Z', NAVY);
+    path(c, 'M283 516 L365 489 L340 875 L270 877Z M563 516 L637 492 L666 880 L598 882Z', NAVY);
+    path(c, 'M729 1041 L871 1029 L860 1057 L726 1063Z', NAVY);
+    path(c, 'M730 1046 L849 1039 L858 1047 L738 1054Z', MILK);
+    path(c, 'M26 468 H874 V522 C874 814 26 804 26 520Z', NAVY);
+    oval(c, 450, 464, 424, 220, BLUE);
+    oval(c, 450, 465, 401, 202, null, LINEN, 3);
+    for (let i = 0; i < 6; i++) {
+      const a = (i + .5) * TAU / 6;
+      const x = 450 + 275 * cos(a), y = 465 + 139 * sin(a);
+      oval(c, x + 5, y + 8, 88, 42, NAVY);
+      oval(c, x, y, 88, 42, MILK);
+      oval(c, x, y, 66, 30, null, BLUE, 3);
+    }
+    path(c, 'M419 447 L483 447 L478 480 Q449 498 424 478Z', LINEN);
+    oval(c, 451, 445, 32, 9, NAVY);
+    path(c, 'M450 454 Q444 427 401 410 Q417 438 450 454 M452 453 Q485 450 494 411 Q457 424 452 453', MILK);
+    c.restore();
+  }
+
+  function plate(index) {
+    const c = surface(TW, TH, true), dark = index === 0;
+    const color = dark ? MILK : INK;
+    rect(c, 0, 0, TW, TH, dark ? '#24252a' : LINEN);
+    [saucepan, bowls, table][index](c);
+    type(c, ['Nov.', 'Feb.', 'May'][index], 57, 145, 56, 700, -2.2, 145, color);
+    type(c, entries[index].year, 57, 198, 56, 700, -2.2, 145, color);
+    type(c, ['Five flights', 'Before dawn', 'Six places'][index], 844, 128, 31, 600, -1.25, 280, color, 'right');
+    type(c, ['up', 'in the kitchen', 'for supper'][index], 844, 160, 31, 600, -1.25, 280, color, 'right');
+    const lines = [
+      ['One egg,', 'four minutes.'],
+      ['A second bowl', 'on the shelf.'],
+      ['An extra leaf', 'from the garden.']
+    ][index];
+    type(c, lines[0], 56, 1160, 42, 700, -1.7, 550, color);
+    type(c, lines[1], 56, 1201, 42, 700, -1.7, 550, color);
+    // Small woven-in tally at the opposite corner.
+    for (let n = 0; n <= index; n++) rect(c, 824 - n * 29, 1136, 19, 62, dark ? MILK : BLUE);
+    return c.getImageData(0, 0, TW, TH).data;
+  }
+
+  const field = new Float32Array(256 * 256);
+  const random = generator(1746);
+  for (let i = 0; i < field.length; i++) field[i] = random() * 2 - 1;
+  function noise(x, y) {
+    const X = floor(x), Y = floor(y), l = X & 255, r = (X + 1) & 255;
+    const a = (Y & 255) << 8, b = ((Y + 1) & 255) << 8;
+    let u = x - X, v = y - Y;
+    u *= u * (3 - 2 * u);
+    v *= v * (3 - 2 * v);
+    return mix(mix(field[a + l], field[a + r], u), mix(field[b + l], field[b + r], u), v);
+  }
+
+  const prints = [0, 1, 2].map(plate);
+  function weave() {
+    const warp = Float32Array.from({ length: TW }, () => random() * 4 - 2);
+    const weft = Float32Array.from({ length: TH }, () => random() * 4 - 2);
+    for (let y = 0, i = 0; y < TH; y++) {
+      for (let x = 0; x < TW; x++, i += 4) {
+        const d = min(x, y, TW - 1 - x, TH - 1 - y);
+        const thread = ((x + y) & 2 ? 2.6 : -2.6) + warp[x] + weft[y];
+        const flax = noise(x * .41, y * .038) + noise(x * .033, y * .39);
+        let tooth = thread + 3.3 * flax + (random() + random() - 1) * 12;
+        tooth += 3.6 * noise(x / 41, y / 47) + 2.6 * noise(x / 9, y / 8);
+        const fleck = random() < .012 ? 12 + random() * 36 : 0;
+        let hem = 1, stitch = 0;
+        if (d < 24) {
+          const along = min(x, TW - 1 - x) === d ? y : x;
+          const f = d + .74 * sin(along * .09) + .55 * noise(x / 7, y / 7);
+          hem = .91 - .26 * exp(-f * f / 5) - .19 * exp(-((f - 15) ** 2) / 4)
+            + .08 * exp(-((f - 10) ** 2) / 8) + .09 * smooth(16, 22, f);
+          if (abs(f - 12) < 1.1 || abs(f - 5) < .92) stitch = along % 9 < 6 ? 22 : -26;
+        }
+        for (let j = 0; j < 3; j++) {
+          const p = prints[j];
+          const ink = 1 - p[i] / 255;
+          const lift = tooth * (.93 - .27 * ink) + fleck * ink + stitch;
+          p[i] = p[i] * hem + lift;
+          p[i + 1] = p[i + 1] * hem + lift;
+          p[i + 2] = p[i + 2] * hem + lift;
+        }
+      }
+    }
+  }
+  weave();
+
+  // Rank irregular, fold-biased islands by area. A threshold always selects one
+  // complete printed texel, including when a second change interrupts the first.
+  const MW = TW / 2, MH = TH / 2;
+  function islands(seed) {
+    const ranks = new Uint16Array(MW * MH), counts = new Uint32Array(4096);
+    for (let y = 0, i = 0; y < MH; y++) {
+      for (let x = 0; x < MW; x++, i++) {
+        const u = x / MW, v = y / MH;
+        const w = noise(8 * u + seed, 7 * v);
+        const a = 4.7 * u + .31 * w + seed, b = 6.4 * v + .5 * u + seed;
+        const folds = cos(TAU * (3.1 * u + .27 * v + .16 * sin(7 * v + 2 * u)));
+        const rim = max(abs(u - .5) * 2, abs(v - .5) * 2);
+        const value = noise(a, b) + .53 * noise(2.3 * a, 2.7 * b)
+          + .27 * noise(a * 6, b * 7) + .12 * noise(x / 6, y / 6 + seed)
+          + .052 * noise(x / 1.8 + seed, y / 2) - .21 * folds + .49 * rim ** 4;
+        const id = floor((value + 3) * 640);
+        counts[id]++;
+        ranks[i] = id;
+      }
+    }
+    for (let i = 1; i < counts.length; i++) counts[i] += counts[i - 1];
+    for (let i = 0; i < ranks.length; i++) ranks[i] = 65535 * counts[ranks[i]] / ranks.length;
+    return ranks;
+  }
+  const masks = [islands(14), islands(35), islands(72)];
+  const carry = smooth(2.14, 4.48, 4.0);
+  function stateAt(t) {
+    const end = t < .4 ? t + PERIOD : t;
+    const gust = (s, a, b, c, d) => smooth(a, b, s) * (1 - smooth(c, d, s));
+    const west = gust(t, 1.58, 2.82, 3.06, 4.65);
+    const east = gust(t, 4.0, 4.63, 5.28, 7.51);
+    const returning = gust(end, 8.2, 8.64, 8.73, 9.36);
+    const winds = [west, east, returning];
+    let chapter, slide, mask, amount;
+    if (end >= 8.2) {
+      chapter = 2;
+      slide = smooth(8.27, 8.99, end);
+      mask = 2;
+      amount = smooth(8.44, 8.98, end);
+    } else if (t >= 4) {
+      chapter = 1;
+      slide = smooth(4.16, 6.02, t);
+      mask = 1;
+      amount = smooth(4.76, 6.58, t);
+    } else {
+      chapter = 0;
+      slide = smooth(2.06, 3.71, t);
+      mask = 0;
+      amount = smooth(2.14, 4.48, t);
+    }
+    return { t, chapter, slide, mask, level: floor(amount * 65536), winds };
+  }
+
+  const CX = 589, CY = 552, WIDTH = 648, DROP = 922;
+  const NX = 108, NY = 160, STRIDE = NX + 1, vertices = STRIDE * (NY + 1);
+  const values = () => new Float32Array(vertices);
+  const X = values(), Y = values(), Z = values(), U = values(), V = values();
+  const light = values(), relief = values();
+  const rib = d => 1 / (1 + d * d);
+  const pleat = d => rib(d) - .84 * rib(1.45 * d - 2.1);
+
+  // Integrate the tangent down each warp thread. Once the angle passes pi/2,
+  // the hem comes back up in front of the print. Each column turns separately.
+  function drape(state) {
+    const p = TAU * state.t / PERIOD;
+    const [left, right, loop] = state.winds;
+    const wind = left + right + loop, push = right - .82 * left - .68 * loop;
+    const sway = 17 * sin(3 * p - .8) + 9 * sin(2 * p + 2);
+    const swell = .42 * sin(5 * p) + wind * .85 * sin(6 * p + 1);
+    const speed = 1 + 5.7 * wind;
+    for (let a = 0; a <= NX; a++) {
+      const u = a / NX, r = 2 * u - 1;
+      const sag = 41 * (1 - r * r) + 2 * sin(u * 4 * Math.PI);
+      const step = (DROP - .72 * sag) / NY;
+      const active = left * (1 - u) + right * u + loop * (.93 - .76 * u);
+      const curl = (.086 * wind + .307 * active * active + .032 * wind * sin(12 * u + 4 * p));
+      const angle = .55 * wind + 3.06 * smooth(.19, .87, active)
+        + .35 * wind * sin(11 * u + 3 * p);
+      const hem = 18 * sin(8 * u + 3 * p) + 8 * sin(19 * u - 5 * p)
+        - 27 * r * r + 7 * sin(31 * u + p);
+      let down = 0, out = 0;
+      for (let b = 0, i = a; b <= NY; b++, i += STRIDE) {
+        const v = b / NY, vv = v * v;
+        const f = smooth(0, .16, v);
+        const roll = smooth(1 - curl - .0001, 1 - .18 * curl, v);
+        if (b > 0) {
+          const belly = (.075 * speed) * sin(3.65 * v + .68 * r + .28 * sin(4 * p)) * (.81 + .18 * cos(5 * u + p));
+          const theta = belly + angle * roll;
+          down += step * cos(theta);
+          out += step * sin(theta);
+        }
+        // Two families of pulling creases radiate from the pinned corners.
+        const drift = v * (.11 * sin(4 * p - 6 * v) + .24 * push * sin(4 * v + 4 * p));
+        const l = u - .025 - .043 * sin(6 * v + swell) * v + drift * .24;
+        const h = .974 - u - .037 * sin(7 * v - swell) * v - drift * .21;
+        const fan = (16 * pleat((l - .46 * v) / (.023 + .07 * v))
+          - 12 * pleat((l - 1.44 * v) / (.032 + .12 * v))
+          + 15 * pleat((h - .59 * v) / (.022 + .078 * v))
+          - 12 * pleat((h - 1.65 * v) / (.028 + .1 * v))) * (1 - v) * smooth(0, .08, v);
+        const cross = 10 * pleat((v + .31 * u + .032 * sin(6 * u + swell) - .84 - .025 * sway / 17) / .032)
+          - 8 * pleat((v - .42 * u - .47 - .08 * sin(4 * u + swell)) / .021)
+          + 9 * pleat((v + .52 * u - 1.26 + .06 * cos(5 * u + swell)) / .028);
+        const q = TAU * (3.1 * u + .27 * v + .16 * sin(7 * v + 2 * u + .37 * swell) + drift);
+        const flank = 2.2 * u + 1.56 * v + .17 * cos(8 * u - 5 * v + swell);
+        const broad = (10 + 14 * v + wind * 6) * cos(q) + (7 + 6 * v) * sin(TAU * flank + drift)
+          + 6.8 * sin(10 * v - 8 * u + swell);
+        const fine = 3.1 * sin(2.06 * q + v * 11 + .1 * sway)
+          + 2.7 * noise(u * 14 + drift, v * 12 - swell * .6)
+          + 1.35 * noise(u * 27, v * 32 - swell * .5);
+        const z = fan + f * (cross + broad + fine);
+        const depth = z + out;
+        const inward = .12 * vv + .025 * v + .135 * wind * vv + .083 * roll * wind;
+        const billow = (sway + 110 * push) * v * (1.38 - .38 * v)
+          + (8 + 26 * wind) * v * sin(7 * v - 4 * p + u)
+          - 55 * push * roll;
+        const edge = (5 * sin(19 * v + 5 * u - swell) + 2.1 * sin(44 * v + 8 * u + swell)
+          + 1.9 * noise(19 * u, 60 * v + swell)) * f;
+        const dx = r * WIDTH * .5 * (1 - inward) + billow + edge
+          + f * (6.8 * sin(q + .2) + 3.6 * sin(31 * u - 9 * v + drift));
+        const dy = down + sag + vv * (hem - 22 * wind) + f * (5 * cos(q + v)
+          + 5 * sin(16 * v + 7 * u + swell) + 1.6 * cross * v)
+          + 10 * wind * sin(7 * u + 12 * v - 4 * p) * v;
+        const perspective = 2450 / (2450 - depth);
+        X[i] = CX + dx * perspective;
+        Y[i] = CY + DROP * .5 + (dy - DROP * .5) * perspective;
+        Z[i] = depth;
+        relief[i] = z;
+        U[i] = u * (TW - 1);
+        V[i] = v * (TH - 1);
+      }
+    }
+    illuminate();
+  }
+
+  function illuminate() {
+    for (let a = 0; a <= NX; a++) {
+      const end = a + NY * STRIDE;
+      for (let b = 0, i = a; b <= NY; b++, i += STRIDE) {
+        const l = a ? i - 1 : i, r = a < NX ? i + 1 : i;
+        const t = b ? i - STRIDE : i, d = b < NY ? i + STRIDE : i;
+        const ax = X[r] - X[l], ay = Y[r] - Y[l], az = Z[r] - Z[l];
+        const bx = X[d] - X[t], by = Y[d] - Y[t], bz = Z[d] - Z[t];
+        const nx = ay * bz - az * by, ny = az * bx - ax * bz, nz = ax * by - ay * bx;
+        const inv = (nz < 0 ? -1 : 1) / sqrt(nx * nx + ny * ny + nz * nz + .0001);
+        const diffuse = (-.52 * nx - .48 * ny + .707 * nz) * inv;
+        // Subtract the flat sample, keeping the paper and ink values stable.
+        let value = 1 + .65 * (diffuse - .707);
+        if (a >= 2 && a <= NX - 2 && b >= 2 && b <= NY - 2) {
+          const valley = relief[i - 2] + relief[i + 2] + relief[i - 2 * STRIDE]
+            + relief[i + 2 * STRIDE] - 4 * relief[i];
+          value -= min(.19, .009 * max(0, valley));
+        }
+        // Soft contact under the returning lip and at the two jaws.
+        const gap = Y[end] - Y[i];
+        if (gap > -55 && gap < 95 && Z[end] > Z[i]) {
+          value -= .29 * rib((gap - 5) / 28) * smooth(18, 78, Z[end] - Z[i]);
+        }
+        if (b < 22) {
+          const dx = min(a, NX - a) - 3.3;
+          value -= .36 * rib(dx / 2.4) * rib((b - 4) / 6);
+        }
+        light[i] = max(.43, value);
+      }
+    }
+  }
+
+  // CPU scan conversion with per-pixel visibility, even when the hem folds
+  // across several non-neighbouring rows. No canvas readback in the frame loop.
+  const origin = 500, rows = 1110;
+  const fabric = surface(W, rows);
+  const frame = fabric.createImageData(W, rows);
+  const rgba = frame.data, words = new Uint32Array(rgba.buffer);
+  const depthBuffer = new Float32Array(W * rows);
+  const selected = new Uint8Array(MW * MH);
+  const cut = floor(carry * 65536);
+  let prevId = -1;
+  function selectPrint({ mask, level }) {
+    const id = mask * 65537 + level;
+    if (prevId === id) return;
+    prevId = id;
+    const order = masks[mask];
+    if (mask === 1) {
+      for (let i = 0; i < selected.length; i++) {
+        selected[i] = order[i] < level ? 2 : (masks[0][i] < cut ? 1 : 0);
+      }
+    } else {
+      for (let i = 0; i < selected.length; i++) {
+        selected[i] = order[i] < level ? (mask + 1) % 3 : mask;
+      }
+    }
+  }
+  function triangle(i, j, k) {
+    let sign = 1;
+    if (Y[i] > Y[j]) { const h = i; i = j; j = h; sign = -sign; }
+    if (Y[j] > Y[k]) { const h = j; j = k; k = h; sign = -sign; }
+    if (Y[i] > Y[j]) { const h = i; i = j; j = h; sign = -sign; }
+    const x0 = X[i], y0 = Y[i], x1 = X[j], y1 = Y[j], y2 = Y[k];
+    const ax = x1 - x0, ay = y1 - y0, bx = X[k] - x0, by = y2 - y0;
+    const det = ax * by - ay * bx;
+    if (abs(det) < .00001) return;
+    const back = sign * det < 0;
+    const sj = by / det, sk = -ay / det;
+    const u1 = U[j] - U[i], u2 = U[k] - U[i], v1 = V[j] - V[i], v2 = V[k] - V[i];
+    const z1 = Z[j] - Z[i], z2 = Z[k] - Z[i], l1 = light[j] - light[i], l2 = light[k] - light[i];
+    const du = u1 * sj + u2 * sk, dv = v1 * sj + v2 * sk;
+    const dz = z1 * sj + z2 * sk, dl = l1 * sj + l2 * sk;
+    const long = bx / by, upper = ay ? ax / ay : 0, lower = y2 > y1 ? (X[k] - x1) / (y2 - y1) : 0;
+    for (let y = max(origin, Math.ceil(y0)); y < y2 && y < origin + rows; y++) {
+      const xs = x0 + long * (y - y0);
+      const xe = y < y1 ? x0 + upper * (y - y0) : x1 + lower * (y - y1);
+      const start = max(0, Math.ceil(min(xs, xe))), stop = min(W, Math.ceil(max(xs, xe)));
+      if (start >= stop) continue;
+      const w1 = ((start - x0) * by - (y - y0) * bx) / det;
+      const w2 = ((y - y0) * ax - (start - x0) * ay) / det;
+      let u = U[i] + w1 * u1 + w2 * u2, v = V[i] + w1 * v1 + w2 * v2;
+      let z = Z[i] + w1 * z1 + w2 * z2, lum = light[i] + w1 * l1 + w2 * l2;
+      let n = (y - origin) * W + start;
+      for (let x = start; x < stop; x++, n++, u += du, v += dv, z += dz, lum += dl) {
+        if (z <= depthBuffer[n]) continue;
+        depthBuffer[n] = z;
+        const tx = min(TW - 2, u | 0), ty = min(TH - 2, v | 0);
+        const index = selected[(ty >> 1) * MW + (tx >> 1)];
+        const colors = prints[index];
+        const top = (ty * TW + tx) << 2, bottom = top + TW * 4;
+        const fx = u - tx, fy = v - ty;
+        const opacity = back ? .63 : 1;
+        const gain = lum * opacity;
+        const bias = (lum - 1) * 19 + (back ? lum * (index === 0 ? 28 : 76) : 0);
+        const pixel = n << 2;
+        for (let ch = 0; ch < 3; ch++) {
+          const a = top + ch, b = bottom + ch;
+          const s = mix(colors[a], colors[a + 4], fx), t = mix(colors[b], colors[b + 4], fx);
+          rgba[pixel + ch] = gain * mix(s, t, fy) + bias;
+        }
+        rgba[pixel + 3] = 255;
+      }
+    }
+  }
+  function towel(state) {
+    selectPrint(state);
+    drape(state);
+    depthBuffer.fill(-1e6);
+    words.fill(0);
+    for (let b = 0; b < NY; b++) {
+      for (let i = b * STRIDE, stop = i + NX; i < stop; i++) {
+        triangle(i, i + 1, i + STRIDE);
+        triangle(i + 1, i + STRIDE + 1, i + STRIDE);
+      }
+    }
+    fabric.putImageData(frame, 0, 0);
+    page.save();
+    page.shadowColor = 'rgba(32,33,36,.16)';
+    page.shadowOffsetX = 9;
+    page.shadowOffsetY = 17;
+    page.shadowBlur = 29;
+    page.drawImage(fabric.canvas, 0, origin);
+    page.restore();
+  }
+
+  function gradient(c, x1, y1, x2, y2, stops) {
+    const g = c.createLinearGradient(x1, y1, x2, y2);
+    for (const [at, color] of stops) g.addColorStop(at, color);
+    return g;
+  }
+  const lineY = x => 566 - .000087 * (x - CX) ** 2;
+  function cord() {
+    const c = surface(W, 96);
+    c.translate(0, -500);
+    c.beginPath();
+    for (let x = -5; x <= W + 5; x++) c.lineTo(x, lineY(x));
+    c.shadowOffsetY = 2;
+    c.shadowBlur = 3;
+    c.shadowColor = '#20212444';
+    c.strokeStyle = '#76736c';
+    c.lineWidth = 5;
+    c.stroke();
+    c.shadowColor = 'transparent';
+    c.strokeStyle = '#c7c3b7';
+    c.lineWidth = 3.4;
+    c.stroke();
+    for (let x = 0; x < W; x += 5) {
+      const y = lineY(x);
+      c.beginPath();
+      c.moveTo(x - 2, y + 2);
+      c.quadraticCurveTo(x, y + 1, x + 1, y - 2);
+      c.lineWidth = 1.2;
+      c.strokeStyle = '#857f73';
+      c.stroke();
+      rect(c, x + 1.6, y - 1.5, 2, 1, '#f6f3e9');
+    }
+    return c.canvas;
+  }
+  function peg(c, x, angle, seed) {
+    const rng = generator(seed);
+    c.save();
+    c.translate(x, lineY(x));
+    c.rotate(angle);
+    const front = 'M-14 -62 L-12 -65 L7 -65 L10 -62 L9 -19 Q4 -15 9 -10 L10 38 L7 45 L-10 45 L-13 41 L-13 -11 Q-8 -15 -13 -18Z';
+    c.shadowColor = '#1615176b';
+    c.shadowBlur = 6;
+    c.shadowOffsetX = 4;
+    c.shadowOffsetY = 5;
+    path(c, 'M-13 -63 L18 -60 L13 -5 L16 41 L-11 45Z', '#6e5238');
+    c.shadowColor = 'transparent';
+    path(c, 'M11 -60 L16 -63 L21 -60 L14 -10 L9 -7Z', '#b89e76', '#77583a', .9);
+    path(c, 'M7 -65 L12 -61 L10 -20 L13 -9 L15 41 L7 45 L3 28Z', '#97704d');
+    path(c, front, gradient(c, -14, 0, 10, 0, [
+      [0, '#ab7953'], [.08, '#e2c39c'], [.16, '#efdab9'], [.43, '#dfbe94'],
+      [.84, '#d3af80'], [.94, '#c9a37a'], [1, '#966e4c']
+    ]), '#8f704b', .8);
+    c.save();
+    c.clip(new Path2D(front));
+    for (let i = 0; i < 40; i++) {
+      const g = rng() * 24 - 14, y = rng() * 120 - 89;
+      c.beginPath();
+      c.moveTo(g, y);
+      c.bezierCurveTo(g + 2, y + 14, g - 1, y + 35, g + rng() * 3 - 1, y + 80);
+      c.lineWidth = rng() * 1.2;
+      c.strokeStyle = i % 3 ? '#69421835' : '#fff4db87';
+      c.stroke();
+    }
+    rect(c, -15, -19, 26, 9, '#63422555');
+    rect(c, -13, 39, 22, 5, '#84573234');
+    rect(c, -14, 38, 24, 1, '#fff2c1');
+    c.restore();
+    path(c, 'M-12 -64 H7 L9 -61 H-14Z', '#f5e0bd');
+    // The return wire wraps the jaw and terminates in the visible coil.
+    const metal = gradient(c, -12, -18, -11, -12, [
+      [0, '#252321'], [.22, '#a5a297'], [.38, '#f5f3e9'], [.6, '#686865'], [1, '#312e2c']
+    ]);
+    path(c, 'M-13 -17 L9 -18 L15 -12 L14 -8 L8 -13 L-13 -12Z', metal, '#413a34', .8);
+    oval(c, 12, -5.5, 6.7, 8, '#343331', '#292723', 1);
+    oval(c, 12, -6, 5.6, 6.4, null, '#b2b1aa', 2);
+    oval(c, 12, -6, 3.1, 4, '#685647', '#d7d4c6', 1);
+    path(c, 'M16 0 L14 12 L10 15', null, '#45413c', 2.6);
+    path(c, 'M15 0 L13 11 L10 14', null, '#c6c5bd', 1);
+    c.restore();
+  }
+  const rope = cord();
+  const pins = surface(W, 170);
+  pins.translate(0, -465);
+  peg(pins, CX - WIDTH / 2 + 18, -.105, 17);
+  peg(pins, CX + WIDTH / 2 - 18, .079, 29);
+
+  function draw(seconds) {
+    const state = stateAt(seconds % PERIOD);
+    journal(state.chapter, state.slide);
+    page.drawImage(rope, 0, 500);
+    towel(state);
+    page.drawImage(pins.canvas, 0, 465);
+  }
+
+  // A positioned frame has no integration history. Paint it immediately so
+  // advancing either virtual clock never requires hundreds of raster passes.
+  const raw = (new URLSearchParams(location.search).get('t') || '').trim();
+  const target = parseFloat(raw);
+  if (Number.isFinite(target) && target >= 0) {
+    draw(target);
+  } else if (!raw && window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    draw(Number(document.documentElement.dataset.reducedMotionT));
+  } else {
+    const start = performance.now();
+    function animate(now) {
+      draw(max(0, now - start) / 1000);
+      requestAnimationFrame(animate);
+    }
+    requestAnimationFrame(animate);
+  }
+})();
+</script>
+</body>
+</html>

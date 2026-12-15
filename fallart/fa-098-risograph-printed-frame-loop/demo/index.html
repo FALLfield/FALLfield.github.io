@@ -1,0 +1,788 @@
+<!doctype html>
+<html lang="zh-CN" data-reduced-motion-t="6">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>潮汐风标</title>
+  <style>
+:root {
+  background: #f5f5e7;
+}
+body {
+  margin: 0;
+  height: 100vh;
+  height: 100dvh;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+}
+canvas {
+  display: block;
+  width: min(100vw, 56.25vh);
+  width: min(100vw, 56.25dvh);
+  height: auto;
+  aspect-ratio: 9 / 16;
+}
+</style>
+  <script>
+/* FallArt 约定：URL 参数 ?t=<秒> 跳到该时间点并暂停；?t= 不带值或没有该参数时正常播放。
+   做法：接管 performance.now 与 requestAnimationFrame，用虚拟时钟从 0 快进到 t（不改 demo 自身逻辑）。 */
+(function () {
+  var q = new URLSearchParams(location.search);
+  if (!q.has('t')) return;
+  var raw = (q.get('t') || '').trim();
+  if (raw === '') return;
+  var target = parseFloat(raw);
+  if (!isFinite(target) || target < 0) return;
+  var STEP = 1000 / 30, targetMs = target * 1000;
+  var vnow = 0, frozen = false, cbs = new Map(), nextId = 1;
+  var nativeRAF = window.requestAnimationFrame.bind(window);
+  performance.now = function () { return vnow; };
+  if (window.Date) { var base = Date.now(); Date.now = function () { return base + vnow; }; }
+  window.requestAnimationFrame = function (cb) { var id = nextId++; cbs.set(id, cb); return id; };
+  window.cancelAnimationFrame = function (id) { cbs.delete(id); };
+  function runFrame() { var list = Array.from(cbs.values()); cbs.clear(); list.forEach(function (cb) { try { cb(vnow); } catch (e) { console.error(e); } }); }
+  function advance() {
+    if (vnow >= targetMs) { frozen = true; runFrame(); return; }
+    vnow = Math.min(targetMs, vnow + STEP);
+    runFrame();
+    setTimeout(advance, 0);
+  }
+  function start() { setTimeout(advance, 0); }
+  if (document.readyState === 'complete') start(); else window.addEventListener('load', start);
+})();
+</script>
+  <script>
+/* FallArt 约定：响应 prefers-reduced-motion。
+   系统开启「减弱动效」时：demo 停在代表帧（data-reduced-motion-t，默认 6 秒）并暂停；未开启时不改变 demo 行为。
+   做法与 seek.js 相同：接管 performance.now / requestAnimationFrame，用虚拟时钟从 0 快进到代表帧后冻结。
+   若 URL 带 ?t=<秒>（seek.js 接管），本脚本不介入。 */
+(function () {
+  var q = new URLSearchParams(location.search);
+  if (q.has('t') && (q.get('t') || '').trim() !== '') return;
+  var mq = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+  if (!mq || !mq.matches) return;
+  var attr = document.documentElement.getAttribute('data-reduced-motion-t');
+  var target = parseFloat(attr);
+  if (!isFinite(target) || target < 0) target = 6;
+  var STEP = 1000 / 30, targetMs = target * 1000;
+  var vnow = 0, cbs = new Map(), nextId = 1;
+  performance.now = function () { return vnow; };
+  window.requestAnimationFrame = function (cb) { var id = nextId++; cbs.set(id, cb); return id; };
+  window.cancelAnimationFrame = function (id) { cbs.delete(id); };
+  function runFrame() { var list = Array.from(cbs.values()); cbs.clear(); list.forEach(function (cb) { try { cb(vnow); } catch (e) { console.error(e); } }); }
+  function markPausedUI() {
+    // 统一把播放控件显示成暂停态（各 demo 的控件写法不同，这里按常见约定逐一设置）
+    try {
+      document.body.classList.add('paused');
+      var btns = document.querySelectorAll('#play, #playback, .play-toggle');
+      btns.forEach(function (b) {
+        b.classList.add('paused');
+        b.setAttribute('data-paused', 'true');
+        var zh = /[\u4e00-\u9fff]/.test(b.getAttribute('aria-label') || '');
+        var lab = zh ? '继续播放' : 'Play';
+        b.setAttribute('aria-label', lab); b.title = lab;
+      });
+      document.querySelectorAll('#status, .status, #live-label, #play-label').forEach(function (el) {
+        el.setAttribute('data-paused', '');
+        var leaf = el.children.length ? el.lastElementChild : el;
+        var t = (leaf.textContent || '').trim();
+        if (/^(Playing|Live|PLAYING)$/i.test(t)) leaf.textContent = 'Paused';
+        else if (/^(Pause|PAUSE)$/.test(t)) leaf.textContent = 'Still';
+      });
+    } catch (e) { console.error(e); }
+  }
+  function advance() {
+    if (vnow >= targetMs) { runFrame(); document.documentElement.setAttribute('data-reduced-motion', 'frozen'); markPausedUI(); return; }
+    vnow = Math.min(targetMs, vnow + STEP);
+    runFrame();
+    setTimeout(advance, 0);
+  }
+  function start() { setTimeout(advance, 0); }
+  if (document.readyState === 'complete') start(); else window.addEventListener('load', start);
+})();
+</script>
+</head>
+<body>
+  <canvas width="900" height="1600" aria-label="钴蓝与朱橙套印的风向轮和燕尾风带"></canvas>
+  <script>
+'use strict';
+
+(() => {
+  const canvas = document.querySelector('canvas');
+  const W = canvas.width, H = canvas.height;
+  const view = canvas.getContext('2d', { alpha: false });
+  const sheet = document.createElement('canvas');
+  sheet.width = W;
+  sheet.height = H;
+  const g = sheet.getContext('2d', { alpha: false, willReadFrequently: true });
+  const print = view.createImageData(W, H);
+  const PI = Math.PI, TAU = 2 * PI;
+  const { sin, cos, sqrt, floor, min, max, abs } = Math;
+  const seconds = 12, fps = 12, frames = seconds * fps;
+  const L = 48, R = 852, TOP = 54, JOIN = 756, BASE = 1460;
+  const clamp = x => min(1, max(0, x));
+  const ramp = (a, b, x) => {
+    const u = clamp((x - a) / (b - a));
+    return u * u * (3 - 2 * u);
+  };
+  function pulse(t, center, width) {
+    const d = abs(t - center);
+    return .5 + .5 * cos(PI * min(1, min(d, seconds - d) / width));
+  }
+  function random(seed) {
+    let state = seed | 0;
+    return () => {
+      state = (Math.imul(1664525, state) + 1013904223) | 0;
+      return (state >>> 0) / 4294967296;
+    };
+  }
+
+  // R is the cobalt stencil, G is vermilion. B carries a screen tint.
+  // White shapes in either printing separation invert just that plate.
+  const ink = '#f00', spice = '#0f0';
+  function blocks(t, p, air) {
+    const split = 446 + 45 * sin(p - .52) - 32 * sin(2 * p + .7);
+    const sweep = (a, b, c, d) => ramp(a, b, t) - ramp(c, d, t)
+      + 1 - ramp(c, d, t + seconds);
+    const flip = sweep(6.38, 9.36, 10.88, 12.23);
+    const wind = sweep(3, 9, 10.85, 12.12);
+    g.fillStyle = ink;
+    g.fillRect(L, TOP, Math.round(split) - L, JOIN - TOP);
+    g.globalCompositeOperation = 'difference';
+    const y = 1010 - 1210 * flip;
+    g.save();
+    g.beginPath();
+    g.rect(L, TOP, R - L, JOIN - TOP);
+    g.clip();
+    g.beginPath();
+    g.moveTo(L, JOIN);
+    g.lineTo(L, y + 142);
+    g.bezierCurveTo(246, y + 159, 341, y + 89, split, y);
+    g.bezierCurveTo(561, y - 123, 696, y - 172, R, y - 153);
+    g.lineTo(R, JOIN);
+    g.closePath();
+    g.fill();
+    g.restore();
+
+    // The advancing cut catches the wind from the wheel, then straightens
+    // behind it. The endpoints continue past the trim on both sides.
+    const x = -244 + 1392 * wind;
+    const draw = -116 * air.load * cos(3 * p);
+    g.beginPath();
+    g.moveTo(x + 159, JOIN);
+    g.bezierCurveTo(x + 143 + draw, 1005, x - 219 - draw, 1174, x - 200, BASE);
+    g.lineTo(R + 600, BASE);
+    g.lineTo(R + 600, JOIN);
+    g.closePath();
+    g.fill();
+  }
+
+  // Four purpose-built high-contrast outlines, drawn upright in a 700 unit em.
+  // The flat of the upper serifs and the overshoots are trimmed at the join.
+  const letters = [
+    [0, new Path2D(`
+      M529 212 C521 88 448 1 320 1 C164 1 93 169 93 382
+      C93 578 145 703 269 703 C351 703 410 650 410 580
+      L410 448 C410 390 389 375 311 374 L311 368 H568 V374
+      C509 377 493 390 493 450 V641
+      C436 655 374 711 262 711 C101 711 0 575 0 371
+      C0 162 137 -6 313 -6 C419 -6 453 37 485 37
+      C505 37 519 21 527 -6 H534 V212 Z`)],
+    [534, new Path2D(`
+      M41 358 L49 246 L183 246 C288 246 341 292 341 383
+      V630 Q341 692 391 696 L391 703 H270 L270 626
+      C245 682 190 713 123 713 C48 713 0 661 0 584
+      C0 456 115 404 270 426 L270 355
+      C270 284 238 251 179 251 Q70 251 46 358 Z
+      M270 432 C159 415 76 460 76 587 C76 659 105 696 151 696
+      C213 696 270 638 270 565 Z`)],
+    [897, new Path2D(`
+      M-38 -3 H125 V620 C125 676 133 692 192 699 V705 H-15 V699
+      C36 693 52 677 52 619 V83 Q52 5 -38 3 Z`)],
+    [1058, new Path2D(`
+      M76 435 C75 445 75 465 75 488 C75 619 116 694 200 694
+      C260 694 308 650 333 589 L339 592
+      C312 672 253 712 183 712 C78 712 0 623 0 483
+      C0 333 86 238 196 238 C293 238 350 319 350 435 Z
+      M76 429 H279 C279 304 254 244 193 244 C133 244 88 310 76 429 Z`)]
+  ];
+  function lettering(t, p) {
+    const period = 1422;
+    const shift = 146 - period * t / seconds - 88 * sin(p) - 31 * sin(2 * p);
+    const lean = .291 + .037 * sin(p + .41);
+    g.save();
+    g.beginPath();
+    g.rect(L, JOIN, R - L, BASE - JOIN);
+    g.clip();
+    g.fillStyle = ink;
+    g.transform(1, 0, -lean, 1, shift + lean * (BASE - JOIN), JOIN);
+    for (let n = -1; n < 2; ++n) {
+      for (const [origin, shape] of letters) {
+        const x = n * period + origin;
+        if (x + shift > R + 40 || x + shift < L - 790) continue;
+        g.save();
+        g.translate(x, 0);
+        g.fill(shape, 'evenodd');
+        g.restore();
+      }
+    }
+    g.restore();
+  }
+
+  // The counter has its own small set of blunt, tightly fitted numerals.
+  const figures = [
+    'M13 3 C-1 3 -1 35 13 35 C27 35 27 3 13 3Z',
+    'M3 10 L13 3 L13 35 M4 35 H23',
+    'M3 12 C3 -2 26 0 22 14 C20 21 9 27 3 35 H24',
+    'M3 10 C4 0 23 0 22 11 Q22 18 10 18 C28 16 27 35 13 35 Q4 35 3 27',
+    'M18 38 V4 H16 L2 25 H26',
+    'M23 4 H6 L4 18 C10 13 23 14 23 25 C23 38 5 38 3 29',
+    'M22 9 C19 -1 2 -1 3 22 C3 39 23 39 23 25 C23 13 5 13 3 24',
+    'M2 4 H23 Q11 21 9 38',
+    'M13 18 C0 18 1 3 13 3 C25 3 26 18 13 18 C-1 18 0 35 13 35 C26 35 27 18 13 18Z',
+    'M3 29 C7 40 24 37 23 15 C23 -1 3 -1 3 13 C3 25 21 25 23 14'
+  ].map(d => new Path2D(d));
+  function folio(frame) {
+    const s = String(frame).padStart(2, '0');
+    g.save();
+    g.translate(W / 2 - s.length * 14, 1508);
+    g.transform(1.06, 0, -.038, 1, 1, 0);
+    g.strokeStyle = ink;
+    g.lineWidth = 6.6;
+    g.lineJoin = 'round';
+    for (const c of s) {
+      g.stroke(figures[Number(c)]);
+      g.translate(26.4, 0);
+    }
+    g.restore();
+  }
+
+  function weather(t, p) {
+    const squall = pulse(t, 6, 2.95);
+    const tug = pulse(t, 2.72, 1.73);
+    const back = pulse(t, 10.12, 1.92);
+    return {
+      squall, tug, back,
+      load: .96 * squall + .54 * tug + .41 * back,
+      cx: 249 + 72 * squall + 44 * tug + 39 * back - 12 * sin(2 * p),
+      cy: 369 + 150 * squall + 59 * tug - 54 * back + 23 * sin(p),
+      radius: 175 + 320 * squall + 169 * tug + 82 * back
+    };
+  }
+
+  function rotor(p, air) {
+    const { cx, cy, radius, load } = air;
+    const step = TAU / 7;
+    const spin = 3 * p - .72 * sin(p) + .21 * sin(2 * p) - PI + .36;
+    const blades = [];
+    for (let k = 0; k < 7; k++) {
+      const a = k * step + spin;
+      const pressure = sin(a + 2.4 * sin(p)) * .5 + .5;
+      const bend = .29 + .52 * load + .12 * sin(3 * p + .9) + .105 * pressure;
+      const pitch = .91 + .15 * pressure + .056 * cos(4 * p + k);
+      const scale = .907 + .079 * cos(a - .85) + .03 * sin(k * 2.7 + 3 * p);
+      // Keep the bore and the roots rigid. The outer spoon of each vane
+      // advances, flexes and cups independently as it meets the wind.
+      const point = (r, b) => {
+        const w = (r - .176) / .824;
+        const ang = a + b * step * (1 + (pitch - 1) * w) - bend * w;
+        const d = r * (1 + (scale - 1) * w);
+        return [d * cos(ang), d * sin(ang)];
+      };
+      blades.push(point);
+    }
+    g.save();
+    g.translate(cx, cy);
+    g.scale(radius, radius);
+
+    function edge(q, path) {
+      path.bezierCurveTo(...q(.29, -.47), ...q(.447, -.50), ...q(.61, -.467));
+      path.bezierCurveTo(...q(.76, -.428), ...q(.908, -.43), ...q(1, -.50));
+      path.quadraticCurveTo(...q(.983, -.061), ...q(.83, .305));
+      path.lineTo(...q(.755, .398));
+      path.bezierCurveTo(...q(.606, .335), ...q(.401, .034), ...q(.29, .174));
+      path.quadraticCurveTo(...q(.222, .244), ...q(.176, .32));
+    }
+    function slot(q, path) {
+      path.moveTo(...q(.314, -.068));
+      path.bezierCurveTo(...q(.461, -.312), ...q(.75, -.171), ...q(.919, -.389));
+      path.bezierCurveTo(...q(.745, -.052), ...q(.569, -.071), ...q(.459, -.021));
+      path.quadraticCurveTo(...q(.364, .05), ...q(.314, -.068));
+      path.closePath();
+    }
+    const fan = new Path2D();
+    fan.moveTo(...blades[0](.176, -.32));
+    blades.forEach((q, k) => {
+      edge(q, fan);
+      const a = spin + step * k;
+      fan.arc(0, 0, .176, a + step * .32, a + step * .68);
+    });
+    fan.closePath();
+    for (const q of blades) {
+      slot(q, fan);
+      const [x, y] = q(.241, -.092);
+      fan.moveTo(x + .026, y);
+      fan.arc(x, y, .026, 0, TAU);
+    }
+    for (const r of [.139, .115, .057]) {
+      fan.moveTo(r, 0);
+      fan.arc(0, 0, r, 0, TAU);
+    }
+    g.fillStyle = ink;
+    g.fill(fan, 'evenodd');
+
+    // Narrow screened returns along the trailing edges of the folded vanes.
+    const lip = new Path2D();
+    for (const q of blades) {
+      lip.moveTo(...q(.4, .157));
+      lip.bezierCurveTo(...q(.578, .041), ...q(.798, .055), ...q(.958, -.298));
+      lip.quadraticCurveTo(...q(.907, .117), ...q(.755, .398));
+      lip.bezierCurveTo(...q(.664, .335), ...q(.494, .145), ...q(.4, .157));
+      lip.closePath();
+    }
+    g.fillStyle = '#00004b';
+    g.fill(lip);
+
+    // A second physical plate follows the register of one curved sail.
+    g.save();
+    g.rotate(.048 + .04 * load);
+    const mark = new Path2D(), q = blades[1];
+    mark.moveTo(...q(.176, -.32));
+    edge(q, mark);
+    mark.closePath();
+    slot(q, mark);
+    g.fillStyle = spice;
+    g.fill(mark, 'evenodd');
+    g.restore();
+    const index = blades[5];
+    const tip = new Path2D();
+    tip.moveTo(...index(.63, -.06));
+    tip.quadraticCurveTo(...index(.906, -.124), ...index(1, -.50));
+    tip.quadraticCurveTo(...index(.921, .124), ...index(.63, -.06));
+    g.fill(tip);
+    g.beginPath();
+    g.arc(0, 0, .085, 0, TAU);
+    g.arc(0, 0, .032, 0, TAU, true);
+    g.fill('evenodd');
+    g.restore();
+  }
+
+  function master(frame, t, p, air) {
+    g.globalCompositeOperation = 'source-over';
+    g.fillStyle = '#000';
+    g.fillRect(0, 0, W, H);
+    g.save();
+    g.beginPath();
+    g.rect(L, TOP, R - L, BASE - TOP);
+    g.clip();
+    blocks(t, p, air);
+    lettering(t, p);
+    rotor(p, air);
+    g.restore();
+    folio(frame);
+    return g.getImageData(0, 0, W, H).data;
+  }
+
+  // Cut a fork, a breaking crest and two long vents out of the unsewn cloth.
+  // This is a material-space cutting pattern. Visibility comes from the mesh.
+  const bolt = 480;
+  function cutCloth() {
+    g.fillStyle = '#000';
+    g.fillRect(0, 0, W, bolt);
+    const cut = new Path2D(`
+      M8 7 Q310 -3 568 5 L863 2
+      C761 72 665 146 590 229 Q584 235 592 242
+      C688 314 793 393 899 478 Q438 465 12 477 Q-4 238 8 7 Z
+      M48 215 C179 225 183 75 336 78 C410 79 474 129 475 202
+      C450 169 425 163 392 168 C421 177 421 202 416 214
+      C365 182 319 221 269 240 Q135 295 48 215 Z
+      M54 283 C237 372 347 196 557 257
+      C418 247 342 356 202 350 Q108 349 54 283 Z
+      M341 379 Q477 300 570 346 Q652 394 769 437
+      C564 399 536 324 341 379 Z
+      M510 172 C519 130 556 107 578 112 Q606 145 510 172 Z`);
+    g.fillStyle = ink;
+    g.fill(cut, 'evenodd');
+    g.save();
+    g.clip(cut, 'evenodd');
+    g.globalCompositeOperation = 'lighter';
+    g.fillStyle = spice;
+    g.fill(new Path2D(`M418 470 Q608 451 874 465
+      Q701 383 638 315 L669 279 907 442 V485 H418 Z
+      M479 84 Q631 43 758 60 L872 4 Q668 -6 479 84 Z`));
+    g.restore();
+    return g.getImageData(0, 0, W, bolt).data;
+  }
+  const pattern = cutCloth();
+  const across = 100, along = 42, stride = along + 1;
+  const mesh = Array.from({ length: (across + 1) * stride }, () =>
+    ({ x: 0, y: 0, z: 0, px: 0, py: 0, pz: 0, u: 0, v: 0, density: 0, reverse: 0 }));
+  const depth = new Float32Array(W * H);
+  const cloth = new Uint16Array(W * H);
+
+  function billow(p, air) {
+    const { squall, tug, back, load } = air;
+    let x = 777 - 10 * sin(2 * p);
+    let y = 385 - 116 * squall - 113 * sin(2 * p) + 13 * sin(3 * p - .4);
+    let z = 0;
+    const length = 489 + 170 * squall + 145 * tug + 43 * back;
+    const tilt = .48 * sin(p) + .22 * sin(2 * p + .65) + .10 * sin(3 * p)
+      + .2 * squall - .07 * back;
+    const ds = length / across;
+    for (let i = 0; i <= across; i++) {
+      const u = i / across, a = TAU * u;
+      if (i) {
+        // Integrate the tangent along arc length to conserve the length
+        // of the centre seam when a gust drives a fold towards the camera.
+        const mid = a - PI / across;
+        const pitch = tilt + .57 * sin(1.16 * mid - 3 * p + .36)
+          + .19 * sin(2.21 * mid - 5 * p + 1.5);
+        const turn = .78 * sin(1.55 * mid - 4 * p + .85)
+          + .19 * sin(3.16 * mid - 7 * p + 1.1);
+        x -= ds * cos(pitch) * cos(turn);
+        y += ds * sin(pitch) * cos(turn);
+        z += ds * sin(turn);
+      }
+      const lean = tilt * (.32 + .48 * u) + .165 * sin(1.16 * a - 3 * p);
+      const roll = (.28 + .94 * u) * sin(1.24 * a - 3 * p - .55)
+        + .32 * sin(2.3 * a - 5 * p + .28) + (.13 + .22 * u) * sin(p + .76);
+      const curl = .24 * cos(1.76 * a - 4 * p);
+      const width = 126 + 9 * load + 13 * sin(p - .6) + 32 * u;
+      const tension = .42 * squall * ramp(.64, 1, u);
+      for (let j = 0; j <= along; j++) {
+        const v = 2 * j / along - 1;
+        const twist = roll * (1 - tension * max(0, -v)) + curl * v;
+        const crease = 2.68 * a - 6 * p + 3.1 * v + .6 * sin(a + 3 * v - p);
+        const w = width * v * cos(twist) + 3.1 * sin(crease);
+        const fold = sin(1.83 * a - 4 * p + 2.2 * v);
+        const px = x + w * sin(lean) + (5 + 12 * u) * fold + 5 * v * sin(crease);
+        const py = y + w * cos(lean) + 7 * v * v * fold;
+        const pz = z + width * v * sin(twist) + 19 * (1 - v * v) * fold
+          + (6 + 6 * u) * sin(crease) + 4 * sin(3.9 * a + v * 7 - 8 * p);
+        const scale = 1180 / (1180 - pz);
+        const m = mesh[i * stride + j];
+        m.px = px;
+        m.py = py;
+        m.pz = pz;
+        m.x = 568 + (px - 568) * scale;
+        m.y = 342 + (py - 342) * scale;
+        m.z = pz * scale;
+        m.u = u * (W - 1);
+        m.v = j / along * (bolt - 1);
+      }
+    }
+    // Shading is computed from the two local tangents of the moving surface.
+    for (let i = 0; i <= across; i++) {
+      for (let j = 0; j <= along; j++) {
+        const n = i * stride + j;
+        const l = mesh[i ? n - stride : n], r = mesh[i < across ? n + stride : n];
+        const a = mesh[j ? n - 1 : n], b = mesh[j < along ? n + 1 : n];
+        const ux = r.px - l.px, uy = r.py - l.py, uz = r.pz - l.pz;
+        const vx = b.px - a.px, vy = b.py - a.py, vz = b.pz - a.pz;
+        const nx = vy * uz - vz * uy, ny = vz * ux - vx * uz, nz = vx * uy - vy * ux;
+        const d = 1 / sqrt(nx * nx + ny * ny + nz * nz + .00001);
+        const spec = ramp(.56, .99, (-.62 * nx - .55 * ny + .56 * nz) * d);
+        const reverse = 1 - ramp(-.46, .06, nz * d);
+        mesh[n].density = 253 - 162 * spec - 118 * reverse;
+        mesh[n].reverse = reverse * 243 + 91 * ramp(.76, 1, spec) * load;
+      }
+    }
+    depth.fill(-10000);
+    cloth.fill(0);
+    for (let i = 0; i < across; ++i) {
+      for (let j = 0; j < along; ++j) {
+        const k = i * stride + j;
+        triangle(mesh[k], mesh[k + stride], mesh[k + 1]);
+        triangle(mesh[k + 1], mesh[k + stride], mesh[k + stride + 1]);
+      }
+    }
+  }
+
+  function triangle(a, b, c) {
+    const dx = b.x - a.x, dy = b.y - a.y;
+    const ex = c.x - a.x, ey = c.y - a.y;
+    const det = dx * ey - dy * ex;
+    if (abs(det) < .001) return;
+    const left = max(L, floor(min(a.x, b.x, c.x)));
+    const right = min(R - 1, floor(max(a.x, b.x, c.x)));
+    const top = max(TOP, floor(min(a.y, b.y, c.y)));
+    const bottom = min(BASE - 1, floor(max(a.y, b.y, c.y)));
+    const sx = ey / det, tx = -dy / det;
+    for (let y = top; y <= bottom; y++) {
+      let s = (left + .5 - a.x) * sx - (y + .5 - a.y) * ex / det;
+      let t = (left + .5 - a.x) * tx + (y + .5 - a.y) * dx / det;
+      let n = y * W + left;
+      for (let x = left; x <= right; x++, s += sx, t += tx, n++) {
+        const w = 1 - s - t;
+        if (s < -.00001 || t < -.00001 || w < -.00001) continue;
+        const z = w * a.z + s * b.z + t * c.z;
+        if (z <= depth[n]) continue;
+        const u = (w * a.u + s * b.u + t * c.u + .5) | 0;
+        const v = (w * a.v + s * b.v + t * c.v + .5) | 0;
+        const off = 4 * (v * W + u);
+        if (pattern[off] < 55) continue;
+        depth[n] = z;
+        const blue = w * a.density + s * b.density + t * c.density;
+        const fire = max(pattern[off + 1], w * a.reverse + s * b.reverse + t * c.reverse);
+        cloth[n] = (fire << 8) | (blue | 0);
+      }
+    }
+  }
+
+  // Long, wraparound stock. A new origin for each plate, sheet and press hit
+  // gives independent, random access to every impression, including frame 0.
+  const SW = 1024, SH = 2048, N = SW * SH, wrap = N - 1;
+  const fiber = new Int8Array(N);
+  const pigment = new Uint8Array(N);
+  const tooth = new Int16Array(N);
+  const pepper = new Uint8Array(N);
+  const cobalt = new Uint8ClampedArray(3 * 256);
+  const vermilion = new Uint8ClampedArray(3 * 256);
+
+  // Add one octave of anisotropic pressure variation by scanline.
+  function grainLayer(field, sx, sy, strength, rng) {
+    const nx = SW / sx, ny = SH / sy;
+    const lattice = new Float32Array(nx * ny);
+    for (let i = 0; i < lattice.length; ++i) lattice[i] = (2 * rng() - 1) * strength;
+    for (let y = 0; y < SH; ++y) {
+      const j = floor(y / sy);
+      const a = y / sy - j;
+      const row = j * nx, below = ((j + 1) % ny) * nx;
+      let left = (1 - a) * lattice[row] + a * lattice[below];
+      let i = y * SW;
+      for (let k = 1; k <= nx; ++k) {
+        const next = k % nx;
+        const right = (1 - a) * lattice[row + next] + a * lattice[below + next];
+        const step = (right - left) / sx;
+        for (let v = 0; v < sx; v++) field[i++] += left + v * step;
+        left = right;
+      }
+    }
+  }
+
+  function makeStock() {
+    const rng = random(349481);
+    const pressure = new Float32Array(N);
+    const toothNoise = new Float32Array(N);
+    for (const [w, h, a] of [[128, 64, 8], [32, 32, 7], [16, 8, 7], [8, 8, 9],
+      [4, 4, 11], [2, 2, 14], [128, 2, 3]]) grainLayer(pressure, w, h, a, rng);
+    for (const [w, h, a] of [[128, 128, .92], [16, 32, .68], [4, 4, .77], [2, 2, .92]]) {
+      grainLayer(toothNoise, w, h, a, rng);
+    }
+    for (let i = 0; i < N; ++i) {
+      const f = pressure[i];
+      fiber[i] = Math.round(.062 * f + 3.1 * (rng() - .5));
+      const dry = max(0, f - 13);
+      const density = 72 + f + (rng() - .5) * 33 + dry * dry * .079;
+      pigment[i] = min(255, max(0, density));
+      const dx = toothNoise[i] + (rng() - .5) * 2.18;
+      const dy = toothNoise[(i + 327429) & wrap] + (rng() - .5) * 2.18;
+      tooth[i] = Math.round(dx) + W * Math.round(dy);
+    }
+
+    // Pulled fibres, lint, streaks of starved ink, and a few detached grains.
+    for (let k = 0; k < 13200; k++) {
+      let x = rng() * SW, y = rng() * SH, angle = rng() * TAU;
+      const scratch = k < 1380, hair = k < 1410 && !scratch;
+      const length = 2 + rng() ** 3 * (hair ? 59 : scratch ? 26 : 16);
+      const color = (rng() < .71 ? -1 : 1) * (hair ? 14 : 2 + rng() * 4);
+      for (let i = 0; i < length; ++i) {
+        const q = (floor(y) * SW + floor(x)) & wrap;
+        if (scratch) pigment[q] = min(255, pigment[q] + 15 + rng() * 85);
+        else fiber[q] += color * (.5 + .5 * sin(PI * i / length));
+        x += cos(angle);
+        y += sin(angle);
+        angle += .44 * (rng() - .5);
+      }
+    }
+    for (let k = 0; k < 2420; k++) {
+      const pos = floor(rng() * N);
+      const lint = k < 2060;
+      const size = .49 + 2.74 * rng() ** 6;
+      const level = 28 + 200 * rng();
+      for (let y = -4; y <= 4; ++y) {
+        for (let x = -4; x <= 4; ++x) {
+          const d = size - sqrt(x * x + y * y) * (.68 + rng() * .82);
+          if (d <= 0) continue;
+          const q = (pos + y * SW + x) & wrap;
+          if (lint) pigment[q] = min(255, pigment[q] + level * clamp(d));
+          else pepper[q] = level * clamp(d);
+        }
+      }
+    }
+
+    // The ink curves grow lighter and less saturated where the paper shows.
+    for (let i = 0; i < 256; ++i) {
+      const m = i - 72;
+      const exposed = max(0, m - 26);
+      const k = 3 * i;
+      cobalt[k] = 14 + .41 * m + .97 * exposed;
+      cobalt[k + 1] = 79 + .76 * m + .18 * exposed;
+      cobalt[k + 2] = min(231, 154 + .89 * m - .56 * exposed);
+      vermilion[k] = min(245, 231 + .28 * m);
+      vermilion[k + 1] = 70 + .80 * m + .20 * exposed;
+      vermilion[k + 2] = 35 + .58 * m + .60 * exposed;
+    }
+  }
+
+  // A clustered-dot screen. Equalize its ranks so a 40% tint actually
+  // covers 40% of the paper. Angles and ruling differ on the two drums.
+  function screen(pitch, degrees) {
+    const rank = new Uint8Array(N);
+    const histogram = new Uint32Array(256);
+    const table = Float32Array.from({ length: 2048 }, (_, i) => cos(TAU * i / 2048));
+    const dx = 2048 * cos(degrees * PI / 180) / pitch;
+    const dy = 2048 * sin(degrees * PI / 180) / pitch;
+    let i = 0;
+    for (let y = 0; y < SH; ++y) {
+      let a = 2048 * 500 + y * dy, b = 2048 * 500 + y * dx;
+      for (let x = 0; x < SW; ++x, ++i, a += dx, b -= dy) {
+        const value = 127.5 + 63.5 * (table[a & 2047] + table[b & 2047]);
+        rank[i] = value;
+        histogram[rank[i]]++;
+      }
+    }
+    let sum = 0;
+    for (let k = 0; k < 256; k++) {
+      const count = histogram[k];
+      histogram[k] = 255 * (sum + count / 2) / N;
+      sum += count;
+    }
+    for (let k = 0; k < N; k++) rank[k] = histogram[rank[k]];
+    return rank;
+  }
+  const blueDots = screen(5.65, 17);
+  const redDots = screen(5.12, -29);
+  const bluePlate = new Uint8Array(W * H);
+  const redPlate = new Uint8Array(W * H);
+  function tint(value, dot) {
+    if (value > 242) return 255;
+    if (value < 12) return 0;
+    return min(255, max(0, 127 + 5 * (value - dot)));
+  }
+  function separate(data, rng) {
+    const u = (SW * floor(rng() * 30)) + floor(rng() * 30);
+    const v = (SW * floor(rng() * 30)) + floor(rng() * 30);
+    let n = 0;
+    for (let y = 0; y < H; ++y) {
+      for (let x = 0; x < W; ++x, ++n) {
+        const i = 4 * n, q = y * SW + x;
+        let blue = data[i], red = data[i + 1];
+        if (data[i + 2]) {
+          const veil = tint(data[i + 2], blueDots[q + u]);
+          blue += veil * (1 - blue * (2 / 255));
+        }
+        if (cloth[n]) {
+          const silk = tint(cloth[n] & 255, blueDots[q + u]);
+          blue += silk * (1 - blue * (2 / 255));
+          red = max(red, tint(cloth[n] >> 8, redDots[q + v]));
+        }
+        bluePlate[n] = blue;
+        redPlate[n] = red;
+      }
+    }
+  }
+
+  function impress(rng) {
+    const output = print.data;
+    const pick = () => floor(rng() * N);
+    const stock = pick(), ink1 = pick(), ink2 = pick(), dust = pick();
+    const press1 = pick(), press2 = pick(), fluff = pick();
+    const bx = rng() * 2.8 - 1.4, by = Math.round(rng() * 3.4 - 1.7);
+    const ox = 2.5 + rng() * 3.6 - 1.8, oy = Math.round(rng() * 3.4 - 3.7);
+    const skew1 = (rng() - .5) * 2.3, skew2 = (rng() - .5) * 3;
+    const feed = rng() * TAU;
+    const lift = floor(rng() * 7) - 3;
+    const blueGain = floor(rng() * 8) - 4, redGain = floor(rng() * 8) - 4;
+    let pixel = 0;
+    for (let y = 0; y < H; y++) {
+      const sway = .52 * sin(y * .018 + feed) + .24 * sin(y * .063 - feed);
+      const scan = y / H - .5;
+      let bi = (y + by) * W + Math.round(bx + skew1 * scan + sway);
+      let oi = (y + oy) * W + Math.round(ox + skew2 * scan - sway);
+      const hasPlate = y > 25 && y < H - 22;
+      const dry = .65 + .33 * sin(y * .031 + feed);
+      for (let x = 0; x < W; ++x, ++bi, ++oi, pixel += 4) {
+        const q = y * SW + x;
+        const paper = fiber[(q + stock) & wrap];
+        const fleck = pepper[(q + dust) & wrap];
+        let r = 245, g = 245, b = 231;
+        if (hasPlate) {
+          // Soft relief and a broken contour, from the same cut with
+          // independently displaced outer fibres and a firm central bite.
+          const f = tooth[(q + fluff) & wrap];
+          const blue = .59 * bluePlate[bi + tooth[(q + press1) & wrap]]
+            + .27 * bluePlate[bi] + .14 * bluePlate[bi + f];
+          const red = .55 * redPlate[oi + tooth[(q + press2) & wrap]]
+            + .30 * redPlate[oi] + .15 * redPlate[oi - f];
+          if (blue > 0) {
+            let level = pigment[(q + ink1) & wrap] + blueGain;
+            if (x < 154) {
+              const wear = max(0, 1 - abs(x - 65) / 89);
+              level += wear * dry * max(0, pigment[(q + ink2) & wrap] - 54);
+            }
+            const k = 3 * min(255, max(0, level | 0));
+            const a = blue / 255;
+            const hue = (pigment[(q + press2) & wrap] - 72) * .235;
+            r += (cobalt[k] - 245 + .45 * hue) * a;
+            g += (cobalt[k + 1] - 245 + hue) * a;
+            b += (cobalt[k + 2] - 231 - hue) * a;
+          }
+          if (red > 0) {
+            const k = 3 * min(255, max(0, pigment[(q + ink2) & wrap] + redGain));
+            const a = red / 255;
+            r *= 1 + (vermilion[k] / 245 - 1) * a;
+            g *= 1 + (vermilion[k + 1] / 245 - 1) * a;
+            b *= 1 + (vermilion[k + 2] / 231 - 1) * a;
+          }
+        }
+        output[pixel] = r + paper + lift * .35 - .74 * fleck;
+        output[pixel + 1] = g + paper - .58 * fleck;
+        output[pixel + 2] = b + paper - lift * .45 - .48 * fleck;
+        output[pixel + 3] = 255;
+      }
+    }
+    view.putImageData(print, 0, 0);
+  }
+
+  const sequence = random(807127);
+  const seeds = Uint32Array.from({ length: frames }, () => sequence() * 4294967296);
+  let last = -1;
+  function show(time) {
+    const frame = floor((time % seconds) * fps + 1e-7) % frames;
+    if (frame === last) return;
+    last = frame;
+    const t = frame / fps, p = TAU * frame / frames;
+    const rng = random(seeds[frame]);
+    const air = weather(t, p);
+    const plates = master(frame, t, p, air);
+    billow(p, air);
+    separate(plates, rng);
+    impress(rng);
+  }
+
+  // The supplied clocks can advance in many small steps. The entire print
+  // depends on one frame number, so the requested impression is made once.
+  const raw = (new URLSearchParams(location.search).get('t') || '').trim();
+  const seek = parseFloat(raw);
+  const reduced = !raw && window.matchMedia &&
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  makeStock();
+  if (Number.isFinite(seek) && seek >= 0) {
+    show(seek);
+  } else if (reduced) {
+    show(Number(document.documentElement.dataset.reducedMotionT));
+  } else {
+    let start;
+    function play(now) {
+      if (start === undefined) start = now;
+      show((now - start) / 1000);
+      requestAnimationFrame(play);
+    }
+    requestAnimationFrame(play);
+  }
+})();
+</script>
+</body>
+</html>
