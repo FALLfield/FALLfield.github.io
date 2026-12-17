@@ -1,0 +1,1819 @@
+<!doctype html>
+<html lang="zh-CN" data-reduced-motion-t="10.8">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>FA-108 · Agar Cyanotype &amp; Living Letterforms</title>
+  <style>
+* {
+  box-sizing: border-box;
+}
+
+html, body {
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #dceeff;
+}
+
+body {
+  display: grid;
+  place-items: center;
+}
+
+canvas#stage {
+  display: block;
+  width: min(100vw, 56.25vh);
+  height: min(177.77777778vw, 100vh);
+}
+</style>
+  <script>
+/* FallArt 约定：URL 参数 ?t=<秒> 跳到该时间点并暂停；?t= 不带值或没有该参数时正常播放。
+   做法：接管 performance.now 与 requestAnimationFrame，用虚拟时钟从 0 快进到 t（不改 demo 自身逻辑）。 */
+(function () {
+  var q = new URLSearchParams(location.search);
+  if (!q.has('t')) return;
+  var raw = (q.get('t') || '').trim();
+  if (raw === '') return;
+  var target = parseFloat(raw);
+  if (!isFinite(target) || target < 0) return;
+  var STEP = 1000 / 30, targetMs = target * 1000;
+  var vnow = 0, frozen = false, cbs = new Map(), nextId = 1;
+  var nativeRAF = window.requestAnimationFrame.bind(window);
+  performance.now = function () { return vnow; };
+  if (window.Date) { var base = Date.now(); Date.now = function () { return base + vnow; }; }
+  window.requestAnimationFrame = function (cb) { var id = nextId++; cbs.set(id, cb); return id; };
+  window.cancelAnimationFrame = function (id) { cbs.delete(id); };
+  function runFrame() { var list = Array.from(cbs.values()); cbs.clear(); list.forEach(function (cb) { try { cb(vnow); } catch (e) { console.error(e); } }); }
+  function advance() {
+    if (vnow >= targetMs) { frozen = true; runFrame(); return; }
+    vnow = Math.min(targetMs, vnow + STEP);
+    runFrame();
+    setTimeout(advance, 0);
+  }
+  function start() { setTimeout(advance, 0); }
+  if (document.readyState === 'complete') start(); else window.addEventListener('load', start);
+})();
+</script>
+  <script>
+/* FallArt 约定：响应 prefers-reduced-motion。
+   系统开启「减弱动效」时：demo 停在代表帧（data-reduced-motion-t，默认 6 秒）并暂停；未开启时不改变 demo 行为。
+   做法与 seek.js 相同：接管 performance.now / requestAnimationFrame，用虚拟时钟从 0 快进到代表帧后冻结。
+   若 URL 带 ?t=<秒>（seek.js 接管），本脚本不介入。 */
+(function () {
+  var q = new URLSearchParams(location.search);
+  if (q.has('t') && (q.get('t') || '').trim() !== '') return;
+  var mq = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+  if (!mq || !mq.matches) return;
+  var attr = document.documentElement.getAttribute('data-reduced-motion-t');
+  var target = parseFloat(attr);
+  if (!isFinite(target) || target < 0) target = 6;
+  var STEP = 1000 / 30, targetMs = target * 1000;
+  var vnow = 0, cbs = new Map(), nextId = 1;
+  performance.now = function () { return vnow; };
+  window.requestAnimationFrame = function (cb) { var id = nextId++; cbs.set(id, cb); return id; };
+  window.cancelAnimationFrame = function (id) { cbs.delete(id); };
+  function runFrame() { var list = Array.from(cbs.values()); cbs.clear(); list.forEach(function (cb) { try { cb(vnow); } catch (e) { console.error(e); } }); }
+  function markPausedUI() {
+    // 统一把播放控件显示成暂停态（各 demo 的控件写法不同，这里按常见约定逐一设置）
+    try {
+      document.body.classList.add('paused');
+      var btns = document.querySelectorAll('#play, #playback, .play-toggle');
+      btns.forEach(function (b) {
+        b.classList.add('paused');
+        b.setAttribute('data-paused', 'true');
+        var zh = /[\u4e00-\u9fff]/.test(b.getAttribute('aria-label') || '');
+        var lab = zh ? '继续播放' : 'Play';
+        b.setAttribute('aria-label', lab); b.title = lab;
+      });
+      document.querySelectorAll('#status, .status, #live-label, #play-label').forEach(function (el) {
+        el.setAttribute('data-paused', '');
+        var leaf = el.children.length ? el.lastElementChild : el;
+        var t = (leaf.textContent || '').trim();
+        if (/^(Playing|Live|PLAYING)$/i.test(t)) leaf.textContent = 'Paused';
+        else if (/^(Pause|PAUSE)$/.test(t)) leaf.textContent = 'Still';
+      });
+    } catch (e) { console.error(e); }
+  }
+  function advance() {
+    if (vnow >= targetMs) { runFrame(); document.documentElement.setAttribute('data-reduced-motion', 'frozen'); markPausedUI(); return; }
+    vnow = Math.min(targetMs, vnow + STEP);
+    runFrame();
+    setTimeout(advance, 0);
+  }
+  function start() { setTimeout(advance, 0); }
+  if (document.readyState === 'complete') start(); else window.addEventListener('load', start);
+})();
+</script>
+</head>
+<body>
+  <canvas id="stage" width="1080" height="1920" aria-label="琼脂蓝晒与活体黏菌字形生长实验。半透明背光琼脂板上，普鲁士蓝晒字形随曝光深化，柠檬酸晶粒析出，黄绿色黏菌脉络沿笔画蔓延结网，下方呈现同字形不同曝光时长的深浅变体序列。"></canvas>
+  <script>
+(function () {
+  'use strict';
+
+  const W = 1080;
+  const H = 1920;
+  const DURATION = 12.0;
+
+  const canvas = document.getElementById('stage');
+  const ctx = canvas.getContext('2d', { alpha: false });
+
+  // Deterministic PRNG (Mulberry32)
+  function createRng(seed) {
+    let s = seed >>> 0;
+    return function () {
+      s = (s + 0x6d2b79f5) >>> 0;
+      let t = Math.imul(s ^ (s >>> 15), 1 | s);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  function clamp(v, lo, hi) {
+    return v < lo ? lo : v > hi ? hi : v;
+  }
+
+  function lerp(a, b, t) {
+    return a + (b - a) * t;
+  }
+
+  function smoothstep(e0, e1, x) {
+    const t = clamp((x - e0) / (e1 - e0), 0, 1);
+    return t * t * (3 - 2 * t);
+  }
+
+  function easeOutCubic(t) {
+    const u = 1 - clamp(t, 0, 1);
+    return 1 - u * u * u;
+  }
+
+  function lerpColor(c0, c1, t) {
+    const u = clamp(t, 0, 1);
+    return [
+      Math.round(c0[0] + (c1[0] - c0[0]) * u),
+      Math.round(c0[1] + (c1[1] - c0[1]) * u),
+      Math.round(c0[2] + (c1[2] - c0[2]) * u)
+    ];
+  }
+
+  // Three-stop palette interpolation: glacial (0) -> backlit sky-cobalt (0.5) -> deep Prussian indigo (1.0)
+  function lerpColor3(c0, c1, c2, t) {
+    if (t <= 0.5) return lerpColor(c0, c1, t * 2);
+    return lerpColor(c1, c2, (t - 0.5) * 2);
+  }
+
+  function rgbStr(c, a) {
+    if (a === undefined) return 'rgb(' + c[0] + ',' + c[1] + ',' + c[2] + ')';
+    return 'rgba(' + c[0] + ',' + c[1] + ',' + c[2] + ',' + a.toFixed(4) + ')';
+  }
+
+  // Fast deterministic 2D value noise + fBm
+  function createNoise2D(seed) {
+    const rng = createRng(seed);
+    const SIZE = 256;
+    const perm = new Uint8Array(SIZE * 2);
+    const vals = new Float32Array(SIZE);
+    for (let i = 0; i < SIZE; i++) {
+      perm[i] = i;
+      vals[i] = rng();
+    }
+    for (let i = SIZE - 1; i > 0; i--) {
+      const j = Math.floor(rng() * (i + 1));
+      const tmp = perm[i];
+      perm[i] = perm[j];
+      perm[j] = tmp;
+    }
+    for (let i = 0; i < SIZE; i++) perm[i + SIZE] = perm[i];
+
+    function v2(x, y) {
+      const xi = Math.floor(x) & 255;
+      const yi = Math.floor(y) & 255;
+      const xf = x - Math.floor(x);
+      const yf = y - Math.floor(y);
+      const u = xf * xf * (3 - 2 * xf);
+      const v = yf * yf * (3 - 2 * yf);
+      const aa = vals[perm[perm[xi] + yi]];
+      const ba = vals[perm[perm[xi + 1] + yi]];
+      const ab = vals[perm[perm[xi] + yi + 1]];
+      const bb = vals[perm[perm[xi + 1] + yi + 1]];
+      return lerp(lerp(aa, ba, u), lerp(ab, bb, u), v);
+    }
+
+    function fbm(x, y, octaves) {
+      let sum = 0;
+      let amp = 0.5;
+      let freq = 1;
+      let norm = 0;
+      for (let i = 0; i < octaves; i++) {
+        sum += amp * v2(x * freq, y * freq);
+        norm += amp;
+        amp *= 0.5;
+        freq *= 2.04;
+      }
+      return sum / norm;
+    }
+
+    return { v2: v2, fbm: fbm };
+  }
+
+  const noiseA = createNoise2D(10811);
+  const noiseB = createNoise2D(10897);
+
+  // ============================================================
+  // 1. FULL-BLEED POURED AGAR SHEET CONTOUR
+  //    Bleeds generously off left/right like r1.jpg, revealing sweeping
+  //    organic hand-poured wet meniscus rims at top and bottom corners!
+  // ============================================================
+  function buildAgarSlabPoints() {
+    const pts = [];
+    const N = 160;
+    const cx = W * 0.495;
+    const cy = H * 0.502;
+    // Slightly wider than W on sides so only top/bottom & upper/lower corner rims show like r1.jpg!
+    const rx = W * 0.545;
+    const ry = H * 0.468;
+    for (let i = 0; i < N; i++) {
+      const ang = (i / N) * Math.PI * 2;
+      const ca = Math.cos(ang);
+      const sa = Math.sin(ang);
+      const sgnC = ca < 0 ? -1 : 1;
+      const sgnS = sa < 0 ? -1 : 1;
+      const p = 0.34; // organic curved poured pool (rounded corners, NOT boxy rectangle!)
+      let x = cx + sgnC * Math.pow(Math.abs(ca), p) * rx;
+      let y = cy + sgnS * Math.pow(Math.abs(sa), p) * ry;
+      // Asymmetric hand-poured meniscus waviness
+      const wobble =
+        Math.sin(ang * 2 + 0.9) * 20 +
+        Math.sin(ang * 4 - 1.1) * 12 +
+        Math.cos(ang * 7 + 2.3) * 6 +
+        (noiseA.v2(ca * 2.2 + 3.4, sa * 2.2 + 3.4) - 0.5) * 34;
+      const scale = 1 + wobble / 960;
+      x = cx + (x - cx) * scale;
+      y = cy + (y - cy) * scale;
+      pts.push({ x: x, y: y });
+    }
+    return pts;
+  }
+
+  const agarPts = buildAgarSlabPoints();
+
+  function traceAgarPath(c) {
+    c.beginPath();
+    const n = agarPts.length;
+    const pLast = agarPts[n - 1];
+    const pFirst = agarPts[0];
+    c.moveTo((pLast.x + pFirst.x) * 0.5, (pLast.y + pFirst.y) * 0.5);
+    for (let i = 0; i < n; i++) {
+      const p0 = agarPts[i];
+      const p1 = agarPts[(i + 1) % n];
+      c.quadraticCurveTo(p0.x, p0.y, (p0.x + p1.x) * 0.5, (p0.y + p1.y) * 0.5);
+    }
+    c.closePath();
+  }
+
+  // ============================================================
+  // 2. PROCEDURAL CYANOTYPE DIFFUSION CLOUDS + WASHI FIBER LAYER
+  // ============================================================
+  function buildCloudLayer(w, h, seedOffset, paletteFn) {
+    const oc = document.createElement('canvas');
+    oc.width = w;
+    oc.height = h;
+    const octx = oc.getContext('2d');
+    const img = octx.createImageData(w, h);
+    const data = img.data;
+    for (let y = 0; y < h; y++) {
+      const ny = y / h;
+      for (let x = 0; x < w; x++) {
+        const nx = x / w;
+        const wx = noiseA.fbm(nx * 3.0 + seedOffset, ny * 4.8 + seedOffset, 3) - 0.5;
+        const wy = noiseB.fbm(nx * 3.0 + 6.7 + seedOffset, ny * 4.8 + 2.3 + seedOffset, 3) - 0.5;
+        const n1 = noiseA.fbm(nx * 3.2 + wx * 1.45 + seedOffset, ny * 5.2 + wy * 1.45, 4);
+        const n2 = noiseB.fbm(nx * 7.8 - wy * 0.85 + seedOffset, ny * 11.4 + wx * 0.85, 3);
+        const density = clamp(n1 * 0.7 + n2 * 0.3, 0, 1);
+        const rgba = paletteFn(nx, ny, density, n1, n2);
+        const idx = (y * w + x) * 4;
+        data[idx] = rgba[0];
+        data[idx + 1] = rgba[1];
+        data[idx + 2] = rgba[2];
+        data[idx + 3] = rgba[3];
+      }
+    }
+    octx.putImageData(img, 0, 0);
+    return oc;
+  }
+
+  // Cloud Mid (r1.jpg exact signature!):
+  // Concentrated misty royal-cobalt cyanotype plumes pooling around the center-left and bottom,
+  // while leaving luminous translucent milky-sky agar open around upper-right & between glyphs!
+  const cloudMid = buildCloudLayer(216, 384, 1.5, function (nx, ny, d, n1, n2) {
+    const cx1 = (nx - 0.48) * 1.42;
+    const cy1 = (ny - 0.40) * 1.25;
+    const centerPlume = Math.exp(-(cx1 * cx1 + cy1 * cy1) * 3.1) * 0.56;
+    const botPool = smoothstep(0.70, 1.0, ny) * 0.34;
+    const leftPool = smoothstep(0.36, 0.0, nx) * 0.16;
+    // Blotchy concentrated ferric ink pockets like r1.jpg center
+    const inkSpots = smoothstep(0.62, 0.84, n2) * centerPlume * 0.92;
+    const v = clamp(smoothstep(0.42, 0.82, d + centerPlume + botPool + leftPool - 0.24) + inkSpots, 0, 1);
+    const col = lerpColor([56, 178, 255], [7, 54, 224], smoothstep(0.30, 0.84, n1 + centerPlume * 0.68 + inkSpots));
+    return [col[0], col[1], col[2], Math.round(v * 188)];
+  });
+
+  // Cloud Deep (r3.jpg velvety midnight Prussian-indigo agar depth!)
+  const cloudDeep = buildCloudLayer(216, 384, 6.2, function (nx, ny, d, n1, n2) {
+    const v = clamp(0.45 + smoothstep(0.25, 0.85, d) * 0.55, 0, 1);
+    const col = lerpColor([14, 38, 96], [8, 22, 62], smoothstep(0.25, 0.88, d * 0.75 + n2 * 0.25));
+    return [col[0], col[1], col[2], Math.round(v * 246)];
+  });
+
+  // Citric Acid Chemical Mottling & Pale Aqua/Citrine Reaction Spots
+  // (Authentic cyanotype citric-acid spotting — soft organic pale-cyan/acid mineral bleeds, NOT snowflakes!)
+  const cloudCitric = buildCloudLayer(216, 384, 11.8, function (nx, ny, d, n1, n2) {
+    const spot = smoothstep(0.67, 0.86, n2 * 0.68 + n1 * 0.32);
+    const ring = smoothstep(0.54, 0.72, d) * (1 - smoothstep(0.72, 0.86, d));
+    const v = clamp(spot * 0.75 + ring * 0.35, 0, 1);
+    const col = lerpColor([158, 232, 255], [220, 242, 178], smoothstep(0.6, 0.88, n2));
+    return [col[0], col[1], col[2], Math.round(v * 95)];
+  });
+
+  // Handmade Washi paper cellulose fibers + wiped petri-dish sheen + fine photographic darkroom grain
+  function buildWashiTexture() {
+    const w = 540;
+    const h = 960;
+    const oc = document.createElement('canvas');
+    oc.width = w;
+    oc.height = h;
+    const c = oc.getContext('2d');
+    const rng = createRng(10844);
+
+    // Photographic micro-grain & subtle translucent gel stipple
+    const img = c.createImageData(w, h);
+    const d = img.data;
+    for (let i = 0; i < w * h; i++) {
+      const r = rng();
+      const idx = i * 4;
+      if (r > 0.74) {
+        d[idx] = 240;
+        d[idx + 1] = 248;
+        d[idx + 2] = 255;
+        d[idx + 3] = Math.floor((r - 0.74) * 52);
+      } else if (r < 0.22) {
+        d[idx] = 6;
+        d[idx + 1] = 24;
+        d[idx + 2] = 74;
+        d[idx + 3] = Math.floor((0.22 - r) * 44);
+      }
+    }
+    c.putImageData(img, 0, 0);
+
+    // Delicate mulberry washi silk fibers (nod to r6.jpg!)
+    c.lineCap = 'round';
+    for (let i = 0; i < 460; i++) {
+      const x0 = rng() * w;
+      const y0 = rng() * h;
+      const ang = rng() * Math.PI * 2;
+      const len = 10 + rng() * 36;
+      const bend = (rng() - 0.5) * 16;
+      const x1 = x0 + Math.cos(ang) * len;
+      const y1 = y0 + Math.sin(ang) * len;
+      const cxp = (x0 + x1) * 0.5 - Math.sin(ang) * bend;
+      const cyp = (y0 + y1) * 0.5 + Math.cos(ang) * bend;
+      c.strokeStyle = i % 3 === 0 ? 'rgba(255,255,255,0.085)' : 'rgba(176,222,255,0.06)';
+      c.lineWidth = 0.4 + rng() * 0.7;
+      c.beginPath();
+      c.moveTo(x0, y0);
+      c.quadraticCurveTo(cxp, cyp, x1, y1);
+      c.stroke();
+    }
+
+    // Subtle wiped petri-dish sweeping sheen arcs (exact texture cue from r3.jpg!)
+    for (let i = 0; i < 22; i++) {
+      const rx = 140 + i * 22 + rng() * 14;
+      const a0 = rng() * Math.PI * 2;
+      const a1 = a0 + 0.55 + rng() * 1.4;
+      c.strokeStyle = 'rgba(220,240,255,0.036)';
+      c.lineWidth = 1.0 + rng() * 2.2;
+      c.beginPath();
+      c.arc(w * 0.52 + (rng() - 0.5) * 35, h * 0.42 + (rng() - 0.5) * 35, rx, a0, a1);
+      c.stroke();
+    }
+
+    return oc;
+  }
+
+  const washiTex = buildWashiTexture();
+
+  // ============================================================
+  // 3. ORGANIC METABALL-SCULPTED BIO-GLYPH GENERATOR
+  // ============================================================
+  function buildSculptedGlyph(size, drawFn, blurR, threshLo, threshHi, seed) {
+    const raw = document.createElement('canvas');
+    raw.width = size;
+    raw.height = size;
+    const rctx = raw.getContext('2d');
+    rctx.fillStyle = '#ffffff';
+    rctx.strokeStyle = '#ffffff';
+    rctx.lineCap = 'round';
+    rctx.lineJoin = 'round';
+    drawFn(rctx, size);
+
+    const blurred = document.createElement('canvas');
+    blurred.width = size;
+    blurred.height = size;
+    const bctx = blurred.getContext('2d');
+    bctx.filter = 'blur(' + blurR + 'px)';
+    bctx.drawImage(raw, 0, 0);
+    bctx.filter = 'none';
+
+    const bImg = bctx.getImageData(0, 0, size, size);
+    const bData = bImg.data;
+    const mask = document.createElement('canvas');
+    mask.width = size;
+    mask.height = size;
+    const mctx = mask.getContext('2d');
+    const mImg = mctx.createImageData(size, size);
+    const mData = mImg.data;
+    const alphaGrid = new Float32Array(size * size);
+
+    for (let y = 0; y < size; y++) {
+      const ny = y / size;
+      for (let x = 0; x < size; x++) {
+        const nx = x / size;
+        const idx = (y * size + x) * 4;
+        const rawA = bData[idx + 3] / 255;
+        const nEdge = (noiseA.fbm(nx * 6.5 + seed, ny * 6.5 + seed, 3) - 0.5) * 0.08;
+        const a = smoothstep(threshLo, threshHi, rawA + nEdge);
+        const mottle = 0.86 + 0.14 * noiseB.fbm(nx * 8.5 + seed * 1.7, ny * 8.5, 3);
+        alphaGrid[y * size + x] = a;
+        mData[idx] = 255;
+        mData[idx + 1] = 255;
+        mData[idx + 2] = 255;
+        mData[idx + 3] = Math.round(a * mottle * 255);
+      }
+    }
+    mctx.putImageData(mImg, 0, 0);
+
+    function makeTintedBlur(blurPx, colRgb, alphaMult) {
+      const pad = Math.ceil(blurPx * 2.4 + 2);
+      const out = document.createElement('canvas');
+      out.width = size + pad * 2;
+      out.height = size + pad * 2;
+      const octx = out.getContext('2d');
+      const tCanvas = document.createElement('canvas');
+      tCanvas.width = size;
+      tCanvas.height = size;
+      const tctx = tCanvas.getContext('2d');
+      tctx.drawImage(mask, 0, 0);
+      tctx.globalCompositeOperation = 'source-in';
+      tctx.fillStyle = rgbStr(colRgb, alphaMult);
+      tctx.fillRect(0, 0, size, size);
+
+      if (blurPx > 0) octx.filter = 'blur(' + blurPx + 'px)';
+      octx.drawImage(tCanvas, pad, pad);
+      octx.filter = 'none';
+      return { canvas: out, pad: pad };
+    }
+
+    return {
+      size: size,
+      mask: mask,
+      alphaGrid: alphaGrid,
+      makeTintedBlur: makeTintedBlur
+    };
+  }
+
+  // Hero Glyph: Sculptural organic Chinese character 「生」
+  function drawShengHero(c, S) {
+    const u = S / 260;
+    // Left curved sprout stroke (丿)
+    c.lineWidth = 28 * u;
+    c.beginPath();
+    c.moveTo(86 * u, 58 * u);
+    c.bezierCurveTo(78 * u, 95 * u, 65 * u, 123 * u, 44 * u, 146 * u);
+    c.stroke();
+    c.beginPath();
+    c.arc(44 * u, 146 * u, 14.5 * u, 0, Math.PI * 2);
+    c.fill();
+
+    // Central vertical trunk (丨)
+    c.lineWidth = 30 * u;
+    c.beginPath();
+    c.moveTo(132 * u, 36 * u);
+    c.bezierCurveTo(133 * u, 94 * u, 130 * u, 158 * u, 131 * u, 214 * u);
+    c.stroke();
+    c.beginPath();
+    c.ellipse(132 * u, 39 * u, 17 * u, 15 * u, -0.1, 0, Math.PI * 2);
+    c.fill();
+
+    // Top horizontal stroke (一)
+    c.lineWidth = 26 * u;
+    c.beginPath();
+    c.moveTo(76 * u, 102 * u);
+    c.bezierCurveTo(118 * u, 98 * u, 166 * u, 96 * u, 208 * u, 99 * u);
+    c.stroke();
+    c.beginPath();
+    c.arc(208 * u, 99 * u, 14 * u, 0, Math.PI * 2);
+    c.fill();
+
+    // Middle horizontal stroke (一)
+    c.lineWidth = 26 * u;
+    c.beginPath();
+    c.moveTo(73 * u, 156 * u);
+    c.bezierCurveTo(116 * u, 153 * u, 158 * u, 152 * u, 198 * u, 154 * u);
+    c.stroke();
+
+    // Broad grounded bottom horizontal stroke (一)
+    c.lineWidth = 30 * u;
+    c.beginPath();
+    c.moveTo(36 * u, 214 * u);
+    c.bezierCurveTo(96 * u, 218 * u, 166 * u, 217 * u, 224 * u, 211 * u);
+    c.stroke();
+    c.beginPath();
+    c.ellipse(38 * u, 213 * u, 16 * u, 14 * u, 0.15, 0, Math.PI * 2);
+    c.ellipse(223 * u, 210 * u, 16 * u, 14 * u, -0.18, 0, Math.PI * 2);
+    c.fill();
+  }
+
+  // Row 1 Specimen Grid: Chunky rounded-block bio-stencil glyphs G R O W (r1/r2 grammar)
+  function drawGlyphG(c, S) {
+    const u = S / 140;
+    c.beginPath();
+    c.roundRect(17 * u, 17 * u, 106 * u, 106 * u, 26 * u);
+    c.fill();
+    c.globalCompositeOperation = 'destination-out';
+    c.lineWidth = 17 * u;
+    c.beginPath();
+    c.moveTo(126 * u, 42 * u);
+    c.bezierCurveTo(96 * u, 33 * u, 48 * u, 39 * u, 47 * u, 70 * u);
+    c.bezierCurveTo(46 * u, 97 * u, 90 * u, 101 * u, 93 * u, 78 * u);
+    c.stroke();
+    c.beginPath();
+    c.arc(70 * u, 71 * u, 9.5 * u, 0, Math.PI * 2);
+    c.fill();
+    c.globalCompositeOperation = 'source-over';
+  }
+
+  function drawGlyphR(c, S) {
+    const u = S / 140;
+    c.beginPath();
+    c.roundRect(19 * u, 17 * u, 102 * u, 106 * u, 25 * u);
+    c.fill();
+    c.globalCompositeOperation = 'destination-out';
+    c.beginPath();
+    c.ellipse(72 * u, 51 * u, 15 * u, 12.5 * u, -0.1, 0, Math.PI * 2);
+    c.fill();
+    c.beginPath();
+    c.arc(125 * u, 76 * u, 22 * u, 0, Math.PI * 2);
+    c.fill();
+    c.lineWidth = 20 * u;
+    c.beginPath();
+    c.moveTo(64 * u, 126 * u);
+    c.bezierCurveTo(64 * u, 96 * u, 72 * u, 85 * u, 83 * u, 85 * u);
+    c.stroke();
+    c.beginPath();
+    c.ellipse(69 * u, 107 * u, 15 * u, 23 * u, 0.1, 0, Math.PI * 2);
+    c.fill();
+    c.globalCompositeOperation = 'source-over';
+  }
+
+  function drawGlyphO(c, S) {
+    const u = S / 140;
+    c.beginPath();
+    c.roundRect(17 * u, 17 * u, 106 * u, 106 * u, 36 * u);
+    c.fill();
+    c.globalCompositeOperation = 'destination-out';
+    c.beginPath();
+    c.moveTo(70 * u, 40 * u);
+    c.bezierCurveTo(96 * u, 43 * u, 99 * u, 96 * u, 70 * u, 100 * u);
+    c.bezierCurveTo(42 * u, 97 * u, 44 * u, 44 * u, 70 * u, 40 * u);
+    c.fill();
+    c.beginPath();
+    c.arc(11 * u, 70 * u, 12 * u, 0, Math.PI * 2);
+    c.arc(129 * u, 70 * u, 12 * u, 0, Math.PI * 2);
+    c.fill();
+    c.globalCompositeOperation = 'source-over';
+  }
+
+  function drawGlyphW(c, S) {
+    const u = S / 140;
+    c.beginPath();
+    c.roundRect(15 * u, 19 * u, 110 * u, 102 * u, 24 * u);
+    c.fill();
+    c.globalCompositeOperation = 'destination-out';
+    c.lineWidth = 16 * u;
+    c.beginPath();
+    c.moveTo(49 * u, 13 * u);
+    c.lineTo(52 * u, 70 * u);
+    c.moveTo(91 * u, 13 * u);
+    c.lineTo(88 * u, 70 * u);
+    c.stroke();
+    c.beginPath();
+    c.moveTo(70 * u, 127 * u);
+    c.lineTo(70 * u, 95 * u);
+    c.stroke();
+    c.beginPath();
+    c.arc(70 * u, 95 * u, 10.5 * u, 0, Math.PI * 2);
+    c.fill();
+    c.globalCompositeOperation = 'source-over';
+  }
+
+  // Tighter, crisper hydrated cyanotype diffusion sprites (exact r2.jpg + r1.jpg sharpness!)
+  const heroGlyph = buildSculptedGlyph(260, drawShengHero, 6.2, 0.37, 0.55, 2.3);
+  const heroSprites = {
+    // Stage 1: luminous glacial electric-cyan (r2.jpg exact tone & tight hydrated halo!)
+    earlyHalo: heroGlyph.makeTintedBlur(12.0, [26, 202, 255], 0.56),
+    earlySoft: heroGlyph.makeTintedBlur(3.4, [0, 178, 255], 0.96),
+    // Stage 2: intense deep royal-cobalt on milky sky agar (r1.jpg exact high-contrast look!)
+    midHalo: heroGlyph.makeTintedBlur(10.5, [20, 118, 255], 0.65),
+    midSoft: heroGlyph.makeTintedBlur(3.0, [8, 62, 226], 0.98),
+    midCore: heroGlyph.makeTintedBlur(1.2, [4, 34, 158], 0.94),
+    // Stage 3: dark midnight Prussian core + luminous cyan rim behind slime mold (r3.jpg contrast!)
+    deepRim: heroGlyph.makeTintedBlur(13.0, [34, 156, 255], 0.62),
+    deepCore: heroGlyph.makeTintedBlur(2.8, [6, 20, 74], 0.96)
+  };
+
+  // Row 1: G R O W — crisp royal cobalt at mid-stage (r1.jpg), glowing backlit azure at deep stage!
+  const growGlyphs = [
+    { label: 'G', g: buildSculptedGlyph(140, drawGlyphG, 3.8, 0.39, 0.57, 3.1), delay: 0.08, density: 0.80 },
+    { label: 'R', g: buildSculptedGlyph(140, drawGlyphR, 3.8, 0.39, 0.57, 4.4), delay: 0.18, density: 0.89 },
+    { label: 'O', g: buildSculptedGlyph(140, drawGlyphO, 3.8, 0.39, 0.57, 5.8), delay: 0.28, density: 0.95 },
+    { label: 'W', g: buildSculptedGlyph(140, drawGlyphW, 3.8, 0.39, 0.57, 7.2), delay: 0.38, density: 1.00 }
+  ].map(function (item) {
+    return {
+      label: item.label,
+      delay: item.delay,
+      density: item.density,
+      mid: item.g.makeTintedBlur(2.2, [9, 64, 226], 0.96),
+      halo: item.g.makeTintedBlur(6.5, [28, 138, 255], 0.55),
+      deepLit: item.g.makeTintedBlur(2.4, [48, 168, 255], 0.92),
+      deepGlow: item.g.makeTintedBlur(8.0, [24, 136, 255], 0.72)
+    };
+  });
+
+  // Row 2: 4 progressive UV exposure-duration variants of 「生」 (15s / 45s / 90s / 180s)
+  const shengVariants = [
+    { tag: '15s', blur: 3.6, lo: 0.49, hi: 0.65, delay: 0.14, colMid: [66, 178, 255], colDeep: [74, 198, 255], alphaMid: 0.58, alphaDeep: 0.48 },
+    { tag: '45s', blur: 4.1, lo: 0.42, hi: 0.59, delay: 0.26, colMid: [22, 128, 248], colDeep: [48, 166, 255], alphaMid: 0.80, alphaDeep: 0.72 },
+    { tag: '90s', blur: 4.7, lo: 0.35, hi: 0.52, delay: 0.38, colMid: [10, 68, 224], colDeep: [26, 126, 255], alphaMid: 0.95, alphaDeep: 0.90 },
+    { tag: '180s', blur: 5.5, lo: 0.27, hi: 0.46, delay: 0.50, colMid: [5, 36, 166], colDeep: [14, 92, 245], alphaMid: 1.00, alphaDeep: 1.00 }
+  ].map(function (v, idx) {
+    const g = buildSculptedGlyph(140, drawShengHero, v.blur, v.lo, v.hi, 8.5 + idx * 1.3);
+    return {
+      tag: v.tag,
+      delay: v.delay,
+      alphaMid: v.alphaMid,
+      alphaDeep: v.alphaDeep,
+      mid: g.makeTintedBlur(2.1, v.colMid, 0.96),
+      deep: g.makeTintedBlur(2.3, v.colDeep, 0.96),
+      glow: g.makeTintedBlur(7.5, [42, 172, 255], 0.65)
+    };
+  });
+
+  // ============================================================
+  // 4. LIVING PHYSARUM SLIME MOLD VASCULAR GROWTH GRAPH (r3.jpg!)
+  //    Continuous sinuous branching plasmodium ribbons + anastomosing webs
+  //    + organic coral-forked delicate lamellipodia fingers (NO round berries!)
+  // ============================================================
+  const HERO_CX = 540;
+  const HERO_CY = 610;
+  const HERO_DRAW_SIZE = 576;
+
+  function buildSlimeMoldNetwork() {
+    const rng = createRng(10879);
+    const S = heroGlyph.size;
+    const grid = heroGlyph.alphaGrid;
+    const scale = HERO_DRAW_SIZE / S;
+    const ox = HERO_CX - HERO_DRAW_SIZE * 0.5;
+    const oy = HERO_CY - HERO_DRAW_SIZE * 0.5;
+
+    function maskToStage(mx, my) {
+      return { x: ox + mx * scale, y: oy + my * scale };
+    }
+
+    function sampleHeroAlpha(sx, sy) {
+      const mx = Math.round((sx - ox) / scale);
+      const my = Math.round((sy - oy) / scale);
+      if (mx < 0 || mx >= S || my < 0 || my >= S) return 0;
+      return grid[my * S + mx];
+    }
+
+    // Sample dense interior & edge nutrient targets directly from 「生」 mask
+    const nutrients = [];
+    for (let y = 8; y < S - 8; y += 5) {
+      for (let x = 8; x < S - 8; x += 5) {
+        const a = grid[y * S + x];
+        if (a > 0.24) {
+          const aL = grid[y * S + (x - 4)];
+          const aR = grid[y * S + (x + 4)];
+          const aU = grid[(y - 4) * S + x];
+          const aD = grid[(y + 4) * S + x];
+          const isEdge = Math.min(aL, aR, aU, aD) < 0.22;
+          if (isEdge || rng() < 0.45) {
+            const p = maskToStage(x + (rng() - 0.5) * 2.5, y + (rng() - 0.5) * 2.5);
+            nutrients.push({ x: p.x, y: p.y, edge: isEdge, eaten: false });
+          }
+        }
+      }
+    }
+
+    // Seed 10 organic spore inoculants across the strokes of 「生」 (including mid-right bar!)
+    const sporeCoords = [
+      [132, 42],  // crown
+      [80, 74],   // sprout start
+      [48, 144],  // sprout tip
+      [131, 100], // upper cross
+      [204, 99],  // top-right bar
+      [131, 155], // mid cross
+      [192, 154], // mid-right bar
+      [44, 213],  // bottom-left foot
+      [131, 214], // bottom trunk
+      [216, 210]  // bottom-right foot
+    ];
+
+    const nodes = [];
+    const edges = [];
+    const tips = [];
+    const spores = [];
+
+    for (let i = 0; i < sporeCoords.length; i++) {
+      const p = maskToStage(sporeCoords[i][0], sporeCoords[i][1]);
+      const id = nodes.length;
+      // Stagger spore awakening from 0.008 (visible early buds at t=0.6s!) through 0.26
+      const startBirth = i < 3 ? 0.006 + i * 0.005 : 0.06 + (i - 3) * 0.032;
+      nodes.push({
+        id: id,
+        x: p.x,
+        y: p.y,
+        parent: -1,
+        depth: 0,
+        dist: 0,
+        birthT: startBirth,
+        weight: 1,
+        active: true,
+        dir: rng() * Math.PI * 2,
+        wild: false,
+        wildSteps: 0,
+        children: 0
+      });
+      // Organic early bud filaments so t=0.6s shows living germinating spores
+      const buds = [];
+      const bCount = 2 + Math.floor(rng() * 2);
+      for (let b = 0; b < bCount; b++) {
+        const ba = rng() * Math.PI * 2;
+        buds.push({ ang: ba, len: 10 + rng() * 14, bend: (rng() - 0.5) * 8 });
+      }
+      spores.push({ x: p.x, y: p.y, birthT: startBirth, r: 4.5 + rng() * 2.5, buds: buds });
+    }
+
+    // Grow rich anastomosing coral-like vascular network with dramatic late-stage wild outward fans
+    const MAX_NODES = 1280;
+    const STEP_LEN = 15.2;
+    const MAX_DEPTH = 48;
+
+    for (let iter = 0; iter < 54 && nodes.length < MAX_NODES; iter++) {
+      const currentCount = nodes.length;
+      for (let ni = 0; ni < currentCount && nodes.length < MAX_NODES; ni++) {
+        const nd = nodes[ni];
+        if (!nd.active) continue;
+        if (nd.depth >= MAX_DEPTH) {
+          nd.active = false;
+          continue;
+        }
+
+        let bestX = 0;
+        let bestY = 0;
+        let found = 0;
+
+        if (!nd.wild) {
+          for (let k = 0; k < nutrients.length; k++) {
+            const nt = nutrients[k];
+            if (nt.eaten) continue;
+            const dx = nt.x - nd.x;
+            const dy = nt.y - nd.y;
+            const d2 = dx * dx + dy * dy;
+            if (d2 < 21 * 21) {
+              nt.eaten = true;
+              continue;
+            }
+            if (d2 < 92 * 92) {
+              const d = Math.sqrt(d2);
+              const inv = (nt.edge ? 1.45 : 1.0) / (d + 7);
+              bestX += (dx / d) * inv;
+              bestY += (dy / d) * inv;
+              found++;
+            }
+          }
+        }
+
+        let targetAng;
+        if (found > 0 && !nd.wild) {
+          targetAng = Math.atan2(bestY, bestX);
+          const curl = (noiseA.fbm(nd.x * 0.012, nd.y * 0.012, 2) - 0.5) * 1.25;
+          targetAng += curl * 0.48;
+        } else if (nd.wild) {
+          const curl = (noiseB.fbm(nd.x * 0.015 + 2.9, nd.y * 0.015 + 1.4, 2) - 0.5) * 1.5;
+          targetAng = nd.dir + curl * 0.52;
+        } else {
+          if (nd.depth > 2 && rng() < 0.72) {
+            nd.wild = true;
+            nd.wildSteps = 4 + Math.floor(rng() * 7);
+            const awayAng = Math.atan2(nd.y - HERO_CY, nd.x - HERO_CX);
+            targetAng = awayAng + (rng() - 0.5) * 1.25;
+          } else {
+            nd.active = false;
+            continue;
+          }
+        }
+
+        const segLen = STEP_LEN * (nd.wild ? 0.92 : 0.92 + rng() * 0.25);
+        const nx = nd.x + Math.cos(targetAng) * segLen;
+        const ny = nd.y + Math.sin(targetAng) * segLen;
+
+        if (nx < 75 || nx > W - 75 || ny < 205 || ny > 1035) {
+          nd.active = false;
+          continue;
+        }
+
+        // Anastomosis: fuse into nearby existing vein to weave authentic Physarum loops
+        let fused = false;
+        if (nd.depth > 3) {
+          for (let j = 0; j < nodes.length; j++) {
+            if (j === nd.id || j === nd.parent) continue;
+            const other = nodes[j];
+            if (Math.abs(other.depth - nd.depth) <= 2 && other.parent === nd.parent) continue;
+            const ddx = other.x - nx;
+            const ddy = other.y - ny;
+            if (ddx * ddx + ddy * ddy < 16.5 * 16.5) {
+              if (rng() < 0.68) {
+                edges.push({
+                  a: nd.id,
+                  b: other.id,
+                  bridge: true,
+                  birthT: clamp(Math.max(nd.birthT, other.birthT) + 0.03, 0.08, 0.89),
+                  ctrlX: (nd.x + other.x) * 0.5 + (rng() - 0.5) * 11,
+                  ctrlY: (nd.y + other.y) * 0.5 + (rng() - 0.5) * 11
+                });
+              }
+              fused = true;
+              nd.active = false;
+              break;
+            }
+          }
+        }
+        if (fused) continue;
+
+        const childId = nodes.length;
+        // Spread growth timing cleanly: core strokes in 0.05..0.56, wild outward coral flare in 0.50..0.88
+        // Stop extending past 0.88 so consecutive segments never pile up and every outer vein connects 100% smoothly at t=10.8s!
+        const dtStep = nd.wild ? 0.042 + rng() * 0.014 : 0.032 + rng() * 0.012;
+        const rawBirth = nd.birthT + dtStep;
+        if (rawBirth > 0.88) {
+          nd.active = false;
+          continue;
+        }
+        const childBirth = clamp(rawBirth, 0.015, 0.88);
+        const child = {
+          id: childId,
+          x: nx,
+          y: ny,
+          parent: nd.id,
+          depth: nd.depth + 1,
+          dist: nd.dist + segLen,
+          birthT: childBirth,
+          weight: 1,
+          active: true,
+          dir: targetAng,
+          wild: nd.wild,
+          wildSteps: nd.wild ? nd.wildSteps - 1 : 0,
+          children: 0
+        };
+        if (child.wild && child.wildSteps <= 0) child.active = false;
+        nodes.push(child);
+        nd.children++;
+
+        const perpX = -Math.sin(targetAng);
+        const perpY = Math.cos(targetAng);
+        const bow = (rng() - 0.5) * 10.5;
+        edges.push({
+          a: nd.id,
+          b: childId,
+          bridge: false,
+          birthT: childBirth,
+          ctrlX: (nd.x + nx) * 0.5 + perpX * bow,
+          ctrlY: (nd.y + ny) * 0.5 + perpY * bow
+        });
+
+        // Bifurcation for lush coral-web density (r3.jpg!)
+        const canBranch = nodes.length < MAX_NODES - 2 && nd.children < 3;
+        const branchProb = nd.wild ? 0.36 : 0.42;
+        if (canBranch && rng() < branchProb) {
+          const sign = rng() < 0.5 ? -1 : 1;
+          const bAng = targetAng + sign * (0.44 + rng() * 0.56);
+          const bLen = STEP_LEN * (0.80 + rng() * 0.34);
+          const bx = nd.x + Math.cos(bAng) * bLen;
+          const by = nd.y + Math.sin(bAng) * bLen;
+          const bInside = sampleHeroAlpha(bx, by);
+          const goWild = nd.wild || bInside < 0.16 || rng() < 0.34;
+          const bId = nodes.length;
+          // Outward wild branches bloom smoothly in 0.50..0.86 (always 100% connected by t=10.8s!)
+          const bBase = goWild ? Math.max(nd.birthT + 0.045, 0.48) : nd.birthT + 0.038;
+          if (bBase + 0.02 > 0.87) continue;
+          const bBirth = clamp(bBase + rng() * 0.018, 0.04, 0.87);
+          nodes.push({
+            id: bId,
+            x: bx,
+            y: by,
+            parent: nd.id,
+            depth: nd.depth + 1,
+            dist: nd.dist + bLen,
+            birthT: bBirth,
+            weight: 1,
+            active: true,
+            dir: bAng,
+            wild: goWild,
+            wildSteps: goWild ? 3 + Math.floor(rng() * 6) : 0,
+            children: 0
+          });
+          nd.children++;
+          const bPerpX = -Math.sin(bAng);
+          const bPerpY = Math.cos(bAng);
+          const bBow = (rng() - 0.5) * 9;
+          edges.push({
+            a: nd.id,
+            b: bId,
+            bridge: false,
+            birthT: bBirth,
+            ctrlX: (nd.x + bx) * 0.5 + bPerpX * bBow,
+            ctrlY: (nd.y + by) * 0.5 + bPerpY * bBow
+          });
+        }
+
+        nd.active = false;
+      }
+    }
+
+    // Back-propagate Murray's-Law flow weights
+    for (let i = nodes.length - 1; i >= 0; i--) {
+      const nd = nodes[i];
+      if (nd.parent >= 0) nodes[nd.parent].weight += nd.weight * 0.72;
+    }
+
+    // Compute lush organic vein widths + feathered coral-forked terminal tendrils (r3.jpg!)
+    for (let i = 0; i < nodes.length; i++) {
+      const nd = nodes[i];
+      const wBase = Math.pow(nd.weight, 0.36) * 3.15;
+      nd.width = clamp(wBase * (nd.wild ? 0.82 : 1.12), 2.2, 15.2);
+      if (nd.children === 0 && nd.depth >= 2) {
+        const forks = [];
+        const fCount = 2 + Math.floor(rng() * 3);
+        for (let f = 0; f < fCount; f++) {
+          const frac = fCount === 1 ? 0 : f / (fCount - 1) - 0.5;
+          const fa = nd.dir + frac * 1.18 + (rng() - 0.5) * 0.25;
+          const flen = (11 + rng() * 16) * (nd.wild ? 1.32 : 0.88);
+          const subA = fa + (rng() < 0.5 ? -1 : 1) * (0.45 + rng() * 0.35);
+          forks.push({
+            ang: fa,
+            len: flen,
+            bend: (rng() - 0.5) * 9,
+            w: 2.1 + rng() * 2.1,
+            subAng: subA,
+            subLen: 6 + rng() * 9
+          });
+        }
+        tips.push({
+          x: nd.x,
+          y: nd.y,
+          birthT: nd.birthT,
+          dist: nd.dist,
+          wild: nd.wild,
+          forks: forks
+        });
+      }
+    }
+
+    // Delicate organic secondary slime-mold tendril hugging the bottom-right 180s 「生」 specimen tile
+    const miniVeins = [];
+    const mOx = 852;
+    const mOy = 1485;
+    const miniSeeds = [
+      [mOx, mOy - 48, 1.55],
+      [mOx - 34, mOy + 8, 0.15],
+      [mOx - 2, mOy + 44, -0.18],
+      [mOx + 28, mOy - 12, 2.8]
+    ];
+    for (let s = 0; s < miniSeeds.length; s++) {
+      let cx = miniSeeds[s][0];
+      let cy = miniSeeds[s][1];
+      let ca = miniSeeds[s][2];
+      const segs = [];
+      for (let k = 0; k < 6; k++) {
+        ca += (rng() - 0.5) * 0.72;
+        const sl = 11 + rng() * 9;
+        const nx = cx + Math.cos(ca) * sl;
+        const ny = cy + Math.sin(ca) * sl;
+        const mx = (cx + nx) * 0.5 - Math.sin(ca) * (rng() - 0.5) * 7;
+        const my = (cy + ny) * 0.5 + Math.cos(ca) * (rng() - 0.5) * 7;
+        segs.push({ x0: cx, y0: cy, cx: mx, cy: my, x1: nx, y1: ny, w: clamp(4.2 - k * 0.45, 1.4, 4.2) });
+        cx = nx;
+        cy = ny;
+      }
+      miniVeins.push({ birthT: 0.64 + s * 0.06, segs: segs });
+    }
+
+    return {
+      nodes: nodes,
+      edges: edges,
+      tips: tips,
+      spores: spores,
+      miniVeins: miniVeins
+    };
+  }
+
+  const slime = buildSlimeMoldNetwork();
+
+  // ============================================================
+  // 5. AUTHENTIC CITRIC ACID MINERAL PRECIPITATION
+  //    Fine sparkling crystalline salt granules, micro-needle wisps,
+  //    and pale chemical edge frost (ZERO cartoon snowflakes!)
+  // ============================================================
+  function buildCitricPrecipitation() {
+    const rng = createRng(10855);
+    const microNeedles = [];
+    const granules = [];
+
+    // Delicate asymmetric micro-needle clusters (tiny 3-9px crystalline shards precipitated in wet gel)
+    for (let i = 0; i < 48; i++) {
+      const cx = 80 + rng() * (W - 160);
+      const cy = 150 + rng() * (H - 300);
+      const startT = 0.16 + rng() * 0.68;
+      const count = 3 + Math.floor(rng() * 5);
+      const shards = [];
+      for (let s = 0; s < count; s++) {
+        const ox = (rng() - 0.5) * 26;
+        const oy = (rng() - 0.5) * 26;
+        const ang = rng() * Math.PI;
+        const len = 3.5 + rng() * 9.5;
+        shards.push({
+          x0: cx + ox - Math.cos(ang) * len * 0.5,
+          y0: cy + oy - Math.sin(ang) * len * 0.5,
+          x1: cx + ox + Math.cos(ang) * len * 0.5,
+          y1: cy + oy + Math.sin(ang) * len * 0.5,
+          w: 0.65 + rng() * 0.75
+        });
+      }
+      microNeedles.push({ startT: startT, warm: rng() < 0.42, shards: shards });
+    }
+
+    // Fine mineral dust & prismatic citric salt micro-grains
+    for (let i = 0; i < 320; i++) {
+      granules.push({
+        x: 60 + rng() * (W - 120),
+        y: 120 + rng() * (H - 240),
+        r: 0.75 + Math.pow(rng(), 1.8) * 2.1,
+        rot: rng() * Math.PI,
+        startT: 0.08 + rng() * 0.78,
+        warm: rng() < 0.36
+      });
+    }
+
+    return { microNeedles: microNeedles, granules: granules };
+  }
+
+  const citric = buildCitricPrecipitation();
+
+  // ============================================================
+  // 6. MACRO GLASSY REFRACTIVE AGAR AIR BUBBLES (r1.jpg + r2.jpg)
+  // ============================================================
+  function buildBubbles() {
+    const rng = createRng(10891);
+    const list = [];
+
+    function addBubble(x, y, r, opts) {
+      opts = opts || {};
+      list.push({
+        x: x,
+        y: y,
+        r: r,
+        greenTint: !!opts.greenTint,
+        birthT: opts.birthT !== undefined ? opts.birthT : 0,
+        driftPhase: rng() * Math.PI * 2,
+        driftAmp: 1.0 + Math.min(r, 36) * 0.06
+      });
+    }
+
+    // Cluster 1: Upper-Left Macro Foam Cluster (r2.jpg!)
+    addBubble(196, 224, 56);
+    addBubble(260, 288, 37);
+    addBubble(298, 226, 32);
+    addBubble(154, 298, 24);
+    addBubble(342, 276, 17);
+    addBubble(126, 256, 12);
+    addBubble(236, 162, 13);
+    addBubble(278, 178, 9);
+    addBubble(318, 192, 7);
+    addBubble(212, 320, 10);
+    addBubble(140, 330, 7);
+
+    // Cluster 2: Upper-Right Macro Foam Cluster + signature citric-emerald bubble (r2.jpg!)
+    addBubble(874, 206, 46);
+    addBubble(948, 248, 54);
+    addBubble(818, 268, 32, { greenTint: true });
+    addBubble(886, 296, 30);
+    addBubble(812, 186, 23);
+    addBubble(938, 166, 20);
+    addBubble(774, 236, 13);
+    addBubble(850, 324, 12);
+    addBubble(920, 328, 9);
+    addBubble(762, 282, 7);
+
+    // Cluster 3: Hero Glyph Lower-Left Overlapping Bubbles (r2.jpg!)
+    addBubble(374, 836, 44);
+    addBubble(456, 846, 33);
+    addBubble(342, 906, 35);
+    addBubble(416, 910, 32);
+    addBubble(388, 960, 14);
+    addBubble(324, 864, 10);
+    addBubble(462, 900, 10);
+    addBubble(356, 962, 8);
+
+    // Cluster 4: Hero Glyph Upper-Right Hugging Bubbles (r2.jpg!)
+    addBubble(716, 488, 23);
+    addBubble(760, 492, 19);
+    addBubble(678, 524, 18);
+    addBubble(718, 534, 19);
+    addBubble(646, 454, 8);
+
+    // Cluster 5: Mid-Lower Margin Micro-Clusters (kept cleanly away from bottom telemetry!)
+    addBubble(938, 1598, 22);
+    addBubble(968, 1624, 14);
+    addBubble(914, 1632, 10);
+    addBubble(126, 1538, 18);
+    addBubble(154, 1564, 10);
+
+    // Scattered crisp micro-bubbles across the agar sheet (r1.jpg!)
+    for (let i = 0; i < 48; i++) {
+      const bx = 76 + rng() * (W - 152);
+      const by = 148 + rng() * (H - 340);
+      const br = 2.8 + Math.pow(rng(), 2.2) * 9.5;
+      addBubble(bx, by, br, { birthT: rng() < 0.35 ? 0.10 + rng() * 0.55 : 0 });
+      if (rng() < 0.45) {
+        const ang = rng() * Math.PI * 2;
+        const sr = 1.8 + rng() * 4.2;
+        addBubble(bx + Math.cos(ang) * (br + sr + 2), by + Math.sin(ang) * (br + sr + 2), sr, {
+          birthT: rng() < 0.35 ? 0.18 + rng() * 0.5 : 0
+        });
+      }
+    }
+
+    return list;
+  }
+
+  const bubbles = buildBubbles();
+
+  // ============================================================
+  // RENDER HELPERS
+  // ============================================================
+  function drawSpriteCentered(spriteObj, cx, cy, targetSize, alpha, compositeOp) {
+    if (alpha <= 0.002) return;
+    const prevOp = ctx.globalCompositeOperation;
+    const prevAlpha = ctx.globalAlpha;
+    if (compositeOp) ctx.globalCompositeOperation = compositeOp;
+    ctx.globalAlpha = clamp(alpha, 0, 1);
+    const baseSize = spriteObj.canvas.width - spriteObj.pad * 2;
+    const scale = targetSize / baseSize;
+    const drawW = spriteObj.canvas.width * scale;
+    const drawH = spriteObj.canvas.height * scale;
+    ctx.drawImage(spriteObj.canvas, cx - drawW * 0.5, cy - drawH * 0.5, drawW, drawH);
+    ctx.globalAlpha = prevAlpha;
+    ctx.globalCompositeOperation = prevOp;
+  }
+
+  function drawSlimeMold(growth, tSec, deepPhase, rinseAlpha) {
+    if (growth <= 0.005 || rinseAlpha <= 0.01) return;
+    const nodes = slime.nodes;
+    const edges = slime.edges;
+
+    const activeEdges = [];
+    for (let i = 0; i < edges.length; i++) {
+      const e = edges[i];
+      if (e.birthT > growth) continue;
+      const localP = smoothstep(e.birthT, Math.min(1.0, e.birthT + 0.08), growth);
+      if (localP <= 0.01) continue;
+      const nA = nodes[e.a];
+      const nB = nodes[e.b];
+      const mx = lerp(nA.x, e.ctrlX, localP);
+      const my = lerp(nA.y, e.ctrlY, localP);
+      const nx = lerp(e.ctrlX, nB.x, localP);
+      const ny = lerp(e.ctrlY, nB.y, localP);
+      const ex = lerp(mx, nx, localP);
+      const ey = lerp(my, ny, localP);
+      const w = (nA.width + nB.width) * 0.5 * (e.bridge ? 0.65 : 1.0) * (0.48 + 0.52 * localP);
+      const pulse = 0.5 + 0.5 * Math.sin(nB.dist * 0.032 - tSec * 3.1);
+      activeEdges.push({
+        x0: nA.x, y0: nA.y,
+        cx: mx, cy: my,
+        x1: ex, y1: ey,
+        w: w,
+        pulse: pulse,
+        frontier: localP < 0.90
+      });
+    }
+
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.globalAlpha = rinseAlpha;
+
+    // Pass 1: Soft dark cast shadow in the wet agar beneath the plasmodium
+    ctx.strokeStyle = 'rgba(3, 12, 34, ' + (0.28 + 0.24 * deepPhase).toFixed(3) + ')';
+    for (let i = 0; i < activeEdges.length; i++) {
+      const e = activeEdges[i];
+      ctx.lineWidth = e.w * 1.62;
+      ctx.beginPath();
+      ctx.moveTo(e.x0 + 3.0, e.y0 + 5.0);
+      ctx.quadraticCurveTo(e.cx + 3.0, e.cy + 5.0, e.x1 + 3.0, e.y1 + 5.0);
+      ctx.stroke();
+    }
+
+    // Pass 2: Translucent mossy olive-green outer slime collar (r3.jpg!)
+    ctx.strokeStyle = 'rgba(74, 142, 34, 0.86)';
+    for (let i = 0; i < activeEdges.length; i++) {
+      const e = activeEdges[i];
+      ctx.lineWidth = e.w * 1.50;
+      ctx.beginPath();
+      ctx.moveTo(e.x0, e.y0);
+      ctx.quadraticCurveTo(e.cx, e.cy, e.x1, e.y1);
+      ctx.stroke();
+    }
+
+    // Pass 3: Main vivid chartreuse-lime plasmodium ribbon body (r3.jpg!)
+    for (let i = 0; i < activeEdges.length; i++) {
+      const e = activeEdges[i];
+      const bodyCol = lerpColor([144, 202, 34], [220, 240, 40], 0.38 + e.pulse * 0.52);
+      ctx.strokeStyle = rgbStr(bodyCol, 0.95);
+      ctx.lineWidth = e.w * (0.94 + e.pulse * 0.08);
+      ctx.beginPath();
+      ctx.moveTo(e.x0, e.y0);
+      ctx.quadraticCurveTo(e.cx, e.cy, e.x1, e.y1);
+      ctx.stroke();
+    }
+
+    // Pass 4: Acid-yellow luminous inner vein + golden-amber growing frontier tips
+    for (let i = 0; i < activeEdges.length; i++) {
+      const e = activeEdges[i];
+      const coreCol = e.frontier
+        ? [242, 186, 36]
+        : lerpColor([228, 244, 48], [252, 255, 134], e.pulse);
+      ctx.strokeStyle = rgbStr(coreCol, e.frontier ? 0.95 : 0.78);
+      ctx.lineWidth = Math.max(1.0, e.w * 0.46);
+      ctx.beginPath();
+      ctx.moveTo(e.x0, e.y0);
+      ctx.quadraticCurveTo(e.cx, e.cy, e.x1, e.y1);
+      ctx.stroke();
+    }
+
+    // Pass 5: Glossy wet highlight ridge along thick primary trunks
+    ctx.strokeStyle = 'rgba(255, 255, 224, 0.44)';
+    for (let i = 0; i < activeEdges.length; i++) {
+      const e = activeEdges[i];
+      if (e.w < 3.5) continue;
+      ctx.lineWidth = Math.max(0.8, e.w * 0.16);
+      ctx.beginPath();
+      ctx.moveTo(e.x0 - 1.1, e.y0 - 1.2);
+      ctx.quadraticCurveTo(e.cx - 1.1, e.cy - 1.2, e.x1 - 1.1, e.y1 - 1.2);
+      ctx.stroke();
+    }
+
+    // Pass 6: Feathered coral-forked terminal tendrils (NO circular dots — pure organic r3.jpg tips!)
+    for (let i = 0; i < slime.tips.length; i++) {
+      const tp = slime.tips[i];
+      const fp = smoothstep(tp.birthT, Math.min(1.0, tp.birthT + 0.09), growth);
+      if (fp <= 0.02) continue;
+      for (let f = 0; f < tp.forks.length; f++) {
+        const fk = tp.forks[f];
+        const x1 = tp.x + Math.cos(fk.ang) * fk.len * fp;
+        const y1 = tp.y + Math.sin(fk.ang) * fk.len * fp;
+        const cx = (tp.x + x1) * 0.5 - Math.sin(fk.ang) * fk.bend * fp;
+        const cy = (tp.y + y1) * 0.5 + Math.cos(fk.ang) * fk.bend * fp;
+        const w = fk.w * (0.55 + 0.45 * fp);
+
+        // Olive membrane
+        ctx.strokeStyle = 'rgba(76, 142, 34, 0.80)';
+        ctx.lineWidth = w * 1.65;
+        ctx.beginPath();
+        ctx.moveTo(tp.x, tp.y);
+        ctx.quadraticCurveTo(cx, cy, x1, y1);
+        ctx.stroke();
+
+        // Chartreuse-amber glowing tip filament
+        ctx.strokeStyle = rgbStr(tp.wild ? [238, 198, 38] : [214, 238, 42], 0.94);
+        ctx.lineWidth = w * 0.92;
+        ctx.beginPath();
+        ctx.moveTo(tp.x, tp.y);
+        ctx.quadraticCurveTo(cx, cy, x1, y1);
+        ctx.stroke();
+
+        // Delicate micro-fork at end
+        if (fp > 0.45) {
+          const sp = (fp - 0.45) / 0.55;
+          const sx = x1 + Math.cos(fk.subAng) * fk.subLen * sp;
+          const sy = y1 + Math.sin(fk.subAng) * fk.subLen * sp;
+          ctx.strokeStyle = 'rgba(240, 192, 36, 0.88)';
+          ctx.lineWidth = Math.max(1.0, w * 0.65);
+          ctx.beginPath();
+          ctx.moveTo(x1, y1);
+          ctx.lineTo(sx, sy);
+          ctx.stroke();
+        }
+      }
+    }
+
+    // Pass 7: Organic germinating spore colonies (early budding micro-tendrils at t=0.6s!)
+    for (let i = 0; i < slime.spores.length; i++) {
+      const sp = slime.spores[i];
+      const spP = smoothstep(sp.birthT - 0.01, sp.birthT + 0.07, growth);
+      if (spP <= 0.02) continue;
+      // Subtle translucent olive-gold colony blotch (fades smoothly into veins once veins thicken)
+      const fadeInVeins = 1 - smoothstep(0.18, 0.55, growth) * 0.65;
+      for (let b = 0; b < sp.buds.length; b++) {
+        const bd = sp.buds[b];
+        const bx = sp.x + Math.cos(bd.ang) * bd.len * spP;
+        const by = sp.y + Math.sin(bd.ang) * bd.len * spP;
+        const mx = (sp.x + bx) * 0.5 - Math.sin(bd.ang) * bd.bend * spP;
+        const my = (sp.y + by) * 0.5 + Math.cos(bd.ang) * bd.bend * spP;
+        ctx.strokeStyle = 'rgba(84, 152, 36, ' + (0.72 * fadeInVeins).toFixed(3) + ')';
+        ctx.lineWidth = 4.2 * spP;
+        ctx.beginPath();
+        ctx.moveTo(sp.x, sp.y);
+        ctx.quadraticCurveTo(mx, my, bx, by);
+        ctx.stroke();
+        ctx.strokeStyle = 'rgba(222, 240, 44, ' + (0.90 * fadeInVeins).toFixed(3) + ')';
+        ctx.lineWidth = 2.2 * spP;
+        ctx.stroke();
+      }
+      const r = sp.r * (0.55 + 0.45 * easeOutCubic(spP));
+      ctx.fillStyle = 'rgba(196, 228, 38, ' + (0.85 * fadeInVeins).toFixed(3) + ')';
+      ctx.beginPath();
+      ctx.arc(sp.x, sp.y, r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Pass 8: Organic sinuous secondary slime-mold tendril colonizing the 180s deep-exposure tile
+    if (growth > 0.62) {
+      for (let i = 0; i < slime.miniVeins.length; i++) {
+        const mv = slime.miniVeins[i];
+        const mp = smoothstep(mv.birthT, Math.min(1.0, mv.birthT + 0.24), growth);
+        if (mp <= 0.02) continue;
+        const totalSegs = mv.segs.length;
+        const activeF = mp * totalSegs;
+        for (let k = 0; k < totalSegs; k++) {
+          const segP = clamp(activeF - k, 0, 1);
+          if (segP <= 0.02) break;
+          const sg = mv.segs[k];
+          const mx = lerp(sg.x0, sg.cx, segP);
+          const my = lerp(sg.y0, sg.cy, segP);
+          const nx = lerp(sg.cx, sg.x1, segP);
+          const ny = lerp(sg.cy, sg.y1, segP);
+          const ex = lerp(mx, nx, segP);
+          const ey = lerp(my, ny, segP);
+          ctx.strokeStyle = 'rgba(74, 140, 34, 0.78)';
+          ctx.lineWidth = sg.w * 1.48;
+          ctx.beginPath();
+          ctx.moveTo(sg.x0, sg.y0);
+          ctx.quadraticCurveTo(mx, my, ex, ey);
+          ctx.stroke();
+          ctx.strokeStyle = 'rgba(224, 242, 46, 0.94)';
+          ctx.lineWidth = sg.w * 0.76;
+          ctx.stroke();
+        }
+      }
+    }
+
+    ctx.restore();
+  }
+
+  function drawCitricPrecipitation(progress, deepPhase, rinseAlpha) {
+    if (progress <= 0.08 || rinseAlpha <= 0.01) return;
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.globalAlpha = rinseAlpha;
+
+    // Fine asymmetric micro-crystalline citric salt needles
+    for (let i = 0; i < citric.microNeedles.length; i++) {
+      const cl = citric.microNeedles[i];
+      const cp = smoothstep(cl.startT, Math.min(1.0, cl.startT + 0.24), progress);
+      if (cp <= 0.02) continue;
+      const col = cl.warm ? [246, 246, 198] : [220, 244, 255];
+      const alpha = (0.18 + 0.44 * deepPhase) * cp;
+      ctx.strokeStyle = rgbStr(col, alpha);
+      for (let s = 0; s < cl.shards.length; s++) {
+        const sh = cl.shards[s];
+        ctx.lineWidth = sh.w;
+        ctx.beginPath();
+        ctx.moveTo(sh.x0, sh.y0);
+        ctx.lineTo(lerp(sh.x0, sh.x1, cp), lerp(sh.y0, sh.y1, cp));
+        ctx.stroke();
+      }
+    }
+
+    // Prismatic mineral micro-dust & citric speckles
+    for (let i = 0; i < citric.granules.length; i++) {
+      const gr = citric.granules[i];
+      const gp = smoothstep(gr.startT, Math.min(1.0, gr.startT + 0.14), progress);
+      if (gp <= 0.02) continue;
+      const col = gr.warm ? [250, 246, 192] : [230, 248, 255];
+      ctx.fillStyle = rgbStr(col, (0.20 + 0.50 * deepPhase) * gp);
+      ctx.save();
+      ctx.translate(gr.x, gr.y);
+      ctx.rotate(gr.rot);
+      const r = gr.r * (0.65 + 0.35 * gp);
+      ctx.beginPath();
+      ctx.moveTo(0, -r * 1.4);
+      ctx.lineTo(r * 0.8, 0);
+      ctx.lineTo(0, r * 1.4);
+      ctx.lineTo(-r * 0.8, 0);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
+
+    ctx.restore();
+  }
+
+  function drawRefractiveBubbles(exposurePhase, growth, tSec, rinseAlpha) {
+    ctx.save();
+    for (let i = 0; i < bubbles.length; i++) {
+      const b = bubbles[i];
+      const popP = b.birthT <= 0 ? 1 : smoothstep(b.birthT, Math.min(1.0, b.birthT + 0.12), growth);
+      if (popP <= 0.02) continue;
+      const r = b.r * (0.25 + 0.75 * easeOutCubic(popP));
+      const x = b.x + Math.sin(tSec * 0.52 + b.driftPhase) * b.driftAmp;
+      const y = b.y + Math.cos(tSec * 0.44 + b.driftPhase * 1.3) * b.driftAmp;
+
+      // Adapt glassy bubble refraction cleanly across all 3 luminance phases:
+      // 0.0 = glacial backlit r2.jpg, 0.5 = milky sky-cobalt r1.jpg, 1.0 = deep Prussian r3.jpg
+      const rimCol = b.greenTint
+        ? lerpColor3([54, 152, 102], [44, 146, 98], [94, 204, 126], exposurePhase)
+        : lerpColor3([12, 134, 214], [10, 92, 204], [74, 174, 255], exposurePhase);
+      const darkRimCol = b.greenTint
+        ? [28, 98, 62]
+        : lerpColor3([10, 96, 172], [8, 62, 158], [6, 26, 86], exposurePhase);
+      const causticCol = b.greenTint
+        ? [194, 250, 204]
+        : lerpColor3([236, 252, 255], [204, 242, 255], [146, 224, 255], exposurePhase);
+
+      ctx.globalAlpha = rinseAlpha;
+
+      // 1. Subtle refracted drop shadow
+      ctx.fillStyle = rgbStr(darkRimCol, 0.10 + 0.14 * exposurePhase);
+      ctx.beginPath();
+      ctx.arc(x + r * 0.06, y + r * 0.10, r * 1.02, 0, Math.PI * 2);
+      ctx.fill();
+
+      // 2. Translucent glass lens body (airy backlit center + saturated refractive inner ring)
+      const bodyGrad = ctx.createRadialGradient(
+        x - r * 0.20, y - r * 0.22, r * 0.08,
+        x, y, r
+      );
+      bodyGrad.addColorStop(0, rgbStr([250, 254, 255], 0.54 - exposurePhase * 0.30));
+      bodyGrad.addColorStop(0.58, rgbStr(causticCol, 0.20 - exposurePhase * 0.08));
+      bodyGrad.addColorStop(0.84, rgbStr(rimCol, 0.44 + exposurePhase * 0.14));
+      bodyGrad.addColorStop(0.95, rgbStr(darkRimCol, 0.62));
+      bodyGrad.addColorStop(1, rgbStr(darkRimCol, 0.05));
+      ctx.fillStyle = bodyGrad;
+      ctx.beginPath();
+      ctx.arc(x, y, r, 0, Math.PI * 2);
+      ctx.fill();
+
+      // 3. Lower-right bright internal refracted caustic crescent (key realism cue from r2.jpg!)
+      if (r >= 6) {
+        ctx.strokeStyle = rgbStr(causticCol, 0.66 - exposurePhase * 0.12);
+        ctx.lineWidth = Math.max(1.0, r * 0.11);
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.arc(x, y, r * 0.78, 0.20 * Math.PI, 0.70 * Math.PI);
+        ctx.stroke();
+      }
+
+      // 4. Delicate crisp outer meniscus hairline (thin photographic glass rim, NOT thick cartoon stroke)
+      ctx.strokeStyle = rgbStr(darkRimCol, 0.54);
+      ctx.lineWidth = Math.max(0.75, Math.min(1.65, r * 0.036));
+      ctx.beginPath();
+      ctx.arc(x, y, r, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // 5. Upper-left glossy specular window highlight arc + pinpoint glint
+      if (r >= 4.5) {
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.90)';
+        ctx.lineWidth = Math.max(1.0, r * 0.095);
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.arc(x, y, r * 0.72, 1.12 * Math.PI, 1.46 * Math.PI);
+        ctx.stroke();
+
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.95)';
+        ctx.beginPath();
+        ctx.arc(x - r * 0.34, y - r * 0.36, Math.max(1.0, r * 0.095), 0, Math.PI * 2);
+        ctx.fill();
+      } else {
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.88)';
+        ctx.beginPath();
+        ctx.arc(x - r * 0.28, y - r * 0.28, Math.max(0.75, r * 0.26), 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Subtle citric inclusion speck inside the special emerald bubble (nod to r2.jpg)
+      if (b.greenTint && r > 18) {
+        ctx.fillStyle = 'rgba(22, 92, 48, 0.50)';
+        ctx.beginPath();
+        ctx.arc(x + r * 0.10, y - r * 0.06, r * 0.12, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+    ctx.restore();
+  }
+
+  // ============================================================
+  // MAIN FRAME RENDERER (pure deterministic function of timeSec)
+  // ============================================================
+  function renderFrame(timeSec) {
+    const t = ((timeSec % DURATION) + DURATION) % DURATION;
+
+    const growRaw = clamp(t / 11.1, 0, 1);
+    const wash = smoothstep(11.22, 11.98, t);
+    const rinseAlpha = 1 - wash;
+
+    // Deliberate 3-act optical curve matching r2 -> r1 -> r3:
+    //  t=0.6s  (growRaw=0.054) -> exposurePhase=0.04, deepPhase=0.00 (bright milky glacial ice-cyan, r2.jpg!)
+    //  t=6.0s  (growRaw=0.541) -> exposurePhase=0.48, deepPhase=0.06 (luminous pale-sky agar + deep royal-cobalt clouds & crisp grid, r1.jpg!)
+    //  t=10.8s (growRaw=0.973) -> exposurePhase=0.98, deepPhase=0.96 (deep velvety midnight Prussian-indigo + blazing chartreuse slime mold, r3.jpg!)
+    const exposurePhase = growRaw * rinseAlpha;
+    const midCloudPhase = smoothstep(0.10, 0.56, growRaw) * rinseAlpha;
+    const deepPhase = smoothstep(0.56, 0.94, growRaw) * rinseAlpha;
+    // Linear-with-gentle-ease growth so t=0.6s shows 5% spore awakening, t=6.0s shows ~52% stroke colonization, t=10.8s shows ~99% lush coral bloom!
+    const growth = clamp(Math.pow(growRaw, 1.05), 0, 1);
+
+    // ----------------------------------------------------------
+    // LAYER 0: Luminous Cool-White Light-Table Background
+    // ----------------------------------------------------------
+    const bgTop = lerpColor3([242, 250, 255], [234, 246, 255], [216, 234, 250], exposurePhase);
+    const bgBot = lerpColor3([226, 244, 255], [192, 224, 255], [168, 206, 245], exposurePhase);
+    const bgGrad = ctx.createLinearGradient(0, 0, 0, H);
+    bgGrad.addColorStop(0, rgbStr(bgTop));
+    bgGrad.addColorStop(1, rgbStr(bgBot));
+    ctx.fillStyle = bgGrad;
+    ctx.fillRect(0, 0, W, H);
+
+    // ----------------------------------------------------------
+    // LAYER 1: Hand-Poured Translucent Agar Slab (Clipped)
+    // ----------------------------------------------------------
+    ctx.save();
+    traceAgarPath(ctx);
+    ctx.clip();
+
+    // Base backlit agar slab:
+    //  0.0 = luminous milky glacial-cyan (r2.jpg: #D8F4FF -> #B8E8FF)
+    //  0.5 = luminous pale-sky agar with pooling cobalt bottom (r1.jpg: #CFE9FF -> #95CAFF -> #3E92FF)
+    //  1.0 = deep midnight Prussian-indigo (r3.jpg: #162E60 -> #0E224E -> #09173A)
+    const agarTop = lerpColor3([216, 244, 255], [204, 231, 255], [22, 46, 98], exposurePhase);
+    const agarMid = lerpColor3([204, 240, 255], [164, 212, 255], [14, 34, 78], exposurePhase);
+    const agarBot = lerpColor3([178, 228, 255], [64, 148, 255], [9, 22, 56], exposurePhase);
+    const slabGrad = ctx.createLinearGradient(W * 0.78, 80, W * 0.22, H - 80);
+    slabGrad.addColorStop(0, rgbStr(agarTop));
+    slabGrad.addColorStop(0.52, rgbStr(agarMid));
+    slabGrad.addColorStop(1, rgbStr(agarBot));
+    ctx.fillStyle = slabGrad;
+    ctx.fillRect(0, 0, W, H);
+
+    // Backlit light-table center luminosity window (keeps gel luminous & photographic)
+    const backlitCore = ctx.createRadialGradient(W * 0.5, H * 0.36, 40, W * 0.5, H * 0.48, 760);
+    const coreCol = lerpColor3([242, 253, 255], [224, 244, 255], [34, 88, 188], exposurePhase);
+    backlitCore.addColorStop(0, rgbStr(coreCol, 0.56 - deepPhase * 0.16));
+    backlitCore.addColorStop(0.58, rgbStr(coreCol, 0.20 - deepPhase * 0.06));
+    backlitCore.addColorStop(1, 'rgba(8, 24, 72, 0)');
+    ctx.fillStyle = backlitCore;
+    ctx.fillRect(0, 0, W, H);
+
+    // Slow viscous drift of procedural cyanotype diffusion clouds
+    const driftX = Math.sin(t * 0.28) * 14;
+    const driftY = Math.cos(t * 0.22) * 10 - t * 2.0;
+
+    // Cloud Mid: authentic r1.jpg misty royal-cobalt cyanotype plumes pooling behind center & bottom!
+    if (midCloudPhase > 0.01) {
+      ctx.globalAlpha = midCloudPhase * (0.84 - deepPhase * 0.34);
+      ctx.drawImage(cloudMid, -24 + driftX, -24 + driftY, W + 48, H + 48);
+    }
+
+    // Cloud Deep: velvety midnight Prussian-indigo immersion (r3.jpg climax at t=10.8s!)
+    if (deepPhase > 0.01) {
+      ctx.globalAlpha = deepPhase * 0.94;
+      ctx.drawImage(cloudDeep, -20 - driftX * 0.7, -20 - driftY * 0.6, W + 40, H + 40);
+    }
+
+    // Soft Citric-Acid Chemical Bleed & Reaction Spotting (screen blend)
+    if (midCloudPhase > 0.05) {
+      ctx.globalCompositeOperation = 'screen';
+      ctx.globalAlpha = (0.32 + 0.38 * deepPhase) * midCloudPhase;
+      ctx.drawImage(cloudCitric, -16 + driftX * 0.4, -16 + driftY * 0.4, W + 32, H + 32);
+      ctx.globalCompositeOperation = 'source-over';
+    }
+
+    // Handmade Washi paper cellulose fibers + wiped petri sheen + fine film grain
+    ctx.globalAlpha = 0.72 + deepPhase * 0.28;
+    ctx.drawImage(washiTex, 0, 0, W, H);
+    ctx.globalAlpha = 1;
+
+    // ----------------------------------------------------------
+    // LAYER 2: Hero Sculpted Cyanotype Bio-Glyph 「生」
+    // ----------------------------------------------------------
+    const hScale = HERO_DRAW_SIZE * (1 + Math.sin(t * 0.65) * 0.004);
+
+    // Stage 1: Crisp-yet-hydrated luminous electric-cyan photogram (r2.jpg exact look at t=0.6s!)
+    const earlyWeight = (1 - smoothstep(0.28, 0.72, growRaw)) * rinseAlpha;
+    if (earlyWeight > 0.01) {
+      drawSpriteCentered(heroSprites.earlyHalo, HERO_CX, HERO_CY, hScale * 1.02, earlyWeight * 0.65);
+      drawSpriteCentered(heroSprites.earlySoft, HERO_CX, HERO_CY, hScale, earlyWeight * 0.96);
+    }
+
+    // Stage 2: Rich royal-cobalt cyanotype on bright milky-sky agar (r1.jpg high contrast at t=6.0s!)
+    const midWeight = smoothstep(0.16, 0.50, growRaw) * (1 - deepPhase * 0.65) * rinseAlpha;
+    if (midWeight > 0.01) {
+      drawSpriteCentered(heroSprites.midHalo, HERO_CX, HERO_CY, hScale * 1.015, midWeight * 0.65);
+      drawSpriteCentered(heroSprites.midSoft, HERO_CX, HERO_CY, hScale, midWeight * 0.96);
+      drawSpriteCentered(heroSprites.midCore, HERO_CX, HERO_CY, hScale * 0.994, midWeight * 0.85);
+    }
+
+    // Stage 3: Deep velvety Prussian glyph shadow + glowing backlit cyan aura behind chartreuse slime mold (r3.jpg!)
+    if (deepPhase > 0.01) {
+      drawSpriteCentered(heroSprites.deepRim, HERO_CX, HERO_CY, hScale * 1.03, deepPhase * 0.72, 'screen');
+      drawSpriteCentered(heroSprites.deepCore, HERO_CX, HERO_CY, hScale * 0.99, deepPhase * 0.86);
+    }
+
+    // ----------------------------------------------------------
+    // LAYER 3: Lower 4x2 Exposure Variant Specimen Grid (r1.jpg!)
+    // ----------------------------------------------------------
+    const colXs = [228, 436, 644, 852];
+    const row1Y = 1215;
+    const row2Y = 1495;
+    const tileSize = 154;
+
+    // Subtle darkroom separator hairline
+    ctx.save();
+    ctx.strokeStyle = rgbStr(lerpColor3([36, 146, 228], [22, 92, 208], [116, 194, 255], exposurePhase), 0.24 * rinseAlpha);
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(156, 1082);
+    ctx.lineTo(924, 1082);
+    ctx.stroke();
+    ctx.restore();
+
+    // Row 1: Sculpted organic bio-stencil glyphs G R O W
+    for (let i = 0; i < growGlyphs.length; i++) {
+      const item = growGlyphs[i];
+      const cellP = smoothstep(item.delay - 0.08, item.delay + 0.30, growRaw) * rinseAlpha;
+      if (cellP <= 0.01) continue;
+      const cx = colXs[i];
+      const cy = row1Y;
+
+      // High-contrast royal-cobalt on pale milky agar at t=6.0s (r1.jpg exact look!)
+      const midAlpha = cellP * (1 - deepPhase * 0.82) * item.density;
+      if (midAlpha > 0.01) {
+        drawSpriteCentered(item.halo, cx, cy, tileSize * 1.03, midAlpha * 0.55);
+        drawSpriteCentered(item.mid, cx, cy, tileSize, midAlpha);
+      }
+
+      // Luminous backlit cyanotype glow at t=10.8s so G R O W stays crisp against deep midnight indigo!
+      if (deepPhase > 0.02) {
+        const dA = cellP * deepPhase * item.density;
+        drawSpriteCentered(item.deepGlow, cx, cy, tileSize * 1.06, dA * 0.72, 'screen');
+        drawSpriteCentered(item.deepLit, cx, cy, tileSize, dA * 0.88, 'screen');
+      }
+    }
+
+    // Row 2: 4 progressive UV exposure-duration variants of 「生」 (15s / 45s / 90s / 180s)
+    for (let i = 0; i < shengVariants.length; i++) {
+      const v = shengVariants[i];
+      const cellP = smoothstep(v.delay - 0.08, v.delay + 0.28, growRaw) * rinseAlpha;
+      if (cellP <= 0.01) continue;
+      const cx = colXs[i];
+      const cy = row2Y;
+
+      const midAlpha = cellP * (1 - deepPhase * 0.85) * v.alphaMid;
+      if (midAlpha > 0.01) {
+        drawSpriteCentered(v.mid, cx, cy, tileSize, midAlpha);
+      }
+
+      if (deepPhase > 0.02) {
+        const dA = cellP * deepPhase * v.alphaDeep;
+        drawSpriteCentered(v.glow, cx, cy, tileSize * 1.06, dA * 0.65, 'screen');
+        drawSpriteCentered(v.deep, cx, cy, tileSize, dA * 0.88, 'screen');
+      }
+
+      // Crisp subtle exposure-duration micro-label (high readability against both sky-cobalt & deep indigo!)
+      ctx.save();
+      ctx.font = '600 20px ui-monospace, SFMono-Regular, Menlo, monospace';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'top';
+      ctx.fillStyle = rgbStr(lerpColor3([22, 110, 198], [218, 242, 255], [174, 228, 255], exposurePhase), cellP * 0.88);
+      ctx.fillText(v.tag, cx, cy + tileSize * 0.56 + 10);
+      ctx.restore();
+    }
+
+    // ----------------------------------------------------------
+    // LAYER 4: Fine Citric Acid Mineral Precipitation & Needles
+    // ----------------------------------------------------------
+    drawCitricPrecipitation(growRaw, deepPhase, rinseAlpha);
+
+    // ----------------------------------------------------------
+    // LAYER 5: Living Physarum Slime Mold Vascular Network (r3.jpg!)
+    // ----------------------------------------------------------
+    drawSlimeMold(growth, t, deepPhase, rinseAlpha);
+
+    // ----------------------------------------------------------
+    // LAYER 6: Macro Glassy Refractive Agar Bubbles (r1.jpg + r2.jpg!)
+    // ----------------------------------------------------------
+    drawRefractiveBubbles(exposurePhase, growth, t, rinseAlpha);
+
+    // Inner wet gel meniscus edge shading (inside clipped agar slab)
+    ctx.save();
+    traceAgarPath(ctx);
+    ctx.strokeStyle = rgbStr(lerpColor3([96, 186, 252], [38, 118, 232], [8, 26, 86], exposurePhase), 0.28);
+    ctx.lineWidth = 20;
+    ctx.stroke();
+
+    ctx.strokeStyle = 'rgba(240, 252, 255, 0.55)';
+    ctx.lineWidth = 2.6;
+    ctx.stroke();
+    ctx.restore();
+
+    // Luminous backlit rinse wave (11.22s -> 12.0s) for seamless loop reset
+    if (wash > 0.002) {
+      const washY = lerp(-280, H + 280, wash);
+      const wg = ctx.createLinearGradient(0, washY - 360, 0, washY + 360);
+      wg.addColorStop(0, 'rgba(218, 244, 255, 0)');
+      wg.addColorStop(0.5, 'rgba(238, 250, 255, ' + (0.72 * Math.sin(wash * Math.PI)).toFixed(3) + ')');
+      wg.addColorStop(1, 'rgba(218, 244, 255, 0)');
+      ctx.fillStyle = wg;
+      ctx.fillRect(0, 0, W, H);
+    }
+
+    ctx.restore(); // End agar slab clip
+
+    // ----------------------------------------------------------
+    // LAYER 7: Crisp Outer Refractive Meniscus Line (r1.jpg rim!)
+    // ----------------------------------------------------------
+    ctx.save();
+    traceAgarPath(ctx);
+    ctx.strokeStyle = rgbStr(lerpColor3([54, 146, 236], [28, 102, 218], [26, 72, 168], exposurePhase), 0.64);
+    ctx.lineWidth = 2.0;
+    ctx.stroke();
+    ctx.restore();
+
+    // ----------------------------------------------------------
+    // LAYER 8: Clean Darkroom Light-Table Specimen Telemetry
+    //    Positioned cleanly on top & bottom margins — ZERO bubble overlap!
+    // ----------------------------------------------------------
+    ctx.save();
+    const topInk = lerpColor3([34, 102, 174], [24, 82, 176], [22, 68, 146], exposurePhase);
+    ctx.fillStyle = rgbStr(topInk, 0.78);
+    ctx.font = '500 20px ui-monospace, SFMono-Regular, Menlo, monospace';
+    ctx.textBaseline = 'middle';
+
+    // Top light-table glass margin (above agar meniscus rim!)
+    ctx.textAlign = 'left';
+    ctx.fillText('AGAR CYANOTYPE · PLATE 08', 56, 46);
+
+    const simSec = Math.floor(growRaw * 180);
+    const mm = String(Math.floor(simSec / 60)).padStart(2, '0');
+    const ss = String(simSec % 60).padStart(2, '0');
+    ctx.textAlign = 'right';
+    ctx.fillText('UV ' + mm + ':' + ss + ' · CITRIC 4%', W - 56, 46);
+
+    // Bottom specimen bar (cleanly below 15s-180s labels, away from bubbles)
+    const botInk = lerpColor3([28, 96, 172], [220, 242, 255], [164, 222, 255], exposurePhase);
+    ctx.fillStyle = rgbStr(botInk, 0.74);
+    ctx.textAlign = 'left';
+    ctx.fillText('EXPOSURE SERIES · 15s—180s', 156, 1732);
+
+    ctx.textAlign = 'right';
+    const pct = Math.round(growth * 100);
+    ctx.fillText('COLONY ' + String(pct).padStart(3, '0') + '%', 924, 1732);
+    ctx.restore();
+  }
+
+  // Animation Loop (purely driven by requestAnimationFrame / performance.now)
+  let startTs = null;
+  function tick(ts) {
+    const now = typeof ts === 'number' ? ts : performance.now();
+    if (startTs === null) startTs = now;
+    const elapsedSec = (now - startTs) / 1000;
+    renderFrame(elapsedSec);
+    window.requestAnimationFrame(tick);
+  }
+
+  window.requestAnimationFrame(tick);
+})();
+</script>
+</body>
+</html>

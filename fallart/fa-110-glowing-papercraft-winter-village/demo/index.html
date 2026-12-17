@@ -1,0 +1,2146 @@
+<!doctype html>
+<html lang="zh-CN" data-reduced-motion-t="10.8">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>FA-110 · Glowing Papercraft Winter Village</title>
+  <style>
+* {
+  box-sizing: border-box;
+}
+
+html, body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #060b14;
+}
+
+body {
+  display: grid;
+  place-items: center;
+}
+
+#stage {
+  display: block;
+  width: min(100vw, 56.25vh);
+  height: min(177.77777778vw, 100vh);
+  background: #091220;
+  box-shadow: 0 24px 80px rgba(0, 0, 0, 0.72);
+}
+</style>
+  <script>
+/* FallArt 约定：URL 参数 ?t=<秒> 跳到该时间点并暂停；?t= 不带值或没有该参数时正常播放。
+   做法：接管 performance.now 与 requestAnimationFrame，用虚拟时钟从 0 快进到 t（不改 demo 自身逻辑）。 */
+(function () {
+  var q = new URLSearchParams(location.search);
+  if (!q.has('t')) return;
+  var raw = (q.get('t') || '').trim();
+  if (raw === '') return;
+  var target = parseFloat(raw);
+  if (!isFinite(target) || target < 0) return;
+  var STEP = 1000 / 30, targetMs = target * 1000;
+  var vnow = 0, frozen = false, cbs = new Map(), nextId = 1;
+  var nativeRAF = window.requestAnimationFrame.bind(window);
+  performance.now = function () { return vnow; };
+  if (window.Date) { var base = Date.now(); Date.now = function () { return base + vnow; }; }
+  window.requestAnimationFrame = function (cb) { var id = nextId++; cbs.set(id, cb); return id; };
+  window.cancelAnimationFrame = function (id) { cbs.delete(id); };
+  function runFrame() { var list = Array.from(cbs.values()); cbs.clear(); list.forEach(function (cb) { try { cb(vnow); } catch (e) { console.error(e); } }); }
+  function advance() {
+    if (vnow >= targetMs) { frozen = true; runFrame(); return; }
+    vnow = Math.min(targetMs, vnow + STEP);
+    runFrame();
+    setTimeout(advance, 0);
+  }
+  function start() { setTimeout(advance, 0); }
+  if (document.readyState === 'complete') start(); else window.addEventListener('load', start);
+})();
+</script>
+  <script>
+/* FallArt 约定：响应 prefers-reduced-motion。
+   系统开启「减弱动效」时：demo 停在代表帧（data-reduced-motion-t，默认 6 秒）并暂停；未开启时不改变 demo 行为。
+   做法与 seek.js 相同：接管 performance.now / requestAnimationFrame，用虚拟时钟从 0 快进到代表帧后冻结。
+   若 URL 带 ?t=<秒>（seek.js 接管），本脚本不介入。 */
+(function () {
+  var q = new URLSearchParams(location.search);
+  if (q.has('t') && (q.get('t') || '').trim() !== '') return;
+  var mq = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+  if (!mq || !mq.matches) return;
+  var attr = document.documentElement.getAttribute('data-reduced-motion-t');
+  var target = parseFloat(attr);
+  if (!isFinite(target) || target < 0) target = 6;
+  var STEP = 1000 / 30, targetMs = target * 1000;
+  var vnow = 0, cbs = new Map(), nextId = 1;
+  performance.now = function () { return vnow; };
+  window.requestAnimationFrame = function (cb) { var id = nextId++; cbs.set(id, cb); return id; };
+  window.cancelAnimationFrame = function (id) { cbs.delete(id); };
+  function runFrame() { var list = Array.from(cbs.values()); cbs.clear(); list.forEach(function (cb) { try { cb(vnow); } catch (e) { console.error(e); } }); }
+  function markPausedUI() {
+    // 统一把播放控件显示成暂停态（各 demo 的控件写法不同，这里按常见约定逐一设置）
+    try {
+      document.body.classList.add('paused');
+      var btns = document.querySelectorAll('#play, #playback, .play-toggle');
+      btns.forEach(function (b) {
+        b.classList.add('paused');
+        b.setAttribute('data-paused', 'true');
+        var zh = /[\u4e00-\u9fff]/.test(b.getAttribute('aria-label') || '');
+        var lab = zh ? '继续播放' : 'Play';
+        b.setAttribute('aria-label', lab); b.title = lab;
+      });
+      document.querySelectorAll('#status, .status, #live-label, #play-label').forEach(function (el) {
+        el.setAttribute('data-paused', '');
+        var leaf = el.children.length ? el.lastElementChild : el;
+        var t = (leaf.textContent || '').trim();
+        if (/^(Playing|Live|PLAYING)$/i.test(t)) leaf.textContent = 'Paused';
+        else if (/^(Pause|PAUSE)$/.test(t)) leaf.textContent = 'Still';
+      });
+    } catch (e) { console.error(e); }
+  }
+  function advance() {
+    if (vnow >= targetMs) { runFrame(); document.documentElement.setAttribute('data-reduced-motion', 'frozen'); markPausedUI(); return; }
+    vnow = Math.min(targetMs, vnow + STEP);
+    runFrame();
+    setTimeout(advance, 0);
+  }
+  function start() { setTimeout(advance, 0); }
+  if (document.readyState === 'complete') start(); else window.addEventListener('load', start);
+})();
+</script>
+</head>
+<body>
+  <canvas id="stage" width="1080" height="1920" aria-label="会发光的纸雕圣诞村微缩定格动画：雪夜山村纸屋次第透出琥珀暖光，纸雕小货车载松树与灯笼沿盘山青路驶过，最终全村灯火通明。"></canvas>
+  <script>
+(() => {
+  'use strict';
+
+  const W = 1080;
+  const H = 1920;
+  const DURATION = 12.0;
+  const FPS = 12;
+  const TAU = Math.PI * 2;
+  const { sin, cos, atan2, hypot, min, max, abs, floor, pow } = Math;
+
+  const canvas = document.getElementById('stage');
+  const ctx = canvas.getContext('2d', { alpha: false });
+
+  // Deterministic math helpers
+  const clamp = (v, a = 0, b = 1) => max(a, min(b, v));
+  const mix = (a, b, t) => a + (b - a) * t;
+  const smooth = (a, b, x) => {
+    const t = clamp((x - a) / (b - a));
+    return t * t * (3 - 2 * t);
+  };
+  function hash(n) {
+    let x = Math.imul(n ^ 0x9e3779b9, 0x85ebca6b);
+    x = Math.imul(x ^ (x >>> 13), 0xc2b2ae35);
+    return ((x ^ (x >>> 16)) >>> 0) / 4294967296;
+  }
+  function makeRng(seed) {
+    let s = seed >>> 0;
+    return () => {
+      s = (Math.imul(1664525, s) + 1013904223) >>> 0;
+      return s / 4294967296;
+    };
+  }
+
+  // Color helpers
+  function hexToRgb(hex) {
+    const v = parseInt(hex.slice(1), 16);
+    return [(v >> 16) & 255, (v >> 8) & 255, v & 255];
+  }
+  function mixRgb(c1, c2, t) {
+    return [
+      Math.round(mix(c1[0], c2[0], t)),
+      Math.round(mix(c1[1], c2[1], t)),
+      Math.round(mix(c1[2], c2[2], t))
+    ];
+  }
+  function rgbStr(c, a = 1) {
+    return a >= 1
+      ? `rgb(${c[0]},${c[1]},${c[2]})`
+      : `rgba(${c[0]},${c[1]},${c[2]},${a.toFixed(3)})`;
+  }
+  function shadeHex(hex, factor, warmBoost = 0) {
+    const c = hexToRgb(hex);
+    const r = clamp(Math.round(c[0] * factor + warmBoost * 74), 0, 255);
+    const g = clamp(Math.round(c[1] * factor + warmBoost * 34), 0, 255);
+    const b = clamp(Math.round(c[2] * factor - warmBoost * 10), 0, 255);
+    return `rgb(${r},${g},${b})`;
+  }
+
+  // Offscreen procedural heavy cardstock fiber & micro-glitter texture
+  function makePaperGrain() {
+    const b = document.createElement('canvas');
+    b.width = 360;
+    b.height = 360;
+    const g = b.getContext('2d');
+    const img = g.createImageData(360, 360);
+    const rng = makeRng(11001);
+    for (let i = 0; i < img.data.length; i += 4) {
+      const n = 118 + Math.floor((rng() - 0.5) * 46);
+      img.data[i] = n + 3;
+      img.data[i + 1] = n + 1;
+      img.data[i + 2] = n - 2;
+      img.data[i + 3] = 255;
+    }
+    g.putImageData(img, 0, 0);
+    for (let i = 0; i < 520; i++) {
+      const x = rng() * 360;
+      const y = rng() * 360;
+      const ang = rng() * TAU;
+      const len = 4 + rng() * 15;
+      g.strokeStyle = rng() > 0.5 ? 'rgba(255,250,242,0.09)' : 'rgba(18,26,40,0.10)';
+      g.lineWidth = 0.75;
+      g.beginPath();
+      g.moveTo(x, y);
+      g.lineTo(x + cos(ang) * len, y + sin(ang) * len);
+      g.stroke();
+    }
+    return b;
+  }
+
+  // Pre-rendered blurred macro foreground pine silhouettes (shallow DOF framing like r1/r4/r5/r6)
+  function makeBokehForegroundSprite(side) {
+    const b = document.createElement('canvas');
+    b.width = 460;
+    b.height = 680;
+    const g = b.getContext('2d');
+    g.save();
+    g.filter = 'blur(12px)';
+    const cx = side < 0 ? 96 : 364;
+    const tiers = 5;
+    for (let i = 0; i < tiers; i++) {
+      const u = i / (tiers - 1);
+      const topY = mix(65, 445, u);
+      const botY = topY + mix(185, 255, u);
+      const spread = mix(92, 245, u);
+      g.fillStyle = i % 2 === 0 ? '#0d3f2d' : '#145940';
+      g.beginPath();
+      g.moveTo(cx, topY);
+      g.lineTo(cx + spread * 0.92, botY - 12);
+      g.lineTo(cx + spread * 0.45, botY - 42);
+      g.lineTo(cx + spread * 0.16, botY + 8);
+      g.lineTo(cx - spread * 0.18, botY - 36);
+      g.lineTo(cx - spread * 0.56, botY + 4);
+      g.lineTo(cx - spread * 0.95, botY - 18);
+      g.closePath();
+      g.fill();
+    }
+    g.fillStyle = '#c8d8e6';
+    g.beginPath();
+    g.moveTo(cx, 56);
+    g.lineTo(cx + 66, 176);
+    g.lineTo(cx + 22, 148);
+    g.lineTo(cx, 188);
+    g.lineTo(cx - 28, 146);
+    g.lineTo(cx - 70, 180);
+    g.closePath();
+    g.fill();
+    g.restore();
+    return b;
+  }
+
+  const paperGrain = makePaperGrain();
+  const fgPineLeft = makeBokehForegroundSprite(-1);
+  const fgPineRight = makeBokehForegroundSprite(1);
+
+  // World topography (cozy rising snowy hillside) & winding teal paper ribbon road
+  function groundY(x, z) {
+    const slope = 0.11 * (z - 2.0) + 0.028 * pow(max(0, z - 3.6), 2);
+    const gentleHill = 0.05 * sin(x * 0.85 + z * 0.32);
+    return slope + gentleHill;
+  }
+
+  function roadX(z) {
+    return 0.78 * sin((z - 4.7) * 0.66) + 0.12 * cos((z - 2.0) * 0.44);
+  }
+
+  function roadDX(z) {
+    const e = 0.01;
+    return (roadX(z + e) - roadX(z - e)) / (2 * e);
+  }
+
+  // Macro tabletop 3D perspective camera (lower pitch ~17 deg so glowing front facades shine!)
+  const cam = { x: 0, y: 3.92, z: -1.85, pitch: 0.295, roll: 0, focal: 1640, cx: W * 0.5, cy: H * 0.52 };
+
+  function project(wx, wy, wz) {
+    const dx = wx - cam.x;
+    const dy = wy - cam.y;
+    const dz = wz - cam.z;
+    const cp = cos(cam.pitch);
+    const sp = sin(cam.pitch);
+    const cy = dy * cp + dz * sp;
+    const cz = -dy * sp + dz * cp;
+    if (cz <= 0.25) return null;
+    const inv = cam.focal / cz;
+    let sx = dx * inv;
+    let sy = -cy * inv;
+    if (cam.roll !== 0) {
+      const cr = cos(cam.roll);
+      const sr = sin(cam.roll);
+      const rx = sx * cr - sy * sr;
+      const ry = sx * sr + sy * cr;
+      sx = rx;
+      sy = ry;
+    }
+    return { x: cam.cx + sx, y: cam.cy + sy, z: cz, s: inv };
+  }
+
+  // Jewel-tone layered cardstock + snow + metallic gold-foil palette (observed from r1..r6)
+  const PAL = {
+    red: '#c61e2e',
+    redDark: '#87101d',
+    teal: '#136e86',
+    tealDark: '#0a485b',
+    tealLight: '#369eb8',
+    mint: '#7bd4b2',
+    mintDark: '#47a382',
+    emerald: '#136545',
+    emeraldDark: '#0c402c',
+    snow: '#edf3f8',
+    snowShade: '#b8cadc',
+    goldLight: '#fae190',
+    goldMid: '#d5a844',
+    goldDark: '#8a641b',
+    unlitPane: '#786b3e'
+  };
+
+  // Handcrafted village houses — gentler yaw so glowing facades, fanlights & shutters face viewer proudly!
+  const HOUSES = [
+    // Background hilltop cottages
+    {
+      id: 'ridgeL', x: -2.02, z: 9.75, yaw: 0.22, w: 1.24, h: 1.04, d: 0.92, rh: 0.64,
+      wall: PAL.teal, trim: PAL.mint, roof: PAL.red, roofPat: 'scallop', patCol: PAL.goldLight,
+      awning: false, porch: false, gableStripes: true, sign: null, chimneySide: -1,
+      frieze: true, triggerZ: 9.5, baseGlow: 0.0, atticStart: 0.0
+    },
+    {
+      id: 'ridgeC', x: 0.56, z: 9.55, yaw: -0.14, w: 1.38, h: 1.12, d: 0.98, rh: 0.72,
+      wall: PAL.red, trim: PAL.mint, roof: PAL.emerald, roofPat: 'diamond', patCol: '#c8f0dd',
+      awning: false, porch: false, gableStripes: true, sign: null, chimneySide: 1,
+      frieze: true, shutters: PAL.tealLight, triggerZ: 9.1, baseGlow: 0.0, atticStart: 0.85
+    },
+    {
+      id: 'ridgeR', x: 2.38, z: 9.20, yaw: -0.32, w: 1.22, h: 1.00, d: 0.92, rh: 0.60,
+      wall: PAL.mintDark, trim: PAL.red, roof: PAL.teal, roofPat: 'scale', patCol: '#b7ebf7',
+      awning: false, porch: false, gableStripes: false, sign: null, chimneySide: -1,
+      frieze: false, triggerZ: 8.6, baseGlow: 0.0, atticStart: 0.0
+    },
+    // Upper-mid village cottages
+    {
+      id: 'upperL', x: -1.68, z: 7.75, yaw: 0.30, w: 1.46, h: 1.18, d: 1.08, rh: 0.74,
+      wall: PAL.red, trim: PAL.mint, roof: PAL.teal, roofPat: 'scale', patCol: '#9be2f2',
+      awning: false, porch: false, gableStripes: true, sign: null, chimneySide: -1,
+      frieze: true, shutters: PAL.tealLight, triggerZ: 7.8, baseGlow: 0.0, atticStart: 0.0
+    },
+    {
+      id: 'upperR', x: 2.08, z: 7.42, yaw: -0.34, w: 1.48, h: 1.18, d: 1.10, rh: 0.72,
+      wall: PAL.teal, trim: PAL.red, roof: PAL.red, roofPat: 'scallop', patCol: PAL.goldLight,
+      awning: true, porch: false, gableStripes: true, sign: null, chimneySide: 1,
+      frieze: true, shutters: PAL.red, triggerZ: 7.3, baseGlow: 0.0, atticStart: 0.0
+    },
+    // Hero mid-ground houses flanking the open village square (signature r1/r3/r4/r6 showcase!)
+    {
+      id: 'heroL', x: -1.42, z: 5.82, yaw: 0.30, w: 1.62, h: 1.32, d: 1.18, rh: 0.80,
+      wall: PAL.teal, trim: PAL.mint, roof: PAL.red, roofPat: 'scallop', patCol: PAL.goldLight,
+      awning: true, porch: false, gableStripes: true, sign: 'star', chimneySide: -1,
+      shutters: PAL.red, frieze: true, triggerZ: 6.0, baseGlow: 0.0, atticStart: 0.0
+    },
+    {
+      id: 'heroR', x: 1.68, z: 5.38, yaw: -0.32, w: 1.66, h: 1.34, d: 1.16, rh: 0.78,
+      wall: PAL.red, trim: PAL.mint, roof: PAL.teal, roofPat: 'diamond', patCol: '#bceef7',
+      awning: false, porch: false, gableStripes: true, sign: 'lantern', chimneySide: 1,
+      shutters: PAL.tealLight, frieze: true, triggerZ: 5.4, baseGlow: 0.0, atticStart: 0.0
+    },
+    // Lower foreground cottages (framed cleanly with big glowing windows & fanlights!)
+    {
+      id: 'frontL', x: -1.48, z: 3.62, yaw: 0.28, w: 1.48, h: 1.24, d: 1.08, rh: 0.70,
+      wall: PAL.emerald, trim: PAL.mint, roof: PAL.red, roofPat: 'scallop', patCol: PAL.goldLight,
+      awning: false, porch: false, gableStripes: true, sign: null, chimneySide: -1,
+      shutters: PAL.red, frieze: true, triggerZ: 3.9, baseGlow: 0.0, atticStart: 0.0
+    },
+    {
+      id: 'frontR', x: 1.54, z: 3.38, yaw: -0.30, w: 1.54, h: 1.28, d: 1.12, rh: 0.74,
+      wall: PAL.teal, trim: PAL.red, roof: PAL.emerald, roofPat: 'scale', patCol: '#b7f2d6',
+      awning: true, porch: false, gableStripes: true, sign: null, chimneySide: 1,
+      shutters: PAL.red, frieze: true, triggerZ: 3.6, baseGlow: 0.0, atticStart: 0.0
+    }
+  ];
+
+  // Layered notched cut-paper pines — carefully placed to frame the road WITHOUT blocking the truck!
+  const PINES = [
+    { x: -3.05, z: 10.1, h: 1.95, r: 0.56, tiers: 5, star: false, bulbs: false, seed: 11 },
+    { x: -0.78, z: 9.75, h: 2.15, r: 0.58, tiers: 5, star: true, bulbs: false, seed: 12 },
+    { x: 1.62, z: 9.65, h: 1.90, r: 0.54, tiers: 5, star: false, bulbs: false, seed: 13 },
+    { x: 3.15, z: 9.35, h: 2.00, r: 0.58, tiers: 5, star: false, bulbs: false, seed: 14 },
+
+    { x: -2.72, z: 8.15, h: 2.10, r: 0.60, tiers: 5, star: false, bulbs: false, seed: 21 },
+    { x: 1.05, z: 8.28, h: 1.72, r: 0.48, tiers: 5, star: false, bulbs: true, seed: 22 },
+    { x: -0.58, z: 7.25, h: 1.56, r: 0.44, tiers: 5, star: false, bulbs: false, seed: 23 },
+    { x: 3.05, z: 7.05, h: 2.15, r: 0.62, tiers: 6, star: false, bulbs: false, seed: 24 },
+
+    { x: -2.48, z: 6.20, h: 2.12, r: 0.62, tiers: 6, star: false, bulbs: false, seed: 31 },
+    { x: 0.96, z: 6.45, h: 1.48, r: 0.42, tiers: 5, star: false, bulbs: true, seed: 32 },
+    { x: 2.75, z: 5.15, h: 2.05, r: 0.58, tiers: 6, star: false, bulbs: false, seed: 33 },
+    { x: -0.52, z: 5.10, h: 1.46, r: 0.42, tiers: 5, star: true, bulbs: true, seed: 34 },
+
+    // Mid-lower flanks kept clear of road center so truck at z=4.55 & z=2.55 is 100% hero!
+    { x: -2.35, z: 4.18, h: 1.95, r: 0.56, tiers: 6, star: false, bulbs: false, seed: 42 },
+    { x: 2.18, z: 3.25, h: 1.92, r: 0.56, tiers: 6, star: false, bulbs: false, seed: 43 },
+    { x: -0.82, z: 2.76, h: 1.38, r: 0.42, tiers: 5, star: true, bulbs: true, seed: 44 },
+    { x: 0.68, z: 2.48, h: 1.44, r: 0.44, tiers: 5, star: false, bulbs: true, seed: 45 }
+  ];
+
+  // Miniature paper streetlamps along the winding teal road
+  const LAMPS = [
+    { z: 8.55, side: -1, triggerZ: 8.6 },
+    { z: 6.95, side: 1, triggerZ: 7.0 },
+    { z: 5.50, side: -1, triggerZ: 5.6 },
+    { z: 4.15, side: 1, triggerZ: 4.2 },
+    { z: 2.95, side: -1, triggerZ: 3.1 }
+  ];
+
+  // Miniature die-cut paper street signs on circular bases (r3, r4 motif)
+  const SIGNS = [
+    { z: 5.95, side: 1, icon: 'flake' },
+    { z: 3.75, side: 1, icon: 'arrow' }
+  ];
+
+  // Catenary jewel-bulb string lights draped between gables
+  const GARLANDS = [
+    { a: [-1.42, 2.82, 8.05], b: [1.85, 2.72, 7.62], sag: 0.34, count: 8, triggerZ: 8.0 },
+    { a: [-1.25, 2.72, 6.02], b: [1.48, 2.66, 5.56], sag: 0.36, count: 9, triggerZ: 5.9 },
+    { a: [-1.32, 2.28, 3.82], b: [1.18, 2.24, 3.55], sag: 0.34, count: 8, triggerZ: 3.8 }
+  ];
+
+  const BULB_COLORS = ['#eb2c4c', '#1fc26e', '#db34a8', '#f6c942', '#d7f0ff'];
+
+  // Deterministic falling paper snowflakes
+  const SNOW = [];
+  {
+    const rng = makeRng(11088);
+    for (let i = 0; i < 120; i++) {
+      const layer = rng();
+      SNOW.push({
+        x0: rng() * W,
+        y0: rng() * H,
+        r: layer > 0.85 ? 5 + rng() * 6.5 : 1.5 + rng() * 2.8,
+        speed: 90 + layer * 145 + rng() * 55,
+        amp: 14 + rng() * 34,
+        freq: 1 + Math.floor(rng() * 2),
+        phase: rng() * TAU,
+        layer,
+        shape: rng() > 0.62 ? 'diamond' : 'dot'
+      });
+    }
+  }
+
+  // Punched gold-foil star pinpricks in midnight navy backdrop
+  const STARS = [];
+  {
+    const rng = makeRng(11055);
+    for (let i = 0; i < 48; i++) {
+      STARS.push({
+        x: 32 + rng() * (W - 64),
+        y: 26 + rng() * 365,
+        r: 1.0 + rng() * 1.9,
+        phase: rng() * TAU,
+        gold: rng() > 0.42
+      });
+    }
+  }
+
+  function localToWorld(ox, oy, oz, yaw, lx, ly, lz) {
+    const cy = cos(yaw);
+    const sy = sin(yaw);
+    return [
+      ox + lx * cy + lz * sy,
+      oy + ly,
+      oz - lx * sy + lz * cy
+    ];
+  }
+
+  function polyPath(pts) {
+    ctx.beginPath();
+    for (let i = 0; i < pts.length; i++) {
+      if (i === 0) ctx.moveTo(pts[i].x, pts[i].y);
+      else ctx.lineTo(pts[i].x, pts[i].y);
+    }
+    ctx.closePath();
+  }
+
+  function projList(pts3) {
+    const out = [];
+    for (let i = 0; i < pts3.length; i++) {
+      const p = project(pts3[i][0], pts3[i][1], pts3[i][2]);
+      if (!p) return null;
+      out.push(p);
+    }
+    return out;
+  }
+
+  function quadPt3(q, u, v) {
+    const x0 = mix(q[0][0], q[1][0], u);
+    const y0 = mix(q[0][1], q[1][1], u);
+    const z0 = mix(q[0][2], q[1][2], u);
+    const x1 = mix(q[3][0], q[2][0], u);
+    const y1 = mix(q[3][1], q[2][1], u);
+    const z1 = mix(q[3][2], q[2][2], u);
+    return [mix(x0, x1, v), mix(y0, y1, v), mix(z0, z1, v)];
+  }
+
+  function quadRect(q, u0, v0, u1, v1) {
+    return projList([
+      quadPt3(q, u0, v0),
+      quadPt3(q, u1, v0),
+      quadPt3(q, u1, v1),
+      quadPt3(q, u0, v1)
+    ]);
+  }
+
+  function drawPoly(pts, fill, stroke = null, lw = 1) {
+    if (!pts) return;
+    polyPath(pts);
+    if (fill) {
+      ctx.fillStyle = fill;
+      ctx.fill();
+    }
+    if (stroke) {
+      ctx.strokeStyle = stroke;
+      ctx.lineWidth = lw;
+      ctx.lineJoin = 'round';
+      ctx.stroke();
+    }
+  }
+
+  function goldGrad(p0, p1, shimmer = 0) {
+    const g = ctx.createLinearGradient(p0.x, p0.y, p1.x, p1.y);
+    const s = 0.5 + 0.14 * sin(shimmer);
+    g.addColorStop(0, PAL.goldDark);
+    g.addColorStop(clamp(s - 0.18, 0.05, 0.9), PAL.goldLight);
+    g.addColorStop(clamp(s + 0.12, 0.1, 0.95), PAL.goldMid);
+    g.addColorStop(1, '#fff1b5');
+    return g;
+  }
+
+  // Choreographed 12s narrative arc:
+  // t=0.6s (5%):  Quiet cool moonlit twilight; only 1 hilltop attic window faintly warm; truck entering top bend (z≈9.1)
+  // t=6.0s (50%): Truck center-hero in open village square (z≈4.75); upper & mid-left village blazing warm gold; foreground still cool!
+  // t=10.8s (90%): Deep velvety midnight lightbox climax (r6!); EVERY house, fanlight, frieze, lamp & garland aglow; truck in foreground curve!
+  function getSceneState(tq, frameIdx) {
+    const loopFadeOut = 1 - smooth(11.2, 11.95, tq);
+    const loopFadeIn = smooth(0.0, 0.35, tq);
+    const cycleMult = loopFadeOut * (0.2 + 0.8 * loopFadeIn);
+
+    const driveU = clamp(tq / 11.0, 0, 1);
+    // Smooth eased descent along the winding teal road:
+    // t=0.6 -> z=9.02 (far hilltop bend)
+    // t=6.0 -> z=4.35 (100% unobstructed center-square S-curve hero!)
+    // t=10.8 -> z=2.48 (foreground hero curve!)
+    const truckZ = mix(9.45, 2.42, pow(driveU, 0.86));
+    const truckX = roadX(truckZ);
+    const truckY = groundY(truckX, truckZ);
+
+    // Ambient night deepens from cool dusk (0.18 at t=0.6) -> rich midnight (1.0 at t=10.8) for dramatic r6 lightbox contrast!
+    const nightAmt = mix(0.18, 1.0, smooth(0.8, 9.8, tq) * loopFadeOut);
+    const warmWave = clamp((9.2 - truckZ) / 6.3, 0, 1) * loopFadeOut;
+
+    const jx = (hash(frameIdx * 17 + 3) - 0.5) * 1.1;
+    const jy = (hash(frameIdx * 23 + 7) - 0.5) * 1.1;
+    const jRoll = (hash(frameIdx * 31 + 11) - 0.5) * 0.0014;
+    const flicker = 0.97 + hash(frameIdx * 43 + 5) * 0.06;
+
+    return { tq, frameIdx, truckZ, truckX, truckY, nightAmt, warmWave, cycleMult, jx, jy, jRoll, flicker };
+  }
+
+  function houseGlowLevel(house, st) {
+    const wave = smooth(house.triggerZ + 0.65, house.triggerZ - 0.75, st.truckZ);
+    const finaleBoost = smooth(8.2, 10.1, st.tq);
+    const raw = max(house.baseGlow, max(wave, finaleBoost));
+    return clamp(raw * st.cycleMult * st.flicker, 0, 1.05);
+  }
+
+  // 1. Deep velvet midnight paper backdrop, punched gold stars, suspended moon & cut-paper mountain ridges
+  function drawSkyAndBackdrop(st) {
+    const n = st.nightAmt;
+    const topCol = mixRgb([18, 34, 58], [6, 11, 22], n);
+    const midCol = mixRgb([32, 54, 86], [12, 21, 38], n);
+    const botCol = mixRgb([54, 80, 112], [22, 30, 48], n);
+    const skyGrad = ctx.createLinearGradient(0, 0, 0, 740);
+    skyGrad.addColorStop(0, rgbStr(topCol));
+    skyGrad.addColorStop(0.58, rgbStr(midCol));
+    skyGrad.addColorStop(1, rgbStr(botCol));
+    ctx.fillStyle = skyGrad;
+    ctx.fillRect(0, 0, W, H);
+
+    // Warm village lantern aura rising behind the alpine ridge as houses light up
+    if (st.warmWave > 0.05) {
+      const wg = ctx.createRadialGradient(W * 0.5, 650, 35, W * 0.5, 650, 620);
+      wg.addColorStop(0, `rgba(255, 166, 74, ${(0.28 * st.warmWave).toFixed(3)})`);
+      wg.addColorStop(0.48, `rgba(218, 90, 42, ${(0.12 * st.warmWave).toFixed(3)})`);
+      wg.addColorStop(1, 'rgba(18, 16, 28, 0)');
+      ctx.fillStyle = wg;
+      ctx.fillRect(0, 80, W, 820);
+    }
+
+    // Punched gold-foil star pinpricks
+    for (let i = 0; i < STARS.length; i++) {
+      const s = STARS[i];
+      const tw = 0.52 + 0.48 * sin(st.tq * 2.1 + s.phase);
+      const a = mix(0.32, 0.90, n) * tw;
+      ctx.fillStyle = s.gold ? `rgba(250, 224, 145, ${a.toFixed(3)})` : `rgba(215, 236, 255, ${a.toFixed(3)})`;
+      ctx.beginPath();
+      ctx.arc(s.x, s.y, s.r, 0, TAU);
+      ctx.fill();
+      if (s.r > 2.1 && tw > 0.72) {
+        ctx.strokeStyle = `rgba(255, 238, 178, ${(a * 0.55).toFixed(3)})`;
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(s.x - 5.5, s.y); ctx.lineTo(s.x + 5.5, s.y);
+        ctx.moveTo(s.x, s.y - 5.5); ctx.lineTo(s.x, s.y + 5.5);
+        ctx.stroke();
+      }
+    }
+
+    // Suspended die-cut gold-foil crescent moon hanging on a fine studio thread
+    const moonX = 876 + sin(st.tq * 0.8) * 3.5;
+    const moonY = 152;
+    ctx.strokeStyle = 'rgba(205, 220, 240, 0.25)';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(moonX, 0);
+    ctx.lineTo(moonX, moonY - 42);
+    ctx.stroke();
+
+    const mh = ctx.createRadialGradient(moonX, moonY, 8, moonX, moonY, 118);
+    mh.addColorStop(0, `rgba(255, 234, 168, ${(0.22 + 0.10 * n).toFixed(3)})`);
+    mh.addColorStop(1, 'rgba(255, 220, 140, 0)');
+    ctx.fillStyle = mh;
+    ctx.beginPath();
+    ctx.arc(moonX, moonY, 118, 0, TAU);
+    ctx.fill();
+
+    ctx.save();
+    ctx.translate(moonX, moonY);
+    ctx.rotate(-0.24 + sin(st.tq * 0.8) * 0.03);
+    ctx.shadowColor = 'rgba(4, 10, 20, 0.55)';
+    ctx.shadowBlur = 12;
+    ctx.shadowOffsetY = 5;
+    const mg = ctx.createLinearGradient(-32, -42, 32, 42);
+    mg.addColorStop(0, '#fff5cc');
+    mg.addColorStop(0.5, '#ebd07c');
+    mg.addColorStop(1, '#c99b3c');
+    ctx.fillStyle = mg;
+    ctx.beginPath();
+    ctx.arc(0, 0, 42, 0.35, TAU - 0.35);
+    ctx.arc(17, -6, 34, TAU - 0.62, 0.62, true);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+
+    // Layered cut-paper distant mountain ridges (higher horizon so village fills 70% of vertical frame!)
+    const ridges = [
+      { peaks: [[0, 515], [185, 392], [395, 468], [640, 368], [875, 448], [1080, 405]], colDay: [36, 58, 86], colNight: [14, 24, 40] },
+      { peaks: [[0, 495], [140, 458], [335, 512], [540, 432], [760, 494], [955, 442], [1080, 485]], colDay: [56, 82, 112], colNight: [22, 34, 54] },
+      { peaks: [[0, 558], [220, 522], [470, 552], [730, 516], [970, 548], [1080, 532]], colDay: [132, 158, 184], colNight: [36, 50, 70] }
+    ];
+    for (let r = 0; r < ridges.length; r++) {
+      const rg = ridges[r];
+      ctx.save();
+      ctx.shadowColor = 'rgba(4, 9, 18, 0.48)';
+      ctx.shadowBlur = 16;
+      ctx.shadowOffsetY = -4;
+      ctx.beginPath();
+      ctx.moveTo(-10, H);
+      for (let i = 0; i < rg.peaks.length; i++) {
+        const pt = rg.peaks[i];
+        if (i === 0) ctx.lineTo(pt[0], pt[1]);
+        else {
+          const prev = rg.peaks[i - 1];
+          ctx.quadraticCurveTo(prev[0], prev[1], (prev[0] + pt[0]) * 0.5, (prev[1] + pt[1]) * 0.5);
+        }
+      }
+      const last = rg.peaks[rg.peaks.length - 1];
+      ctx.lineTo(last[0] + 10, last[1]);
+      ctx.lineTo(W + 10, H);
+      ctx.closePath();
+      ctx.fillStyle = rgbStr(mixRgb(rg.colDay, rg.colNight, n));
+      ctx.fill();
+      ctx.strokeStyle = `rgba(218, 236, 250, ${(0.20 - 0.10 * n).toFixed(3)})`;
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
+  // 2. Layered cardstock snow hillside, winding teal paper road & warm ground light pools
+  function drawSnowTerrainAndRoad(st) {
+    const n = st.nightAmt;
+    // Deep cool shadowed snow at midnight so warm golden window spills POP vividly like r6.jpg!
+    const snowTop = mixRgb([196, 212, 228], [46, 60, 80], n);
+    const snowMid = mixRgb([214, 228, 240], [58, 72, 92], n);
+    const snowBot = mixRgb([224, 235, 244], [48, 62, 82], n);
+    const tg = ctx.createLinearGradient(0, 540, 0, H);
+    tg.addColorStop(0, rgbStr(snowTop));
+    tg.addColorStop(0.55, rgbStr(snowMid));
+    tg.addColorStop(1, rgbStr(snowBot));
+    ctx.fillStyle = tg;
+    ctx.beginPath();
+    ctx.moveTo(0, 575);
+    ctx.quadraticCurveTo(W * 0.35, 545, W * 0.65, 565);
+    ctx.quadraticCurveTo(W * 0.88, 580, W, 560);
+    ctx.lineTo(W, H);
+    ctx.lineTo(0, H);
+    ctx.closePath();
+    ctx.fill();
+
+    // Stacked cardstock contour terrace edges
+    const terraceZs = [9.2, 7.5, 5.8, 4.1, 2.7];
+    for (let t = 0; t < terraceZs.length; t++) {
+      const tz = terraceZs[t];
+      ctx.beginPath();
+      let started = false;
+      for (let x = -4.2; x <= 4.2; x += 0.35) {
+        const dz = tz + 0.24 * sin(x * 1.1 + t * 1.7);
+        const p = project(x, groundY(x, dz), dz);
+        if (!p) continue;
+        if (!started) { ctx.moveTo(p.x, p.y); started = true; }
+        else ctx.lineTo(p.x, p.y);
+      }
+      ctx.strokeStyle = `rgba(18, 32, 52, ${(0.14 + 0.14 * n).toFixed(3)})`;
+      ctx.lineWidth = 4;
+      ctx.stroke();
+      ctx.strokeStyle = `rgba(240, 248, 255, ${(0.28 - 0.18 * n).toFixed(3)})`;
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+    }
+
+    // Winding die-cut teal cardstock ribbon road (r3, r5, r6 signature!)
+    const leftPts = [];
+    const rightPts = [];
+    const halfW = 0.42;
+    const steps = 72;
+    for (let i = 0; i <= steps; i++) {
+      const z = mix(10.2, 1.55, i / steps);
+      const rx = roadX(z);
+      const slope = roadDX(z);
+      const invLen = 1 / hypot(1, slope);
+      const nx = invLen;
+      const nz = -slope * invLen;
+      const lx = rx - nx * halfW;
+      const lz = z - nz * halfW;
+      const rx2 = rx + nx * halfW;
+      const rz2 = z + nz * halfW;
+      const pl = project(lx, groundY(lx, lz) + 0.012, lz);
+      const pr = project(rx2, groundY(rx2, rz2) + 0.012, rz2);
+      if (pl && pr) {
+        leftPts.push(pl);
+        rightPts.push(pr);
+      }
+    }
+
+    if (leftPts.length > 2) {
+      // Paper-thickness drop shadow under the die-cut teal road strip
+      ctx.save();
+      ctx.translate(4, 6);
+      ctx.beginPath();
+      ctx.moveTo(leftPts[0].x, leftPts[0].y);
+      for (let i = 1; i < leftPts.length; i++) ctx.lineTo(leftPts[i].x, leftPts[i].y);
+      for (let i = rightPts.length - 1; i >= 0; i--) ctx.lineTo(rightPts[i].x, rightPts[i].y);
+      ctx.closePath();
+      ctx.fillStyle = `rgba(5, 14, 24, ${(0.26 + 0.18 * n).toFixed(3)})`;
+      ctx.fill();
+      ctx.restore();
+
+      // Main teal cardstock road fill (cool vibrant cerulean-teal at dusk -> deep emerald-teal at night like r6!)
+      const rColTop = mixRgb([24, 128, 158], [16, 52, 58], n);
+      const rColBot = mixRgb([18, 114, 142], [20, 64, 68], n);
+      const rg = ctx.createLinearGradient(0, 620, 0, H);
+      rg.addColorStop(0, rgbStr(rColTop));
+      rg.addColorStop(1, rgbStr(rColBot));
+      ctx.beginPath();
+      ctx.moveTo(leftPts[0].x, leftPts[0].y);
+      for (let i = 1; i < leftPts.length; i++) ctx.lineTo(leftPts[i].x, leftPts[i].y);
+      for (let i = rightPts.length - 1; i >= 0; i--) ctx.lineTo(rightPts[i].x, rightPts[i].y);
+      ctx.closePath();
+      ctx.fillStyle = rg;
+      ctx.fill();
+
+      // Crisp cut-paper highlight rim along both edges of the ribbon road
+      ctx.strokeStyle = `rgba(176, 232, 245, ${(0.34 - 0.18 * n).toFixed(3)})`;
+      ctx.lineWidth = 2.0;
+      ctx.stroke();
+
+      // Subtle snow wheel-track creases
+      ctx.save();
+      ctx.strokeStyle = `rgba(210, 240, 248, ${(0.11 - 0.04 * n).toFixed(3)})`;
+      ctx.lineWidth = 2.0;
+      ctx.setLineDash([12, 16]);
+      for (const offset of [-0.14, 0.14]) {
+        ctx.beginPath();
+        let first = true;
+        for (let i = 0; i <= 44; i++) {
+          const z = mix(9.7, 1.7, i / 44);
+          const cx = roadX(z) + offset;
+          const p = project(cx, groundY(cx, z) + 0.016, z);
+          if (!p) continue;
+          if (first) { ctx.moveTo(p.x, p.y); first = false; }
+          else ctx.lineTo(p.x, p.y);
+        }
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    // Lush warm golden-orange light pools spilled onto the snow ground from every lit house (r6 hero signature!)
+    ctx.save();
+    ctx.globalCompositeOperation = 'screen';
+    for (let i = 0; i < HOUSES.length; i++) {
+      const h = HOUSES[i];
+      const glow = houseGlowLevel(h, st);
+      if (glow < 0.04) continue;
+      const frontOff = h.d * 0.72;
+      const gx = h.x - sin(h.yaw) * frontOff;
+      const gz = h.z - cos(h.yaw) * frontOff;
+      const gy = groundY(gx, gz) + 0.02;
+      const p = project(gx, gy, gz);
+      if (!p) continue;
+      const rx = 1.48 * p.s;
+      const ry = 0.64 * p.s;
+      ctx.save();
+      ctx.translate(p.x, p.y);
+      ctx.scale(1, ry / rx);
+      const pg = ctx.createRadialGradient(0, 0, rx * 0.05, 0, 0, rx);
+      pg.addColorStop(0, `rgba(255, 224, 138, ${(0.72 * glow).toFixed(3)})`);
+      pg.addColorStop(0.38, `rgba(252, 146, 52, ${(0.46 * glow).toFixed(3)})`);
+      pg.addColorStop(0.75, `rgba(225, 86, 26, ${(0.18 * glow).toFixed(3)})`);
+      pg.addColorStop(1, 'rgba(200, 60, 18, 0)');
+      ctx.fillStyle = pg;
+      ctx.beginPath();
+      ctx.arc(0, 0, rx, 0, TAU);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // Volumetric dual warm headlight cones swept ahead of the delivery truck!
+    const tz = st.truckZ;
+    const tx = st.truckX;
+    const slope = roadDX(tz);
+    const fLen = hypot(slope, 1);
+    const fx = -slope / fLen;
+    const fz = -1 / fLen;
+    const rxVec = -fz;
+    const rzVec = fx;
+    const headBaseX = tx + fx * 0.34;
+    const headBaseZ = tz + fz * 0.34;
+    const beamLen = 1.85;
+    const bPts = projList([
+      [headBaseX - rxVec * 0.16, groundY(headBaseX, headBaseZ) + 0.06, headBaseZ - rzVec * 0.16],
+      [headBaseX + rxVec * 0.16, groundY(headBaseX, headBaseZ) + 0.06, headBaseZ + rzVec * 0.16],
+      [headBaseX + fx * beamLen + rxVec * 0.66, groundY(headBaseX + fx * beamLen, headBaseZ + fz * beamLen) + 0.04, headBaseZ + fz * beamLen + rzVec * 0.66],
+      [headBaseX + fx * beamLen - rxVec * 0.66, groundY(headBaseX + fx * beamLen, headBaseZ + fz * beamLen) + 0.04, headBaseZ + fz * beamLen - rzVec * 0.66]
+    ]);
+    if (bPts) {
+      const pStart = { x: (bPts[0].x + bPts[1].x) * 0.5, y: (bPts[0].y + bPts[1].y) * 0.5 };
+      const pEnd = { x: (bPts[2].x + bPts[3].x) * 0.5, y: (bPts[2].y + bPts[3].y) * 0.5 };
+      const bg = ctx.createLinearGradient(pStart.x, pStart.y, pEnd.x, pEnd.y);
+      const beamAlpha = (0.50 + 0.28 * st.nightAmt) * st.flicker;
+      bg.addColorStop(0, `rgba(255, 246, 194, ${beamAlpha.toFixed(3)})`);
+      bg.addColorStop(0.45, `rgba(255, 194, 86, ${(beamAlpha * 0.54).toFixed(3)})`);
+      bg.addColorStop(1, 'rgba(255, 142, 46, 0)');
+      drawPoly(bPts, bg);
+    }
+    ctx.restore();
+  }
+
+  // Recessed multi-layer cardstock window with arched sunburst fanlight, shutters & subsurface glow
+  function drawPaperWindow(q, u0, v0, u1, v1, opts, glow, st) {
+    const { trimCol, shutters, arched, panesX = 2, panesY = 2, goldFrame = true } = opts;
+    const outer = quadRect(q, u0, v0, u1, v1);
+    if (!outer) return;
+
+    // Warm translucent cardstock wall glow bleeding around lit windows (r6 exact effect!)
+    if (glow > 0.08) {
+      const cx = (outer[0].x + outer[2].x) * 0.5;
+      const cy = (outer[0].y + outer[2].y) * 0.5;
+      const rad = hypot(outer[1].x - outer[0].x, outer[2].y - outer[1].y) * 1.75;
+      ctx.save();
+      ctx.globalCompositeOperation = 'screen';
+      const bleed = ctx.createRadialGradient(cx, cy, rad * 0.08, cx, cy, rad);
+      bleed.addColorStop(0, `rgba(255, 210, 108, ${(0.56 * glow).toFixed(3)})`);
+      bleed.addColorStop(0.45, `rgba(244, 104, 38, ${(0.30 * glow).toFixed(3)})`);
+      bleed.addColorStop(1, 'rgba(210, 58, 18, 0)');
+      ctx.fillStyle = bleed;
+      ctx.beginPath();
+      ctx.arc(cx, cy, rad, 0, TAU);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // Optional louvered shutters
+    if (shutters) {
+      const sw = (u1 - u0) * 0.32;
+      for (const side of [-1, 1]) {
+        const su0 = side < 0 ? u0 - sw - 0.01 : u1 + 0.01;
+        const su1 = su0 + sw;
+        const sp = quadRect(q, su0, v0 + 0.005, su1, v1 - 0.005);
+        if (sp) {
+          drawPoly(sp, shadeHex(shutters, mix(0.88, 0.54, st.nightAmt), glow * 0.32), 'rgba(8,14,22,0.52)', 1);
+          for (let k = 1; k <= 4; k++) {
+            const lv = mix(v0 + 0.02, v1 - 0.02, k / 5);
+            const lp = projList([quadPt3(q, su0 + sw * 0.14, lv), quadPt3(q, su1 - sw * 0.14, lv)]);
+            if (lp) {
+              ctx.strokeStyle = 'rgba(255,245,220,0.34)';
+              ctx.lineWidth = 1.1;
+              ctx.beginPath();
+              ctx.moveTo(lp[0].x, lp[0].y);
+              ctx.lineTo(lp[1].x, lp[1].y);
+              ctx.stroke();
+            }
+          }
+        }
+      }
+    }
+
+    // Outer recessed cardstock frame + metallic gold-foil border
+    const padU = (u1 - u0) * 0.11;
+    const padV = (v1 - v0) * 0.09;
+    drawPoly(
+      outer,
+      shadeHex(trimCol, mix(0.92, 0.50, st.nightAmt), glow * 0.36),
+      goldFrame ? goldGrad(outer[0], outer[2], st.tq * 0.9) : 'rgba(10,18,28,0.55)',
+      goldFrame ? 2.2 : 1.1
+    );
+
+    // Incandescent inner parchment pane
+    const pane = quadRect(q, u0 + padU, v0 + padV, u1 - padU, v1 - padV);
+    if (!pane) return;
+    if (glow > 0.03) {
+      const cx = (pane[0].x + pane[2].x) * 0.5;
+      const cy = (pane[0].y + pane[2].y) * 0.5;
+      const pr = max(8, hypot(pane[2].x - pane[0].x, pane[2].y - pane[0].y) * 0.65);
+      const pg = ctx.createRadialGradient(cx, cy, pr * 0.06, cx, cy, pr);
+      const core = mixRgb(hexToRgb(PAL.unlitPane), [255, 254, 240], clamp(glow * 1.15));
+      const mid = mixRgb([106, 94, 54], [255, 224, 128], glow);
+      const edge = mixRgb([72, 62, 36], [244, 134, 46], glow);
+      pg.addColorStop(0, rgbStr(core));
+      pg.addColorStop(0.55, rgbStr(mid));
+      pg.addColorStop(1, rgbStr(edge));
+      drawPoly(pane, pg);
+    } else {
+      drawPoly(pane, shadeHex(PAL.unlitPane, mix(0.76, 0.36, st.nightAmt)));
+    }
+
+    // Crisp silhouetted dark cardstock muntin crossbars
+    ctx.strokeStyle = glow > 0.25 ? '#182426' : 'rgba(16, 28, 36, 0.78)';
+    ctx.lineWidth = max(1.4, (pane[1].x - pane[0].x) * 0.048);
+    for (let ix = 1; ix < panesX; ix++) {
+      const uu = mix(u0 + padU, u1 - padU, ix / panesX);
+      const bar = projList([quadPt3(q, uu, v0 + padV), quadPt3(q, uu, v1 - padV)]);
+      if (bar) {
+        ctx.beginPath();
+        ctx.moveTo(bar[0].x, bar[0].y);
+        ctx.lineTo(bar[1].x, bar[1].y);
+        ctx.stroke();
+      }
+    }
+    for (let iy = 1; iy < panesY; iy++) {
+      const vv = mix(v0 + padV, v1 - padV, iy / panesY);
+      const bar = projList([quadPt3(q, u0 + padU, vv), quadPt3(q, u1 - padU, vv)]);
+      if (bar) {
+        ctx.beginPath();
+        ctx.moveTo(bar[0].x, bar[0].y);
+        ctx.lineTo(bar[1].x, bar[1].y);
+        ctx.stroke();
+      }
+    }
+
+    // Arched sunburst fanlight transom right above the window (r6 signature!)
+    if (arched) {
+      const archH = (v1 - v0) * 0.34;
+      const auC = (u0 + u1) * 0.5;
+      const auR = (u1 - u0) * 0.46;
+      const avBase = v0 - 0.014;
+      const arcPts3 = [];
+      for (let k = 0; k <= 10; k++) {
+        const ang = Math.PI + (k / 10) * Math.PI;
+        arcPts3.push(quadPt3(q, auC + cos(ang) * auR, avBase + sin(ang) * archH));
+      }
+      const arc2 = projList(arcPts3);
+      if (arc2) {
+        const fillCol = glow > 0.05
+          ? rgbStr(mixRgb([108, 96, 56], [255, 238, 158], clamp(glow * 1.1)))
+          : shadeHex(PAL.unlitPane, mix(0.75, 0.35, st.nightAmt));
+        drawPoly(arc2, fillCol, goldGrad(arc2[0], arc2[arc2.length - 1], st.tq), 2.0);
+        const baseC = project(...quadPt3(q, auC, avBase));
+        if (baseC) {
+          ctx.strokeStyle = '#1f2b2e';
+          ctx.lineWidth = 1.25;
+          for (let k = 2; k <= 8; k += 2) {
+            ctx.beginPath();
+            ctx.moveTo(baseC.x, baseC.y);
+            ctx.lineTo(arc2[k].x, arc2[k].y);
+            ctx.stroke();
+          }
+        }
+      }
+    }
+  }
+
+  // 3. Handcrafted 3D layered-cardstock paper house
+  function drawPaperHouse(h, st) {
+    const baseY = groundY(h.x, h.z);
+    const glow = houseGlowLevel(h, st);
+    const atticGlow = max(glow, h.atticStart * (1 - 0.25 * st.nightAmt) * st.flicker);
+    const n = st.nightAmt;
+    const P = (lx, ly, lz) => localToWorld(h.x, baseY, h.z, h.yaw, lx, ly, lz);
+
+    const hw = h.w * 0.5;
+    const hd = h.d * 0.5;
+    const ov = 0.11;
+
+    const fTL = P(-hw, h.h, -hd), fTR = P(hw, h.h, -hd), fBR = P(hw, 0, -hd), fBL = P(-hw, 0, -hd);
+    const bTL = P(-hw, h.h, hd), bTR = P(hw, h.h, hd), bBR = P(hw, 0, hd), bBL = P(-hw, 0, hd);
+    const fPeak = P(0, h.h + h.rh, -hd);
+
+    const rPeakF = P(0, h.h + h.rh + 0.03, -hd - ov);
+    const rPeakB = P(0, h.h + h.rh + 0.03, hd + ov);
+    const rEaveLF = P(-hw - ov, h.h - 0.07, -hd - ov);
+    const rEaveLB = P(-hw - ov, h.h - 0.07, hd + ov);
+    const rEaveRF = P(hw + ov, h.h - 0.07, -hd - ov);
+    const rEaveRB = P(hw + ov, h.h - 0.07, hd + ov);
+
+    // Contact shadow under cardstock base
+    const shPoly = projList([
+      P(-hw - 0.08, 0.01, -hd - 0.08),
+      P(hw + 0.14, 0.01, -hd - 0.04),
+      P(hw + 0.18, 0.01, hd + 0.12),
+      P(-hw - 0.05, 0.01, hd + 0.10)
+    ]);
+    drawPoly(shPoly, `rgba(5, 12, 22, ${(0.38 + 0.22 * n).toFixed(3)})`);
+
+    const showRightSide = h.yaw > 0;
+    const sideQuad = showRightSide ? [fTR, bTR, bBR, fBR] : [bTL, fTL, fBL, bBL];
+    const frontQuad = [fTL, fTR, fBR, fBL];
+
+    // SIDE WALL
+    const side2 = projList(sideQuad);
+    const sideShade = mix(0.76, 0.34, n);
+    drawPoly(side2, shadeHex(h.wall, sideShade, glow * 0.28), 'rgba(8,14,24,0.58)', 1.3);
+    drawPoly(quadRect(sideQuad, 0, 0.80, 1, 0.99), shadeHex(h.trim, sideShade * 0.95, glow * 0.22));
+    drawPoly(quadRect(sideQuad, 0, 0.0, 1, 0.09), shadeHex(h.trim, sideShade * 0.9, glow * 0.18));
+    drawPaperWindow(sideQuad, 0.14, 0.24, 0.44, 0.68, {
+      trimCol: h.trim, shutters: false, arched: false, panesX: 2, panesY: 2, goldFrame: true
+    }, glow * 0.95, st);
+    drawPaperWindow(sideQuad, 0.56, 0.24, 0.86, 0.68, {
+      trimCol: h.trim, shutters: false, arched: false, panesX: 2, panesY: 2, goldFrame: true
+    }, glow * 0.90, st);
+
+    // FRONT FACADE WALL
+    const front2 = projList(frontQuad);
+    const frontShade = mix(0.94, 0.46, n);
+    drawPoly(front2, shadeHex(h.wall, frontShade, glow * 0.34), 'rgba(9,16,26,0.58)', 1.5);
+
+    // Base wainscoting & picket cutouts
+    drawPoly(quadRect(frontQuad, 0.02, 0.85, 0.98, 0.99), shadeHex(h.trim, frontShade * 0.92, glow * 0.22));
+    for (let k = 0; k < 10; k++) {
+      const pu = mix(0.05, 0.92, k / 10);
+      drawPoly(quadRect(frontQuad, pu, 0.87, pu + 0.036, 0.97), shadeHex(h.wall, frontShade * 0.65));
+    }
+    // Horizontal eave band
+    drawPoly(quadRect(frontQuad, 0.0, 0.0, 1.0, 0.145), shadeHex(h.trim, frontShade * 0.85, glow * 0.22));
+
+    // Row of tiny square attic frieze windows glowing like gold jewels under the eave (r6 signature!)
+    if (h.frieze) {
+      for (let k = 0; k < 5; k++) {
+        const fu = mix(0.09, 0.83, k / 4);
+        const fWin = quadRect(frontQuad, fu, 0.035, fu + 0.078, 0.112);
+        if (fWin) {
+          const fc = glow > 0.08
+            ? rgbStr(mixRgb([112, 98, 56], [255, 246, 178], clamp(glow * 1.2)))
+            : shadeHex(PAL.unlitPane, mix(0.75, 0.36, n));
+          drawPoly(fWin, fc, goldGrad(fWin[0], fWin[2], st.tq), 1.3);
+        }
+      }
+    }
+
+    // Center recessed front door with gold-foil frame & glowing arched sunburst transom
+    const doorOuter = quadRect(frontQuad, 0.39, 0.44, 0.61, 0.98);
+    if (doorOuter) {
+      drawPoly(doorOuter, shadeHex(h.trim, frontShade * 0.92, glow * 0.28), goldGrad(doorOuter[0], doorOuter[2], st.tq), 2.2);
+      const doorCol = h.wall === PAL.red ? PAL.teal : PAL.red;
+      drawPoly(quadRect(frontQuad, 0.42, 0.48, 0.58, 0.96), shadeHex(doorCol, frontShade * 0.88, glow * 0.22));
+      const doorGlass = quadRect(frontQuad, 0.445, 0.52, 0.555, 0.72);
+      if (doorGlass) {
+        drawPoly(
+          doorGlass,
+          glow > 0.06 ? rgbStr(mixRgb([112, 98, 56], [255, 244, 175], clamp(glow * 1.15))) : shadeHex(PAL.unlitPane, mix(0.76, 0.36, n)),
+          PAL.goldLight,
+          1.2
+        );
+      }
+      const arcPts = [];
+      for (let k = 0; k <= 8; k++) {
+        const ang = Math.PI + (k / 8) * Math.PI;
+        arcPts.push(quadPt3(frontQuad, 0.5 + cos(ang) * 0.11, 0.425 + sin(ang) * 0.095));
+      }
+      const arc2 = projList(arcPts);
+      if (arc2) {
+        drawPoly(
+          arc2,
+          glow > 0.05 ? rgbStr(mixRgb([110, 98, 56], [255, 248, 194], clamp(glow * 1.15))) : shadeHex(PAL.unlitPane, mix(0.75, 0.36, n)),
+          goldGrad(arc2[0], arc2[arc2.length - 1], st.tq),
+          1.9
+        );
+      }
+    }
+
+    // Left & Right front windows (big, clear, warm glowing panes with shutters & arched sunburst fanlights!)
+    drawPaperWindow(frontQuad, 0.10, 0.40, 0.32, 0.78, {
+      trimCol: h.trim, shutters: h.shutters || false, arched: true, panesX: 2, panesY: 2, goldFrame: true
+    }, glow, st);
+    drawPaperWindow(frontQuad, 0.68, 0.40, 0.90, 0.78, {
+      trimCol: h.trim, shutters: h.shutters || false, arched: true, panesX: 2, panesY: 2, goldFrame: true
+    }, glow * 0.96, st);
+
+    // Festive holly garland arc & red paper bow above doorway (r3, r6)
+    const gStart = project(...quadPt3(frontQuad, 0.35, 0.31));
+    const gMid = project(...quadPt3(frontQuad, 0.50, 0.355));
+    const gEnd = project(...quadPt3(frontQuad, 0.65, 0.31));
+    if (gStart && gMid && gEnd) {
+      ctx.strokeStyle = shadeHex(PAL.emerald, mix(0.95, 0.58, n), glow * 0.22);
+      ctx.lineWidth = max(2.2, (gEnd.x - gStart.x) * 0.08);
+      ctx.beginPath();
+      ctx.moveTo(gStart.x, gStart.y);
+      ctx.quadraticCurveTo(gMid.x, gMid.y, gEnd.x, gEnd.y);
+      ctx.stroke();
+      ctx.fillStyle = PAL.red;
+      ctx.beginPath();
+      ctx.arc(gMid.x, gMid.y - 1, max(2.6, (gEnd.x - gStart.x) * 0.056), 0, TAU);
+      ctx.fill();
+    }
+
+    // FRONT TRIANGULAR GABLE + VERTICAL STRIPES + CIRCULAR ATTIC BULLSEYE WINDOW
+    const gable2 = projList([fTL, fPeak, fTR]);
+    if (gable2) {
+      drawPoly(gable2, shadeHex(h.wall, frontShade * 0.94, atticGlow * 0.25), 'rgba(10,18,28,0.48)', 1.2);
+      if (h.gableStripes) {
+        ctx.save();
+        polyPath(gable2);
+        ctx.clip();
+        for (let k = -4; k <= 4; k++) {
+          const sx = (k / 5) * hw;
+          const sp = projList([
+            P(sx - hw * 0.045, h.h, -hd),
+            P(sx + hw * 0.045, h.h, -hd),
+            P(sx + hw * 0.045, h.h + h.rh, -hd),
+            P(sx - hw * 0.045, h.h + h.rh, -hd)
+          ]);
+          drawPoly(sp, shadeHex(h.trim, frontShade * 0.96, atticGlow * 0.2));
+        }
+        ctx.restore();
+      }
+
+      // Circular attic bullseye oculus window
+      const oculusCenter = P(0, h.h + h.rh * 0.42, -hd - 0.008);
+      const ocR = min(hw * 0.25, h.rh * 0.27);
+      const ringPts = [];
+      const innerPts = [];
+      for (let k = 0; k < 16; k++) {
+        const ang = (k / 16) * TAU;
+        ringPts.push(P(cos(ang) * ocR * 1.25, h.h + h.rh * 0.42 + sin(ang) * ocR * 1.25, -hd - 0.008));
+        innerPts.push(P(cos(ang) * ocR * 0.85, h.h + h.rh * 0.42 + sin(ang) * ocR * 0.85, -hd - 0.01));
+      }
+      const ring2 = projList(ringPts);
+      const inner2 = projList(innerPts);
+      if (ring2 && inner2) {
+        const ocCenter2 = project(...oculusCenter);
+        if (atticGlow > 0.08 && ocCenter2) {
+          ctx.save();
+          ctx.globalCompositeOperation = 'screen';
+          const ob = ctx.createRadialGradient(ocCenter2.x, ocCenter2.y, 4, ocCenter2.x, ocCenter2.y, ocR * ocCenter2.s * 4.2);
+          ob.addColorStop(0, `rgba(255, 232, 146, ${(0.62 * atticGlow).toFixed(3)})`);
+          ob.addColorStop(0.5, `rgba(248, 128, 42, ${(0.28 * atticGlow).toFixed(3)})`);
+          ob.addColorStop(1, 'rgba(255, 110, 35, 0)');
+          ctx.fillStyle = ob;
+          ctx.beginPath();
+          ctx.arc(ocCenter2.x, ocCenter2.y, ocR * ocCenter2.s * 4.2, 0, TAU);
+          ctx.fill();
+          ctx.restore();
+        }
+        drawPoly(ring2, shadeHex(h.roof, frontShade * 0.95), goldGrad(ring2[0], ring2[8], st.tq), 2.2);
+        const ocFill = atticGlow > 0.05
+          ? rgbStr(mixRgb([110, 98, 56], [255, 250, 204], clamp(atticGlow * 1.2)))
+          : shadeHex(PAL.unlitPane, mix(0.75, 0.36, n));
+        drawPoly(inner2, ocFill);
+        const hBar = projList([P(-ocR * 0.85, h.h + h.rh * 0.42, -hd - 0.012), P(ocR * 0.85, h.h + h.rh * 0.42, -hd - 0.012)]);
+        const vBar = projList([P(0, h.h + h.rh * 0.42 - ocR * 0.85, -hd - 0.012), P(0, h.h + h.rh * 0.42 + ocR * 0.85, -hd - 0.012)]);
+        ctx.strokeStyle = '#182426';
+        ctx.lineWidth = 1.6;
+        if (hBar && vBar) {
+          ctx.beginPath();
+          ctx.moveTo(hBar[0].x, hBar[0].y); ctx.lineTo(hBar[1].x, hBar[1].y);
+          ctx.moveTo(vBar[0].x, vBar[0].y); ctx.lineTo(vBar[1].x, vBar[1].y);
+          ctx.stroke();
+        }
+      }
+    }
+
+    // OPTIONAL STRIPED SHOP AWNING
+    if (h.awning) {
+      const awQuad = [
+        P(-hw * 0.88, h.h * 0.56, -hd - 0.01),
+        P(-hw * 0.16, h.h * 0.56, -hd - 0.01),
+        P(-hw * 0.16, h.h * 0.44, -hd - 0.22),
+        P(-hw * 0.88, h.h * 0.44, -hd - 0.22)
+      ];
+      for (let k = 0; k < 6; k++) {
+        const sp = quadRect(awQuad, k / 6, 0, (k + 1) / 6, 1);
+        const col = k % 2 === 0 ? PAL.red : PAL.snow;
+        drawPoly(sp, shadeHex(col, mix(0.95, 0.52, n), glow * 0.24), 'rgba(10,16,24,0.35)', 0.9);
+      }
+    }
+
+    // OPTIONAL HANGING ROUND PAPER EMBLEM SIGN (star/lantern icon, zero logos)
+    if (h.sign) {
+      const sx = showRightSide ? hw + 0.18 : -hw - 0.18;
+      const sy = h.h * 0.72;
+      const sz = -hd * 0.35;
+      const bracket = projList([P(showRightSide ? hw : -hw, sy + 0.08, sz), P(sx, sy + 0.08, sz)]);
+      const c2 = project(...P(sx, sy, sz));
+      if (bracket && c2) {
+        ctx.strokeStyle = '#1d2d38';
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        ctx.moveTo(bracket[0].x, bracket[0].y);
+        ctx.lineTo(bracket[1].x, bracket[1].y);
+        ctx.stroke();
+        const sr = 0.13 * c2.s;
+        ctx.save();
+        ctx.fillStyle = shadeHex(PAL.teal, mix(0.95, 0.56, n), glow * 0.25);
+        ctx.strokeStyle = PAL.goldLight;
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.arc(c2.x, c2.y, sr, 0, TAU);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = shadeHex(PAL.red, mix(0.95, 0.56, n), glow * 0.3);
+        ctx.beginPath();
+        ctx.arc(c2.x, c2.y, sr * 0.75, 0, TAU);
+        ctx.fill();
+        ctx.fillStyle = glow > 0.1 ? '#fff6c6' : '#eed47e';
+        ctx.beginPath();
+        for (let k = 0; k < 10; k++) {
+          const ang = (k / 10) * TAU - Math.PI * 0.5;
+          const rad = k % 2 === 0 ? sr * 0.52 : sr * 0.22;
+          const px = c2.x + cos(ang) * rad;
+          const py = c2.y + sin(ang) * rad;
+          if (k === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      }
+    }
+
+    // PITCHED PATTERNED PAPER ROOF + SMOOTH SCALLOPED WHITE GLITTER-SNOW BLANKET!
+    const visRoofQuad = showRightSide
+      ? [rPeakF, rPeakB, rEaveRB, rEaveRF]
+      : [rPeakB, rPeakF, rEaveLF, rEaveLB];
+
+    const roofShade = mix(0.94, 0.48, n);
+    const roofPoly2 = projList(visRoofQuad);
+    if (roofPoly2) {
+      drawPoly(roofPoly2, shadeHex(h.roof, roofShade, glow * 0.26), 'rgba(8,14,24,0.62)', 1.6);
+
+      // Die-cut roof tile patterns (scallop / diamond / scale)
+      const patColor = shadeHex(h.patCol, mix(0.92, 0.58, n), glow * 0.42);
+      const rows = 4;
+      const cols = 6;
+      for (let r = 1; r <= rows; r++) {
+        const v = mix(0.46, 0.92, (r - 0.45) / rows);
+        for (let c = 0; c < cols; c++) {
+          const u = mix(0.08, 0.92, (c + (r % 2) * 0.45) / cols);
+          if (u > 0.94) continue;
+          if (h.roofPat === 'scallop') {
+            const scPts = [];
+            for (let k = 0; k <= 6; k++) {
+              const ang = (k / 6) * Math.PI;
+              scPts.push(quadPt3(visRoofQuad, u + cos(ang) * 0.052, v + sin(ang) * 0.072));
+            }
+            const sc2 = projList(scPts);
+            if (sc2) {
+              ctx.strokeStyle = patColor;
+              ctx.lineWidth = 2.0;
+              ctx.beginPath();
+              for (let k = 0; k < sc2.length; k++) {
+                if (k === 0) ctx.moveTo(sc2[k].x, sc2[k].y);
+                else ctx.lineTo(sc2[k].x, sc2[k].y);
+              }
+              ctx.stroke();
+            }
+          } else if (h.roofPat === 'diamond') {
+            const d2 = projList([
+              quadPt3(visRoofQuad, u, v - 0.052),
+              quadPt3(visRoofQuad, u + 0.048, v),
+              quadPt3(visRoofQuad, u, v + 0.052),
+              quadPt3(visRoofQuad, u - 0.048, v)
+            ]);
+            drawPoly(d2, patColor);
+          } else {
+            const s2 = projList([
+              quadPt3(visRoofQuad, u - 0.046, v - 0.02),
+              quadPt3(visRoofQuad, u, v + 0.052),
+              quadPt3(visRoofQuad, u + 0.046, v - 0.02)
+            ]);
+            drawPoly(s2, patColor);
+          }
+        }
+      }
+
+      // Smooth organic scalloped white glitter-snow blanket (36 smooth points — NO sharp sawteeth!)
+      const snowTop3 = [quadPt3(visRoofQuad, 0, 0), quadPt3(visRoofQuad, 1, 0)];
+      const snowEdge3 = [];
+      const snowShadow3 = [];
+      const dripSteps = 36;
+      for (let k = dripSteps; k >= 0; k--) {
+        const u = k / dripSteps;
+        // Smooth rounded scallops like r1/r3/r6!
+        const wave = abs(sin(u * Math.PI * 3.0 + h.x * 0.7));
+        const drip = 0.34 + 0.16 * pow(wave, 0.75) + 0.03 * sin(u * Math.PI * 6.0);
+        snowEdge3.push(quadPt3(visRoofQuad, u, drip));
+        snowShadow3.push(quadPt3(visRoofQuad, u, min(0.96, drip + 0.052)));
+      }
+      drawPoly(projList([...snowTop3, ...snowShadow3]), 'rgba(10, 18, 32, 0.38)');
+      const snow2 = projList([...snowTop3, ...snowEdge3]);
+      if (snow2) {
+        const sTopC = mixRgb([244, 249, 255], [142, 160, 184], n);
+        const sBotC = mixRgb([214, 226, 238], [102, 118, 142], n);
+        const sg = ctx.createLinearGradient(snow2[0].x, snow2[0].y, snow2[snow2.length - 1].x, snow2[snow2.length - 1].y);
+        sg.addColorStop(0, rgbStr(sTopC));
+        sg.addColorStop(1, rgbStr(sBotC));
+        drawPoly(snow2, sg, 'rgba(255,255,255,0.6)', 1.5);
+      }
+    }
+
+    // Thick front gable fascia bargeboard with crisp paper-edge thickness highlight
+    const bargeL = projList([
+      P(-hw - ov, h.h - 0.07, -hd - ov),
+      P(0, h.h + h.rh + 0.03, -hd - ov),
+      P(0, h.h + h.rh - 0.06, -hd - ov),
+      P(-hw - ov + 0.06, h.h - 0.13, -hd - ov)
+    ]);
+    const bargeR = projList([
+      P(0, h.h + h.rh + 0.03, -hd - ov),
+      P(hw + ov, h.h - 0.07, -hd - ov),
+      P(hw + ov - 0.06, h.h - 0.13, -hd - ov),
+      P(0, h.h + h.rh - 0.06, -hd - ov)
+    ]);
+    const bargeCol = shadeHex(h.roof, mix(1.02, 0.60, n), glow * 0.28);
+    drawPoly(bargeL, bargeCol, 'rgba(255,248,236,0.34)', 1.2);
+    drawPoly(bargeR, bargeCol, 'rgba(255,248,236,0.34)', 1.2);
+
+    // BOXY PAPER CHIMNEY drawn cleanly protruding out of the roof snow blanket
+    const chX = h.chimneySide * hw * 0.38;
+    const chZ = -hd * 0.08;
+    const chW = 0.095;
+    const chBaseY = h.h + h.rh * 0.58;
+    const chTopY = h.h + h.rh + 0.22;
+    const chFront = projList([
+      P(chX - chW, chTopY, chZ - chW), P(chX + chW, chTopY, chZ - chW),
+      P(chX + chW, chBaseY, chZ - chW), P(chX - chW, chBaseY, chZ - chW)
+    ]);
+    const chSide = showRightSide
+      ? projList([P(chX + chW, chTopY, chZ - chW), P(chX + chW, chTopY, chZ + chW), P(chX + chW, chBaseY, chZ + chW), P(chX + chW, chBaseY, chZ - chW)])
+      : projList([P(chX - chW, chTopY, chZ + chW), P(chX - chW, chTopY, chZ - chW), P(chX - chW, chBaseY, chZ - chW), P(chX - chW, chBaseY, chZ + chW)]);
+    const chCap = projList([
+      P(chX - chW * 1.26, chTopY + 0.05, chZ - chW * 1.26),
+      P(chX + chW * 1.26, chTopY + 0.05, chZ - chW * 1.26),
+      P(chX + chW * 1.26, chTopY - 0.02, chZ - chW * 1.26),
+      P(chX - chW * 1.26, chTopY - 0.02, chZ - chW * 1.26)
+    ]);
+    const chCol = h.roof === PAL.red ? PAL.teal : PAL.red;
+    drawPoly(chSide, shadeHex(chCol, mix(0.75, 0.38, n)));
+    drawPoly(chFront, shadeHex(chCol, mix(0.95, 0.50, n)), 'rgba(8,14,22,0.52)', 1.1);
+    drawPoly(chCap, shadeHex(PAL.snow, mix(0.96, 0.58, n), glow * 0.16), shadeHex(PAL.red, 0.8), 1.3);
+
+    // OPTIONAL PROTRUDING GABLED PORCH (r3, r4 motif!)
+    if (h.porch) {
+      const pw = hw * 0.42;
+      const ph = h.h * 0.52;
+      const pd = 0.30;
+      const pfz = -hd - pd;
+      const porchFront = [P(-pw, ph, pfz), P(pw, ph, pfz), P(pw, 0, pfz), P(-pw, 0, pfz)];
+      const porchSide = showRightSide
+        ? [P(pw, ph, pfz), P(pw, ph, -hd), P(pw, 0, -hd), P(pw, 0, pfz)]
+        : [P(-pw, ph, -hd), P(-pw, ph, pfz), P(-pw, 0, pfz), P(-pw, 0, -hd)];
+      drawPoly(projList(porchSide), shadeHex(h.trim, sideShade, glow * 0.25), 'rgba(10,18,28,0.45)', 1.1);
+      drawPoly(projList(porchFront), shadeHex(h.trim, frontShade * 0.94, glow * 0.28), 'rgba(10,18,28,0.48)', 1.3);
+      const pDoor = quadRect(porchFront, 0.24, 0.20, 0.76, 0.96);
+      drawPoly(pDoor, shadeHex(PAL.teal, frontShade * 0.92), PAL.goldLight, 1.8);
+      const pWin = quadRect(porchFront, 0.33, 0.28, 0.67, 0.62);
+      drawPoly(pWin, glow > 0.05 ? rgbStr(mixRgb([110, 98, 56], [255, 246, 182], clamp(glow * 1.15))) : shadeHex(PAL.unlitPane, 0.5));
+      const pPeakF = P(0, ph + 0.24, pfz - 0.05);
+      const pPeakB = P(0, ph + 0.24, -hd);
+      const pEave = showRightSide ? P(pw + 0.06, ph - 0.03, pfz - 0.05) : P(-pw - 0.06, ph - 0.03, pfz - 0.05);
+      const pEaveB = showRightSide ? P(pw + 0.06, ph - 0.03, -hd) : P(-pw - 0.06, ph - 0.03, -hd);
+      drawPoly(projList([P(-pw, ph, pfz), pPeakF, P(pw, ph, pfz)]), shadeHex(PAL.emerald, frontShade), PAL.goldLight, 1.2);
+      drawPoly(projList([pPeakF, pPeakB, pEaveB, pEave]), shadeHex(PAL.snow, mix(0.95, 0.56, n), glow * 0.22), 'rgba(10,18,28,0.38)', 1.1);
+    }
+  }
+
+  // 4. Layered notched cut-paper conifer pine with directional coral-amber rim catchlight on snow tip (r6!)
+  function drawPaperPine(pine, st) {
+    const baseY = groundY(pine.x, pine.z);
+    const n = st.nightAmt;
+    const pBase = project(pine.x, baseY, pine.z);
+    if (!pBase) return;
+
+    let nearWarm = 0;
+    let warmDir = 0;
+    for (let i = 0; i < HOUSES.length; i++) {
+      const h = HOUSES[i];
+      const d = hypot(pine.x - h.x, pine.z - h.z);
+      if (d < 2.6) {
+        const g = houseGlowLevel(h, st) * (1 - d / 2.6);
+        if (g > nearWarm) {
+          nearWarm = g;
+          warmDir = h.x > pine.x ? 1 : -1;
+        }
+      }
+    }
+
+    const sway = sin(st.tq * 1.4 + pine.seed) * 0.015;
+
+    // Ground contact shadow
+    const shR = pine.r * 0.85 * pBase.s;
+    ctx.save();
+    ctx.fillStyle = `rgba(6, 14, 26, ${(0.34 + 0.18 * n).toFixed(3)})`;
+    ctx.beginPath();
+    ctx.ellipse(pBase.x + 6, pBase.y + 4, shR, shR * 0.34, 0, 0, TAU);
+    ctx.fill();
+    ctx.restore();
+
+    // Overlapping notched emerald/teal paper skirt cones
+    const greens = ['#0f4f3a', '#16694d', '#1f8461', '#2b9d74'];
+    for (let t = 0; t < pine.tiers; t++) {
+      const u = t / (pine.tiers - 1);
+      const tierBotY = baseY + mix(0.06, pine.h * 0.72, u);
+      const tierTopY = baseY + mix(pine.h * 0.44, pine.h, u);
+      const tierR = pine.r * mix(1.0, 0.36, u);
+      const topPt = project(pine.x + sway * (u + 0.3), tierTopY, pine.z);
+      const botC = project(pine.x + sway * u * 0.5, tierBotY, pine.z);
+      if (!topPt || !botC) continue;
+
+      const rx = tierR * botC.s;
+      const ry = tierR * 0.25 * botC.s;
+      const lobes = 5 + (t % 2);
+
+      ctx.save();
+      ctx.shadowColor = 'rgba(4, 12, 20, 0.46)';
+      ctx.shadowBlur = 8;
+      ctx.shadowOffsetY = 5;
+      ctx.beginPath();
+      ctx.moveTo(topPt.x, topPt.y);
+      for (let k = 0; k <= lobes * 2; k++) {
+        const frac = k / (lobes * 2);
+        const ang = mix(-0.08, Math.PI + 0.08, frac);
+        const isTip = k % 2 === 0;
+        const drop = isTip ? 1.15 : 0.64;
+        const px = botC.x + cos(ang) * rx * (isTip ? 1.05 : 0.86);
+        const py = botC.y + sin(ang) * ry * drop + (isTip ? rx * 0.14 : -rx * 0.04);
+        ctx.lineTo(px, py);
+      }
+      ctx.closePath();
+
+      const colHex = greens[min(greens.length - 1, Math.floor(u * greens.length))];
+      const shadeL = shadeHex(colHex, mix(0.86, 0.36, n), nearWarm * (warmDir < 0 ? 0.55 : 0.10));
+      const shadeR = shadeHex(colHex, mix(1.04, 0.46, n), nearWarm * (warmDir > 0 ? 0.62 : 0.14));
+      const tg = ctx.createLinearGradient(botC.x - rx, topPt.y, botC.x + rx, botC.y);
+      tg.addColorStop(0, shadeL);
+      tg.addColorStop(0.55, shadeHex(colHex, mix(0.95, 0.42, n), nearWarm * 0.16));
+      tg.addColorStop(1, shadeR);
+      ctx.fillStyle = tg;
+      ctx.fill();
+      ctx.strokeStyle = `rgba(180, 240, 215, ${(0.18 - 0.10 * n).toFixed(3)})`;
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Directional rim-lit white paper snow cap (cool moonlit white on dark side, warm coral-amber rim facing lit house!)
+    const tipPt = project(pine.x + sway * 1.25, baseY + pine.h + 0.02, pine.z);
+    const capBase = project(pine.x + sway * 0.9, baseY + pine.h * 0.74, pine.z);
+    if (tipPt && capBase) {
+      const cr = pine.r * 0.34 * capBase.s;
+      ctx.save();
+      ctx.shadowColor = 'rgba(6, 16, 26, 0.35)';
+      ctx.shadowBlur = 5;
+      ctx.shadowOffsetY = 3;
+      ctx.beginPath();
+      ctx.moveTo(tipPt.x, tipPt.y);
+      ctx.lineTo(capBase.x + cr, capBase.y + 4);
+      ctx.lineTo(capBase.x + cr * 0.42, capBase.y - 8);
+      ctx.lineTo(capBase.x + cr * 0.04, capBase.y + 10);
+      ctx.lineTo(capBase.x - cr * 0.44, capBase.y - 6);
+      ctx.lineTo(capBase.x - cr, capBase.y + 5);
+      ctx.closePath();
+
+      const coolSnow = mixRgb([242, 248, 254], [122, 142, 168], n);
+      const warmRim = mixRgb(coolSnow, [255, 168, 96], clamp(nearWarm * 1.15));
+      const cg = ctx.createLinearGradient(capBase.x - cr, capBase.y, capBase.x + cr, capBase.y);
+      if (warmDir > 0) {
+        cg.addColorStop(0, rgbStr(coolSnow));
+        cg.addColorStop(0.58, rgbStr(coolSnow));
+        cg.addColorStop(1, rgbStr(warmRim));
+      } else {
+        cg.addColorStop(0, rgbStr(warmRim));
+        cg.addColorStop(0.42, rgbStr(coolSnow));
+        cg.addColorStop(1, rgbStr(coolSnow));
+      }
+      ctx.fillStyle = cg;
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // Spiraling jewel ornament bulbs on hero trees (r3!)
+    if (pine.bulbs) {
+      const bulbGlow = smooth(pine.z + 1.0, pine.z - 0.6, st.truckZ) * st.cycleMult;
+      for (let k = 0; k < 6; k++) {
+        const u = mix(0.22, 0.72, k / 5);
+        const ang = k * 1.35 + pine.seed;
+        const rr = pine.r * mix(0.88, 0.38, u);
+        const bx = pine.x + cos(ang) * rr * 0.78;
+        const by = baseY + pine.h * u;
+        const bz = pine.z - abs(sin(ang)) * rr * 0.45;
+        const bp = project(bx, by, bz);
+        if (!bp) continue;
+        const bCol = BULB_COLORS[(k + pine.seed) % BULB_COLORS.length];
+        const br = max(3.2, 0.046 * bp.s);
+        if (bulbGlow > 0.1) {
+          ctx.save();
+          ctx.globalCompositeOperation = 'screen';
+          const bg = ctx.createRadialGradient(bp.x, bp.y, 1, bp.x, bp.y, br * 4.4);
+          bg.addColorStop(0, bCol);
+          bg.addColorStop(1, 'rgba(0,0,0,0)');
+          ctx.globalAlpha = 0.82 * bulbGlow;
+          ctx.fillStyle = bg;
+          ctx.beginPath();
+          ctx.arc(bp.x, bp.y, br * 4.4, 0, TAU);
+          ctx.fill();
+          ctx.restore();
+        }
+        ctx.fillStyle = bCol;
+        ctx.beginPath();
+        ctx.arc(bp.x, bp.y, br, 0, TAU);
+        ctx.fill();
+        ctx.fillStyle = 'rgba(255,255,255,0.88)';
+        ctx.beginPath();
+        ctx.arc(bp.x - br * 0.3, bp.y - br * 0.3, br * 0.32, 0, TAU);
+        ctx.fill();
+      }
+    }
+
+    // Metallic gold-foil pinwheel star topper
+    if (pine.star && tipPt) {
+      const sr = max(8, 0.14 * tipPt.s);
+      ctx.save();
+      ctx.translate(tipPt.x, tipPt.y - sr * 0.45);
+      ctx.rotate(sin(st.tq * 0.9 + pine.seed) * 0.12);
+      ctx.fillStyle = goldGrad({ x: -sr, y: -sr }, { x: sr, y: sr }, st.tq * 1.4);
+      ctx.strokeStyle = 'rgba(90, 62, 16, 0.65)';
+      ctx.lineWidth = 1.1;
+      for (let k = 0; k < 6; k++) {
+        ctx.save();
+        ctx.rotate((k / 6) * TAU);
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.lineTo(sr * 0.24, -sr * 0.45);
+        ctx.lineTo(0, -sr);
+        ctx.lineTo(-sr * 0.24, -sr * 0.45);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+      }
+      ctx.restore();
+    }
+  }
+
+  // Die-cut paper street sign on circular paper stand (r3, r4 motif)
+  function drawPaperSign(sign, st) {
+    const sx = roadX(sign.z) + sign.side * 0.56;
+    const sy = groundY(sx, sign.z);
+    const pBot = project(sx, sy, sign.z);
+    const pTop = project(sx, sy + 0.46, sign.z);
+    if (!pBot || !pTop) return;
+    const sc = pBot.s;
+    const n = st.nightAmt;
+
+    ctx.fillStyle = shadeHex(PAL.snow, mix(0.95, 0.54, n));
+    ctx.strokeStyle = shadeHex(PAL.teal, mix(0.95, 0.52, n));
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.ellipse(pBot.x, pBot.y, 0.105 * sc, 0.04 * sc, 0, 0, TAU);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.strokeStyle = shadeHex(PAL.snow, mix(0.92, 0.52, n));
+    ctx.lineWidth = max(2.4, 0.026 * sc);
+    ctx.beginPath();
+    ctx.moveTo(pBot.x, pBot.y);
+    ctx.lineTo(pTop.x, pTop.y);
+    ctx.stroke();
+
+    const r = max(7, 0.092 * sc);
+    ctx.save();
+    ctx.translate(pTop.x, pTop.y - r * 0.65);
+    ctx.beginPath();
+    ctx.moveTo(-r * 0.85, -r * 0.9);
+    ctx.lineTo(r * 0.85, -r * 0.9);
+    ctx.lineTo(r * 0.85, r * 0.15);
+    ctx.quadraticCurveTo(r * 0.7, r * 0.85, 0, r * 1.05);
+    ctx.quadraticCurveTo(-r * 0.7, r * 0.85, -r * 0.85, r * 0.15);
+    ctx.closePath();
+    ctx.fillStyle = shadeHex(PAL.teal, mix(0.95, 0.54, n));
+    ctx.fill();
+    ctx.strokeStyle = PAL.goldLight;
+    ctx.lineWidth = 2.0;
+    ctx.stroke();
+
+    ctx.strokeStyle = '#eef7fc';
+    ctx.fillStyle = '#eef7fc';
+    ctx.lineWidth = 1.7;
+    if (sign.icon === 'flake') {
+      for (let k = 0; k < 3; k++) {
+        const ang = (k / 3) * Math.PI;
+        ctx.beginPath();
+        ctx.moveTo(-cos(ang) * r * 0.48, -sin(ang) * r * 0.48);
+        ctx.lineTo(cos(ang) * r * 0.48, sin(ang) * r * 0.48);
+        ctx.stroke();
+      }
+    } else {
+      ctx.beginPath();
+      ctx.moveTo(0, -r * 0.55);
+      ctx.lineTo(r * 0.34, -r * 0.08);
+      ctx.lineTo(r * 0.12, -r * 0.08);
+      ctx.lineTo(r * 0.12, r * 0.55);
+      ctx.lineTo(-r * 0.12, r * 0.55);
+      ctx.lineTo(-r * 0.12, -r * 0.08);
+      ctx.lineTo(-r * 0.34, -r * 0.08);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  // Miniature paper streetlamp that ignites as the truck passes
+  function drawStreetLamp(lamp, st) {
+    const lx = roadX(lamp.z) + lamp.side * 0.54;
+    const ly = groundY(lx, lamp.z);
+    const pBot = project(lx, ly, lamp.z);
+    const pTop = project(lx, ly + 0.68, lamp.z);
+    if (!pBot || !pTop) return;
+
+    const glow = clamp(smooth(lamp.triggerZ + 0.5, lamp.triggerZ - 0.5, st.truckZ) * st.cycleMult * st.flicker, 0, 1);
+    const sc = pBot.s;
+
+    if (glow > 0.05) {
+      ctx.save();
+      ctx.globalCompositeOperation = 'screen';
+      const gr = 0.62 * sc;
+      const g = ctx.createRadialGradient(pBot.x, pBot.y, 2, pBot.x, pBot.y, gr);
+      g.addColorStop(0, `rgba(255, 214, 122, ${(0.52 * glow).toFixed(3)})`);
+      g.addColorStop(1, 'rgba(255, 130, 44, 0)');
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.ellipse(pBot.x, pBot.y, gr, gr * 0.4, 0, 0, TAU);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    ctx.strokeStyle = '#18363c';
+    ctx.lineWidth = max(2.4, 0.025 * sc);
+    ctx.beginPath();
+    ctx.moveTo(pBot.x, pBot.y);
+    ctx.lineTo(pTop.x, pTop.y);
+    ctx.stroke();
+
+    const lr = max(5.5, 0.056 * sc);
+    if (glow > 0.04) {
+      ctx.save();
+      ctx.globalCompositeOperation = 'screen';
+      const lg = ctx.createRadialGradient(pTop.x, pTop.y, 1, pTop.x, pTop.y, lr * 6.0);
+      lg.addColorStop(0, `rgba(255, 250, 214, ${(0.96 * glow).toFixed(3)})`);
+      lg.addColorStop(0.32, `rgba(255, 186, 76, ${(0.58 * glow).toFixed(3)})`);
+      lg.addColorStop(1, 'rgba(255, 118, 36, 0)');
+      ctx.fillStyle = lg;
+      ctx.beginPath();
+      ctx.arc(pTop.x, pTop.y, lr * 6.0, 0, TAU);
+      ctx.fill();
+      ctx.restore();
+    }
+    ctx.fillStyle = glow > 0.08 ? '#fff7d4' : '#656040';
+    ctx.strokeStyle = PAL.goldMid;
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.rect(pTop.x - lr * 0.65, pTop.y - lr * 0.85, lr * 1.3, lr * 1.5);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = PAL.red;
+    ctx.beginPath();
+    ctx.moveTo(pTop.x - lr * 1.05, pTop.y - lr * 0.82);
+    ctx.lineTo(pTop.x, pTop.y - lr * 1.65);
+    ctx.lineTo(pTop.x + lr * 1.05, pTop.y - lr * 0.82);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  // 5. Original Boxy Folded-Paper Vintage Delivery Truck (100% original craft vehicle)
+  // Proper tucked wheels, upright wooden-paper cab, 3D bundled pine tree on roof rack + glowing swinging lantern!
+  function drawPaperTruck(st) {
+    const z = st.truckZ;
+    const x = st.truckX;
+    const y = st.truckY;
+    const slope = roadDX(z);
+    const yaw = atan2(-slope, -1); // local +z = forward downhill
+
+    const bounce = abs(sin(st.frameIdx * 0.85)) * 0.015;
+    const rock = sin(st.frameIdx * 0.65) * 0.022;
+    const n = st.nightAmt;
+
+    const P = (lx, ly, lz) => {
+      const cy = cos(yaw);
+      const sy = sin(yaw);
+      const ry = ly + lx * rock;
+      return [
+        x + lx * cy + lz * sy,
+        y + bounce + ry,
+        z - lx * sy + lz * cy
+      ];
+    };
+
+    // Ground contact shadow right underneath the tires
+    const sh = projList([
+      P(-0.26, 0.015, -0.44), P(0.26, 0.015, -0.44),
+      P(0.28, 0.015, 0.44), P(-0.28, 0.015, 0.44)
+    ]);
+    drawPoly(sh, 'rgba(5, 12, 22, 0.56)');
+
+    const rightDot = (-x) * cos(yaw) + (-1.85 - z) * (-sin(yaw));
+    const showRight = rightDot >= 0;
+    const sideX = showRight ? 0.215 : -0.215;
+
+    const shadeFront = mix(1.0, 0.72, n);
+    const shadeSide = mix(0.84, 0.54, n);
+    const shadeRoof = mix(1.02, 0.74, n);
+
+    // Draw tucked 3D paper wheels as perspective-projected 12-sided polygons along the truck's side plane!
+    function drawTruckWheel(wx, wz) {
+      const r = 0.088;
+      const cyW = 0.088;
+      const tirePts = [];
+      const hubPts = [];
+      for (let k = 0; k < 12; k++) {
+        const ang = (k / 12) * TAU;
+        tirePts.push(P(wx, cyW + sin(ang) * r, wz + cos(ang) * r));
+        hubPts.push(P(wx + (showRight ? 0.008 : -0.008), cyW + sin(ang) * r * 0.46, wz + cos(ang) * r * 0.46));
+      }
+      drawPoly(projList(tirePts), '#17202a', '#465868', 1.5);
+      drawPoly(projList(hubPts), PAL.goldLight, '#5a3f12', 1.1);
+    }
+
+    // Far-side wheels (peek subtly under chassis)
+    const farSideX = showRight ? -0.19 : 0.19;
+    drawTruckWheel(farSideX, -0.24);
+    drawTruckWheel(farSideX, 0.24);
+
+    function drawTruckBox(x0, x1, y0, y1, z0, z1, col, roofCol) {
+      const sx = showRight ? x1 : x0;
+      drawPoly(projList([P(sx, y1, z0), P(sx, y1, z1), P(sx, y0, z1), P(sx, y0, z0)]), shadeHex(col, shadeSide, 0.16), 'rgba(18,12,16,0.55)', 1.2);
+      drawPoly(projList([P(x0, y1, z1), P(x1, y1, z1), P(x1, y0, z1), P(x0, y0, z1)]), shadeHex(col, shadeFront, 0.22), 'rgba(18,12,16,0.55)', 1.2);
+      drawPoly(projList([P(x0, y1, z0), P(x1, y1, z0), P(x1, y1, z1), P(x0, y1, z1)]), shadeHex(roofCol || col, shadeRoof, 0.15), 'rgba(255,248,238,0.38)', 1.1);
+    }
+
+    // 1. Boxy rear cargo box (holly red with cream snow-dusted roof & mint/gold trim)
+    drawTruckBox(-0.215, 0.215, 0.11, 0.38, -0.42, -0.02, PAL.red, PAL.snow);
+    const cargoStripe = projList([
+      P(sideX + (showRight ? 0.004 : -0.004), 0.28, -0.39),
+      P(sideX + (showRight ? 0.004 : -0.004), 0.28, -0.05),
+      P(sideX + (showRight ? 0.004 : -0.004), 0.21, -0.05),
+      P(sideX + (showRight ? 0.004 : -0.004), 0.21, -0.39)
+    ]);
+    drawPoly(cargoStripe, shadeHex(PAL.mint, shadeSide * 1.05, 0.14), PAL.goldLight, 1.3);
+
+    // 2. Upright boxy cab
+    drawTruckBox(-0.21, 0.21, 0.11, 0.45, -0.04, 0.22, PAL.red, PAL.snow);
+    const sideWin = projList([
+      P(sideX + (showRight ? 0.005 : -0.005), 0.41, 0.01),
+      P(sideX + (showRight ? 0.005 : -0.005), 0.41, 0.18),
+      P(sideX + (showRight ? 0.005 : -0.005), 0.28, 0.18),
+      P(sideX + (showRight ? 0.005 : -0.005), 0.28, 0.01)
+    ]);
+    drawPoly(sideWin, '#ffeba8', PAL.goldLight, 1.4);
+
+    // Warm glowing split front windshield
+    const wind = projList([
+      P(-0.165, 0.415, 0.225), P(0.165, 0.415, 0.225),
+      P(0.165, 0.28, 0.225), P(-0.165, 0.28, 0.225)
+    ]);
+    drawPoly(wind, '#fff4c6', PAL.goldLight, 1.6);
+    const wPost = projList([P(0, 0.415, 0.228), P(0, 0.28, 0.228)]);
+    if (wPost) {
+      ctx.strokeStyle = PAL.redDark;
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(wPost[0].x, wPost[0].y);
+      ctx.lineTo(wPost[1].x, wPost[1].y);
+      ctx.stroke();
+    }
+
+    // 3. Boxy nose hood + vertical gold-foil grille + bumper + glowing headlights
+    drawTruckBox(-0.20, 0.20, 0.11, 0.275, 0.21, 0.41, PAL.red, PAL.red);
+    const grille = projList([
+      P(-0.088, 0.245, 0.416), P(0.088, 0.245, 0.416),
+      P(0.088, 0.14, 0.416), P(-0.088, 0.14, 0.416)
+    ]);
+    if (grille) drawPoly(grille, goldGrad(grille[0], grille[2], st.tq * 2), '#4e3710', 1.3);
+    const bumper = projList([
+      P(-0.225, 0.125, 0.43), P(0.225, 0.125, 0.43),
+      P(0.225, 0.085, 0.43), P(-0.225, 0.085, 0.43)
+    ]);
+    if (bumper) drawPoly(bumper, goldGrad(bumper[0], bumper[1], st.tq), '#593d12', 1.1);
+
+    // Near-side tucked 3D paper wheels (cleanly flush against side fender!)
+    drawTruckWheel(sideX + (showRight ? 0.008 : -0.008), -0.24);
+    drawTruckWheel(sideX + (showRight ? 0.008 : -0.008), 0.25);
+
+    // Dual warm glowing headlights with golden bokeh halo
+    for (const hx of [-0.148, 0.148]) {
+      const hp = project(...P(hx, 0.205, 0.422));
+      if (!hp) continue;
+      const hr = max(4.2, 0.036 * hp.s);
+      ctx.save();
+      ctx.globalCompositeOperation = 'screen';
+      const hg = ctx.createRadialGradient(hp.x, hp.y, 1, hp.x, hp.y, hr * 5.6);
+      hg.addColorStop(0, 'rgba(255, 253, 224, 0.98)');
+      hg.addColorStop(0.35, 'rgba(255, 200, 96, 0.62)');
+      hg.addColorStop(1, 'rgba(255, 140, 42, 0)');
+      ctx.fillStyle = hg;
+      ctx.beginPath();
+      ctx.arc(hp.x, hp.y, hr * 5.6, 0, TAU);
+      ctx.fill();
+      ctx.restore();
+      ctx.fillStyle = '#fffde4';
+      ctx.strokeStyle = PAL.goldLight;
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.arc(hp.x, hp.y, hr, 0, TAU);
+      ctx.fill();
+      ctx.stroke();
+    }
+
+    // 4. DIMENSIONAL 3D LAYERED CUT-PAPER PINE TREE TIED ON THE ROOF RACK!
+    const treeBob = sin(st.frameIdx * 1.1) * 0.012;
+    const baseCY = 0.49 + treeBob;
+    // Render 5 lush 3D cross-layered emerald conifer rings lying lengthwise along the roof
+    for (let k = 0; k < 5; k++) {
+      const u = k / 4;
+      const tzBack = mix(-0.42, 0.06, u);
+      const tzTip = tzBack + 0.22;
+      const rad = mix(0.20, 0.085, u);
+      const col = k % 2 === 0 ? '#126444' : '#1e8a62';
+      // Horizontal paper fronds
+      drawPoly(projList([
+        P(0, baseCY + 0.04, tzTip),
+        P(rad, baseCY - 0.02, tzBack),
+        P(0, baseCY - 0.04, tzBack - 0.04),
+        P(-rad, baseCY - 0.02, tzBack)
+      ]), shadeHex(col, shadeRoof, 0.14), 'rgba(8,26,18,0.45)', 1.0);
+      // Raised vertical folded paper fin (gives true 3D craft volume!)
+      drawPoly(projList([
+        P(0, baseCY + 0.04, tzTip),
+        P(0, baseCY + rad * 0.92, tzBack),
+        P(0, baseCY - 0.02, tzBack - 0.02)
+      ]), shadeHex('#2aa578', shadeRoof, 0.16), 'rgba(190,245,220,0.32)', 1.0);
+    }
+    // Snow-dusted pine tip peeking over windshield
+    drawPoly(projList([
+      P(0, baseCY + 0.05, 0.30),
+      P(0.075, baseCY + 0.01, 0.16),
+      P(0, baseCY + 0.12, 0.16),
+      P(-0.075, baseCY + 0.01, 0.16)
+    ]), shadeHex(PAL.snow, shadeRoof, 0.16));
+
+    // Gold twine straps binding the roof-rack pine
+    for (const strapZ of [-0.18, 0.02]) {
+      const sp = projList([P(-0.20, 0.44, strapZ), P(0, baseCY + 0.14, strapZ), P(0.20, 0.44, strapZ)]);
+      if (sp) {
+        ctx.strokeStyle = PAL.goldLight;
+        ctx.lineWidth = 2.0;
+        ctx.beginPath();
+        ctx.moveTo(sp[0].x, sp[0].y);
+        ctx.lineTo(sp[1].x, sp[1].y);
+        ctx.lineTo(sp[2].x, sp[2].y);
+        ctx.stroke();
+      }
+    }
+
+    // 5. SWINGING WARM GOLDEN PAPER LANTERN hanging at rear of roof
+    const swing = sin(st.frameIdx * 0.9) * 0.042;
+    const hookBase = project(...P(0, 0.45, -0.36));
+    const hookTip = project(...P(0, 0.60, -0.47));
+    const lanPt = project(...P(swing, 0.48, -0.48));
+    if (hookBase && hookTip && lanPt) {
+      ctx.strokeStyle = PAL.goldMid;
+      ctx.lineWidth = 2.0;
+      ctx.beginPath();
+      ctx.moveTo(hookBase.x, hookBase.y);
+      ctx.lineTo(hookTip.x, hookTip.y);
+      ctx.lineTo(lanPt.x, lanPt.y);
+      ctx.stroke();
+
+      const lr = max(5.5, 0.055 * lanPt.s);
+      ctx.save();
+      ctx.globalCompositeOperation = 'screen';
+      const lg = ctx.createRadialGradient(lanPt.x, lanPt.y, 1, lanPt.x, lanPt.y, lr * 5.6);
+      lg.addColorStop(0, 'rgba(255, 250, 206, 0.98)');
+      lg.addColorStop(0.35, 'rgba(255, 180, 66, 0.65)');
+      lg.addColorStop(1, 'rgba(255, 110, 30, 0)');
+      ctx.fillStyle = lg;
+      ctx.beginPath();
+      ctx.arc(lanPt.x, lanPt.y, lr * 5.6, 0, TAU);
+      ctx.fill();
+      ctx.restore();
+
+      ctx.fillStyle = '#fff7cc';
+      ctx.strokeStyle = PAL.red;
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.ellipse(lanPt.x, lanPt.y, lr * 0.82, lr * 1.05, 0, 0, TAU);
+      ctx.fill();
+      ctx.stroke();
+    }
+  }
+
+  // 6. Overhead catenary jewel-bulb string lights (unlit glossy beads at dusk -> radiant bokeh at night!)
+  function drawCatenaryGarlands(st) {
+    for (let g = 0; g < GARLANDS.length; g++) {
+      const gar = GARLANDS[g];
+      const glow = clamp(smooth(gar.triggerZ + 0.75, gar.triggerZ - 0.75, st.truckZ) * st.cycleMult * st.flicker, 0, 1);
+      const pts = [];
+      const steps = 20;
+      const sway = sin(st.tq * 1.1 + g * 2.1) * 0.024;
+      for (let i = 0; i <= steps; i++) {
+        const u = i / steps;
+        const wx = mix(gar.a[0], gar.b[0], u);
+        const wz = mix(gar.a[2], gar.b[2], u);
+        const wy = mix(gar.a[1], gar.b[1], u) - gar.sag * 4 * u * (1 - u) + sway * sin(u * Math.PI);
+        const p = project(wx, wy, wz);
+        if (p) pts.push(p);
+      }
+      if (pts.length < 2) continue;
+
+      ctx.strokeStyle = `rgba(182, 206, 202, ${(0.50 - 0.16 * st.nightAmt).toFixed(3)})`;
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(pts[0].x, pts[0].y);
+      for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
+      ctx.stroke();
+
+      for (let k = 1; k <= gar.count; k++) {
+        const u = k / (gar.count + 1);
+        const wx = mix(gar.a[0], gar.b[0], u);
+        const wz = mix(gar.a[2], gar.b[2], u);
+        const wy = mix(gar.a[1], gar.b[1], u) - gar.sag * 4 * u * (1 - u) + sway * sin(u * Math.PI);
+        const p = project(wx, wy, wz);
+        if (!p) continue;
+        const col = BULB_COLORS[(k + g * 2) % BULB_COLORS.length];
+        const br = max(4.2, 0.048 * p.s);
+
+        ctx.fillStyle = '#151b22';
+        ctx.fillRect(p.x - br * 0.42, p.y - br * 0.35, br * 0.84, br * 0.72);
+
+        const by = p.y + br * 0.9;
+        if (glow > 0.06) {
+          ctx.save();
+          ctx.globalCompositeOperation = 'screen';
+          const bg = ctx.createRadialGradient(p.x, by, 1, p.x, by, br * 5.2);
+          bg.addColorStop(0, '#fffce2');
+          bg.addColorStop(0.28, col);
+          bg.addColorStop(1, 'rgba(0,0,0,0)');
+          ctx.globalAlpha = 0.88 * glow;
+          ctx.fillStyle = bg;
+          ctx.beginPath();
+          ctx.arc(p.x, by, br * 5.2, 0, TAU);
+          ctx.fill();
+          ctx.restore();
+        }
+
+        ctx.fillStyle = shadeHex(col, mix(0.65, 1.05, glow));
+        ctx.beginPath();
+        ctx.arc(p.x, by, br, 0, TAU);
+        ctx.fill();
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.88)';
+        ctx.beginPath();
+        ctx.arc(p.x - br * 0.3, by - br * 0.3, br * 0.32, 0, TAU);
+        ctx.fill();
+      }
+    }
+  }
+
+  // 7. Out-of-focus macro foreground pines & jewel bokeh orbs framing bottom corners
+  function drawForegroundBokeh(st) {
+    const sway = sin(st.tq * 0.9) * 5;
+    ctx.save();
+    ctx.globalAlpha = 0.94;
+    ctx.drawImage(fgPineLeft, -110 + sway, H - 510, 420, 600);
+    ctx.drawImage(fgPineRight, W - 310 - sway, H - 465, 410, 580);
+
+    const bokehOrbs = [
+      { x: 64 + sway, y: H - 220, r: 22, col: '#e8294a' },
+      { x: 156 + sway, y: H - 140, r: 17, col: '#1fc470' },
+      { x: 102 + sway, y: H - 340, r: 15, col: '#d838a8' },
+      { x: W - 82 - sway, y: H - 185, r: 21, col: '#f7c842' },
+      { x: W - 155 - sway, y: H - 102, r: 16, col: '#e8294a' }
+    ];
+    for (let i = 0; i < bokehOrbs.length; i++) {
+      const o = bokehOrbs[i];
+      const glow = 0.32 + 0.68 * st.warmWave;
+      const g = ctx.createRadialGradient(o.x - o.r * 0.25, o.y - o.r * 0.25, o.r * 0.1, o.x, o.y, o.r * 1.9);
+      g.addColorStop(0, '#fff7dc');
+      g.addColorStop(0.36, o.col);
+      g.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.save();
+      ctx.globalCompositeOperation = 'screen';
+      ctx.globalAlpha = 0.68 * glow;
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(o.x, o.y, o.r * 1.9, 0, TAU);
+      ctx.fill();
+      ctx.restore();
+    }
+    ctx.restore();
+  }
+
+  // 8. Gently falling 2.5D paper snowflakes
+  function drawSnowfall(st) {
+    const snowIntensity = 0.52 + 0.48 * st.warmWave;
+    for (let i = 0; i < SNOW.length; i++) {
+      const f = SNOW[i];
+      const y = (f.y0 + st.tq * f.speed) % (H + 40) - 20;
+      const x = (f.x0 + sin((st.tq / DURATION) * TAU * f.freq + f.phase) * f.amp + W) % W;
+      const inGlowZone = smooth(520, 1480, y) * (1 - abs(x - W * 0.5) / (W * 0.72));
+      const warmTint = clamp(inGlowZone * st.warmWave * 1.3);
+      const col = mixRgb([224, 240, 255], [255, 224, 168], warmTint);
+      const a = clamp((0.30 + f.layer * 0.48) * snowIntensity, 0.16, 0.86);
+
+      ctx.save();
+      if (f.layer > 0.85) {
+        const g = ctx.createRadialGradient(x, y, 0.5, x, y, f.r * 1.85);
+        g.addColorStop(0, rgbStr(col, a * 0.72));
+        g.addColorStop(1, rgbStr(col, 0));
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(x, y, f.r * 1.85, 0, TAU);
+        ctx.fill();
+      } else if (f.shape === 'diamond') {
+        ctx.fillStyle = rgbStr(col, a);
+        ctx.translate(x, y);
+        ctx.rotate(st.tq * 0.8 + f.phase);
+        ctx.beginPath();
+        ctx.moveTo(0, -f.r);
+        ctx.lineTo(f.r * 0.75, 0);
+        ctx.lineTo(0, f.r);
+        ctx.lineTo(-f.r * 0.75, 0);
+        ctx.closePath();
+        ctx.fill();
+      } else {
+        ctx.fillStyle = rgbStr(col, a);
+        ctx.beginPath();
+        ctx.arc(x, y, f.r, 0, TAU);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+  }
+
+  // 9. Tactile cardstock fiber overlay + macro studio vignette
+  function drawTactileFinish(st) {
+    const vg = ctx.createRadialGradient(W * 0.5, H * 0.52, W * 0.34, W * 0.5, H * 0.52, H * 0.66);
+    vg.addColorStop(0, 'rgba(0,0,0,0)');
+    vg.addColorStop(0.74, 'rgba(4, 9, 18, 0.24)');
+    vg.addColorStop(1, 'rgba(3, 7, 15, 0.62)');
+    ctx.fillStyle = vg;
+    ctx.fillRect(0, 0, W, H);
+
+    ctx.save();
+    const ox = -((st.frameIdx * 53) % 360);
+    const oy = -((st.frameIdx * 79) % 360);
+    ctx.globalCompositeOperation = 'soft-light';
+    ctx.globalAlpha = 0.24;
+    const pat = ctx.createPattern(paperGrain, 'repeat');
+    ctx.translate(ox, oy);
+    ctx.fillStyle = pat;
+    ctx.fillRect(-ox, -oy, W + 360, H + 360);
+    ctx.restore();
+  }
+
+  function render(t) {
+    const frameIdx = floor(t * FPS);
+    const tq = (frameIdx / FPS) % DURATION;
+    const st = getSceneState(tq, frameIdx);
+
+    cam.x = sin((tq / DURATION) * TAU) * 0.08 + st.jx * 0.002;
+    cam.y = 3.92 + sin((tq / DURATION) * TAU * 0.5) * 0.05 + st.jy * 0.002;
+    cam.roll = st.jRoll;
+
+    drawSkyAndBackdrop(st);
+    drawSnowTerrainAndRoad(st);
+
+    const items = [];
+    for (let i = 0; i < HOUSES.length; i++) items.push({ z: HOUSES[i].z, draw: () => drawPaperHouse(HOUSES[i], st) });
+    for (let i = 0; i < PINES.length; i++) items.push({ z: PINES[i].z, draw: () => drawPaperPine(PINES[i], st) });
+    for (let i = 0; i < LAMPS.length; i++) items.push({ z: LAMPS[i].z, draw: () => drawStreetLamp(LAMPS[i], st) });
+    for (let i = 0; i < SIGNS.length; i++) items.push({ z: SIGNS[i].z, draw: () => drawPaperSign(SIGNS[i], st) });
+    items.push({ z: st.truckZ, draw: () => drawPaperTruck(st) });
+
+    items.sort((a, b) => b.z - a.z);
+    for (let i = 0; i < items.length; i++) items[i].draw();
+
+    drawCatenaryGarlands(st);
+    drawSnowfall(st);
+    drawForegroundBokeh(st);
+    drawTactileFinish(st);
+  }
+
+  // Controller-compatible RAF loop (respects seek.js ?t= and motion.js prefers-reduced-motion)
+  const queryT = (new URLSearchParams(location.search).get('t') || '').trim();
+  const reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const targetSec = queryT !== ''
+    ? parseFloat(queryT)
+    : (reduced ? Number(document.documentElement.dataset.reducedMotionT || 10.8) : NaN);
+  const isFixed = Number.isFinite(targetSec) && targetSec >= 0;
+
+  const startMs = performance.now();
+  function tick(now) {
+    const elapsedMs = max(0, now - startMs);
+    if (isFixed && elapsedMs + 0.001 < targetSec * 1000) {
+      requestAnimationFrame(tick);
+      return;
+    }
+    const sec = ((elapsedMs / 1000) % DURATION + DURATION) % DURATION;
+    render(sec);
+    if (!isFixed) {
+      requestAnimationFrame(tick);
+    }
+  }
+  requestAnimationFrame(tick);
+})();
+</script>
+</body>
+</html>

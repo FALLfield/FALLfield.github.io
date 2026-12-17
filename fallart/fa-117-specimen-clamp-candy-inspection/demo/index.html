@@ -1,0 +1,1728 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-reduced-motion-t="6">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>FA-117 · 一颗纽扣的质检</title>
+  <style>
+*, *::before, *::after {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html, body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #060b14;
+  font-family: -apple-system, BlinkMacSystemFont, "Helvetica Neue", "PingFang SC", sans-serif;
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+}
+
+.viewport {
+  width: 100vw;
+  height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: radial-gradient(circle at 50% 60%, #0b1526 0%, #050911 72%, #03060b 100%);
+}
+
+.stage {
+  position: relative;
+  aspect-ratio: 9 / 16;
+  height: min(100vh, calc(100vw * 16 / 9));
+  width: min(100vw, calc(100vh * 9 / 16));
+  overflow: hidden;
+  background: #081224;
+  box-shadow: 0 24px 80px rgba(0, 0, 0, 0.7);
+}
+
+#scene {
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: crosshair;
+}
+
+.play-toggle {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  width: 28px;
+  height: 28px;
+  border-radius: 999px;
+  border: 1px solid rgba(226, 234, 248, 0.18);
+  background: rgba(8, 16, 30, 0.32);
+  color: rgba(232, 240, 255, 0.72);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  opacity: 0.26;
+  transition: opacity 0.2s ease, background 0.2s ease, border-color 0.2s ease;
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+}
+
+.play-toggle:hover,
+.play-toggle:focus-visible,
+body.paused .play-toggle {
+  opacity: 0.82;
+  background: rgba(10, 22, 42, 0.58);
+  border-color: rgba(226, 234, 248, 0.36);
+  outline: none;
+}
+
+.play-toggle .icon-play {
+  display: none;
+}
+
+.play-toggle.paused .icon-pause,
+body.paused .play-toggle .icon-pause {
+  display: none;
+}
+
+.play-toggle.paused .icon-play,
+body.paused .play-toggle .icon-play {
+  display: block;
+}
+</style>
+</head>
+<body>
+  <main class="viewport" aria-label="一颗纽扣的质检 · 商业棚拍微距静物动画">
+    <div class="stage" id="stage">
+      <canvas id="scene" width="1080" height="1920"></canvas>
+      <button
+        id="play"
+        class="play-toggle"
+        type="button"
+        aria-label="暂停"
+        title="暂停 / 播放 (Space)"
+        data-paused="false"
+      >
+        <svg class="icon-pause" viewBox="0 0 16 16" width="12" height="12" aria-hidden="true">
+          <rect x="3" y="2.5" width="3.2" height="11" rx="0.8" fill="currentColor" />
+          <rect x="9.8" y="2.5" width="3.2" height="11" rx="0.8" fill="currentColor" />
+        </svg>
+        <svg class="icon-play" viewBox="0 0 16 16" width="12" height="12" aria-hidden="true">
+          <path d="M4 2.5 L13.2 8 L4 13.5 Z" fill="currentColor" />
+        </svg>
+      </button>
+    </div>
+  </main>
+  <script>
+/* FallArt 约定：URL 参数 ?t=<秒> 跳到该时间点并暂停；?t= 不带值或没有该参数时正常播放。
+   做法：接管 performance.now 与 requestAnimationFrame，用虚拟时钟从 0 快进到 t（不改 demo 自身逻辑）。 */
+(function () {
+  var q = new URLSearchParams(location.search);
+  if (!q.has('t')) return;
+  var raw = (q.get('t') || '').trim();
+  if (raw === '') return;
+  var target = parseFloat(raw);
+  if (!isFinite(target) || target < 0) return;
+  var STEP = 1000 / 30, targetMs = target * 1000;
+  var vnow = 0, frozen = false, cbs = new Map(), nextId = 1;
+  var nativeRAF = window.requestAnimationFrame.bind(window);
+  performance.now = function () { return vnow; };
+  if (window.Date) { var base = Date.now(); Date.now = function () { return base + vnow; }; }
+  window.requestAnimationFrame = function (cb) { var id = nextId++; cbs.set(id, cb); return id; };
+  window.cancelAnimationFrame = function (id) { cbs.delete(id); };
+  function runFrame() { var list = Array.from(cbs.values()); cbs.clear(); list.forEach(function (cb) { try { cb(vnow); } catch (e) { console.error(e); } }); }
+  function advance() {
+    if (vnow >= targetMs) { frozen = true; runFrame(); return; }
+    vnow = Math.min(targetMs, vnow + STEP);
+    runFrame();
+    setTimeout(advance, 0);
+  }
+  function start() { setTimeout(advance, 0); }
+  if (document.readyState === 'complete') start(); else window.addEventListener('load', start);
+})();
+</script>
+  <script>
+/* FallArt 约定：响应 prefers-reduced-motion。
+   系统开启「减弱动效」时：demo 停在代表帧（data-reduced-motion-t，默认 6 秒）并暂停；未开启时不改变 demo 行为。
+   做法与 seek.js 相同：接管 performance.now / requestAnimationFrame，用虚拟时钟从 0 快进到代表帧后冻结。
+   若 URL 带 ?t=<秒>（seek.js 接管），本脚本不介入。 */
+(function () {
+  var q = new URLSearchParams(location.search);
+  if (q.has('t') && (q.get('t') || '').trim() !== '') return;
+  var mq = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+  if (!mq || !mq.matches) return;
+  var attr = document.documentElement.getAttribute('data-reduced-motion-t');
+  var target = parseFloat(attr);
+  if (!isFinite(target) || target < 0) target = 6;
+  var STEP = 1000 / 30, targetMs = target * 1000;
+  var vnow = 0, cbs = new Map(), nextId = 1;
+  performance.now = function () { return vnow; };
+  window.requestAnimationFrame = function (cb) { var id = nextId++; cbs.set(id, cb); return id; };
+  window.cancelAnimationFrame = function (id) { cbs.delete(id); };
+  function runFrame() { var list = Array.from(cbs.values()); cbs.clear(); list.forEach(function (cb) { try { cb(vnow); } catch (e) { console.error(e); } }); }
+  function markPausedUI() {
+    // 统一把播放控件显示成暂停态（各 demo 的控件写法不同，这里按常见约定逐一设置）
+    try {
+      document.body.classList.add('paused');
+      var btns = document.querySelectorAll('#play, #playback, .play-toggle');
+      btns.forEach(function (b) {
+        b.classList.add('paused');
+        b.setAttribute('data-paused', 'true');
+        var zh = /[\u4e00-\u9fff]/.test(b.getAttribute('aria-label') || '');
+        var lab = zh ? '继续播放' : 'Play';
+        b.setAttribute('aria-label', lab); b.title = lab;
+      });
+      document.querySelectorAll('#status, .status, #live-label, #play-label').forEach(function (el) {
+        el.setAttribute('data-paused', '');
+        var leaf = el.children.length ? el.lastElementChild : el;
+        var t = (leaf.textContent || '').trim();
+        if (/^(Playing|Live|PLAYING)$/i.test(t)) leaf.textContent = 'Paused';
+        else if (/^(Pause|PAUSE)$/.test(t)) leaf.textContent = 'Still';
+      });
+    } catch (e) { console.error(e); }
+  }
+  function advance() {
+    if (vnow >= targetMs) { runFrame(); document.documentElement.setAttribute('data-reduced-motion', 'frozen'); markPausedUI(); return; }
+    vnow = Math.min(targetMs, vnow + STEP);
+    runFrame();
+    setTimeout(advance, 0);
+  }
+  function start() { setTimeout(advance, 0); }
+  if (document.readyState === 'complete') start(); else window.addEventListener('load', start);
+})();
+</script>
+  <script>
+/* FA-117 · 一颗纽扣的质检 (Button Specimen Inspection)
+ * Pure Canvas 2D commercial studio macro photography simulation.
+ * Zero external assets, zero network calls, deterministic seeded procedural PBR.
+ */
+(function () {
+  'use strict';
+
+  var W = 1080;
+  var H = 1920;
+  var DURATION = 12.0;
+  var BUTTON_R = 175;
+  var BUF = 420;
+  var HALF = BUF * 0.5;
+  var R_PX = 196;
+
+  var canvas = document.getElementById('scene');
+  var ctx = canvas.getContext('2d');
+  var playBtn = document.getElementById('play');
+
+  // --- Deterministic PRNG (Mulberry32) ---
+  function mulberry32(seed) {
+    var a = seed >>> 0;
+    return function () {
+      a |= 0;
+      a = (a + 0x6d2b79f5) | 0;
+      var t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  // --- Math & Easing Helpers ---
+  function clamp(v, lo, hi) { return v < lo ? lo : (v > hi ? hi : v); }
+  function lerp(a, b, t) { return a + (b - a) * t; }
+  function smoothstep(e0, e1, x) {
+    var t = clamp((x - e0) / (e1 - e0), 0, 1);
+    return t * t * (3 - 2 * t);
+  }
+  function smootherstep(e0, e1, x) {
+    var t = clamp((x - e0) / (e1 - e0), 0, 1);
+    return t * t * t * (t * (t * 6 - 15) + 10);
+  }
+
+  // Smooth 2D value noise (deterministic)
+  var perm = new Uint8Array(512);
+  (function initNoise() {
+    var rng = mulberry32(117042);
+    var p = new Uint8Array(256);
+    for (var i = 0; i < 256; i++) p[i] = i;
+    for (var j = 255; j > 0; j--) {
+      var k = (rng() * (j + 1)) | 0;
+      var tmp = p[j]; p[j] = p[k]; p[k] = tmp;
+    }
+    for (var m = 0; m < 512; m++) perm[m] = p[m & 255];
+  })();
+
+  function hash2(ix, iy) {
+    return perm[(perm[ix & 255] + (iy & 255)) & 255] / 255;
+  }
+
+  function noise2(x, y) {
+    var ix = Math.floor(x);
+    var iy = Math.floor(y);
+    var fx = x - ix;
+    var fy = y - iy;
+    var u = fx * fx * (3 - 2 * fx);
+    var v = fy * fy * (3 - 2 * fy);
+    var a = hash2(ix, iy);
+    var b = hash2(ix + 1, iy);
+    var c = hash2(ix, iy + 1);
+    var d = hash2(ix + 1, iy + 1);
+    return lerp(lerp(a, b, u), lerp(c, d, u), v);
+  }
+
+  function fbm(x, y, octaves) {
+    var val = 0, amp = 0.5, freq = 1.0, norm = 0;
+    for (var i = 0; i < octaves; i++) {
+      val += noise2(x * freq, y * freq) * amp;
+      norm += amp;
+      amp *= 0.5;
+      freq *= 2.07;
+    }
+    return val / norm;
+  }
+
+  // --- 1. Precompute Embossed Serial Ring Mask on Offscreen Canvas ---
+  function buildEmbossMask() {
+    var c = document.createElement('canvas');
+    c.width = BUF;
+    c.height = BUF;
+    var g = c.getContext('2d');
+    g.clearRect(0, 0, BUF, BUF);
+    g.save();
+    g.translate(HALF, HALF);
+
+    // Subtle circular molding groove around inner rim slope
+    g.strokeStyle = 'rgba(255,255,255,0.44)';
+    g.lineWidth = 2.0;
+    g.beginPath();
+    g.arc(0, 0, R_PX * 0.722, 0, Math.PI * 2);
+    g.stroke();
+
+    // Restrained circumferential debossed serial markings (original spec codes)
+    var arcs = [
+      { text: 'SPEC · 04', start: -Math.PI * 0.72, step: 0.118 },
+      { text: '18MM', start: -Math.PI * 0.16, step: 0.115 },
+      { text: 'LOT-B2', start: Math.PI * 0.28, step: 0.118 },
+      { text: 'NO.217', start: Math.PI * 0.80, step: 0.115 }
+    ];
+    g.fillStyle = '#ffffff';
+    g.font = '700 18px "Helvetica Neue", Arial, sans-serif';
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    var rad = R_PX * 0.805;
+
+    for (var a = 0; a < arcs.length; a++) {
+      var seg = arcs[a];
+      var chars = seg.text;
+      var total = (chars.length - 1) * seg.step;
+      for (var i = 0; i < chars.length; i++) {
+        var ang = seg.start + i * seg.step;
+        g.save();
+        g.rotate(ang);
+        g.translate(0, -rad);
+        g.fillText(chars[i], 0, 0);
+        g.restore();
+      }
+      var dotAng = seg.start + total + 0.18;
+      g.beginPath();
+      g.arc(Math.sin(dotAng) * rad, -Math.cos(dotAng) * rad, 2.2, 0, Math.PI * 2);
+      g.fill();
+    }
+    g.restore();
+
+    // Smooth molded bevel draft slope via light blur
+    var c2 = document.createElement('canvas');
+    c2.width = BUF;
+    c2.height = BUF;
+    var g2 = c2.getContext('2d');
+    g2.filter = 'blur(1.1px)';
+    g2.drawImage(c, 0, 0);
+    var data = g2.getImageData(0, 0, BUF, BUF).data;
+    var out = new Float32Array(BUF * BUF);
+    for (var p = 0; p < BUF * BUF; p++) {
+      out[p] = data[p * 4 + 3] / 255;
+    }
+    return out;
+  }
+
+  // --- 2. Precompute Button PBR Geometry & Material Arrays ---
+  var HOLE_OFF = 0.252;
+  var HOLE_RAD = 0.105;
+  var HOLES = [
+    { x: -HOLE_OFF, y: -HOLE_OFF, sprueAng: 0.65, sprueAmp: 1.25 },
+    { x:  HOLE_OFF, y: -HOLE_OFF, sprueAng: 2.32, sprueAmp: 1.15 },
+    { x: -HOLE_OFF, y:  HOLE_OFF, sprueAng: -0.72, sprueAmp: 1.20 },
+    { x:  HOLE_OFF, y:  HOLE_OFF, sprueAng: -2.35, sprueAmp: 1.32 }
+  ];
+
+  var buttonCanvas = document.createElement('canvas');
+  buttonCanvas.width = BUF;
+  buttonCanvas.height = BUF;
+  var buttonCtx = buttonCanvas.getContext('2d');
+  var buttonImg = buttonCtx.createImageData(BUF, BUF);
+  var buttonU32 = new Uint32Array(buttonImg.data.buffer);
+
+  var btnCount = 0;
+  var btnIdx, btnNx, btnNy, btnNz, btnRx, btnRy, btnRad, btnMarble, btnAo, btnHoleFlag, btnSprue, btnEmboss, btnAlpha;
+
+  (function buildButtonGeometry() {
+    var emboss = buildEmbossMask();
+    var hField = new Float32Array(BUF * BUF);
+    var sprueArr = new Float32Array(BUF * BUF);
+    var marbleArr = new Float32Array(BUF * BUF);
+    var aoArr = new Float32Array(BUF * BUF);
+    var holeFlagArr = new Uint8Array(BUF * BUF);
+    var alphaArr = new Uint8Array(BUF * BUF);
+
+    var rng = mulberry32(88117);
+    var bubbles = [];
+    for (var b = 0; b < 22; b++) {
+      var ba = rng() * Math.PI * 2;
+      var br = 0.42 + rng() * 0.50;
+      bubbles.push({
+        x: Math.cos(ba) * br,
+        y: Math.sin(ba) * br,
+        r: 0.008 + rng() * 0.016,
+        s: 0.55 + rng() * 0.55
+      });
+    }
+
+    var activeList = [];
+
+    for (var y = 0; y < BUF; y++) {
+      var ny0 = (y - HALF + 0.5) / R_PX;
+      for (var x = 0; x < BUF; x++) {
+        var nx0 = (x - HALF + 0.5) / R_PX;
+        var r = Math.hypot(nx0, ny0);
+        var idx = y * BUF + x;
+        if (r > 1.015) continue;
+
+        var edgeAA = clamp((1.008 - r) * R_PX * 0.72, 0, 1);
+        if (edgeAA <= 0.002) continue;
+
+        // Molded resin button height profile
+        var h = 0;
+        if (r >= 0.89) {
+          var tOut = clamp((r - 0.89) / 0.115, 0, 1);
+          h = 0.96 * Math.sqrt(Math.max(0.0001, 1 - tOut * tOut));
+        } else if (r >= 0.71) {
+          var tLip = smoothstep(0.71, 0.89, r);
+          h = lerp(0.56, 0.96, tLip);
+        } else {
+          var d2 = r / 0.71;
+          h = 0.45 + 0.11 * d2 * d2;
+        }
+
+        // Subtle thermoset resin micro-peel
+        h += (fbm(nx0 * 28 + 7.1, ny0 * 28 + 3.4, 3) - 0.5) * 0.011;
+
+        // Circumferential debossed serial lettering
+        var emb = emboss[idx];
+        if (emb > 0.01) {
+          h -= emb * 0.088;
+        }
+
+        // Hairline mold parting seam near outer equator
+        var ang = Math.atan2(ny0, nx0);
+        var sprue = 0;
+        if (r > 0.91 && r < 0.985) {
+          var seamAng = Math.abs(Math.sin(ang - 0.52));
+          if (seamAng < 0.05) {
+            var seam = (1 - seamAng / 0.05) * Math.sin(((r - 0.91) / 0.075) * Math.PI);
+            h += seam * 0.044;
+            sprue += seam * 0.9;
+          }
+        }
+
+        // Four deep beveled buttonholes + distinct sprue casting marks & mold seams on hole walls
+        var ao = 1.0;
+        var hFlag = 0;
+        for (var hi = 0; hi < 4; hi++) {
+          var hole = HOLES[hi];
+          var dx = nx0 - hole.x;
+          var dy = ny0 - hole.y;
+          var d = Math.hypot(dx, dy);
+          if (d < HOLE_RAD * 2.1) {
+            var hang = Math.atan2(dy, dx);
+            var aDiff = Math.atan2(Math.sin(hang - hole.sprueAng), Math.cos(hang - hole.sprueAng));
+            // Raised crescent mold-pin flash / sprue burr right on the hole chamfer wall
+            var burrRing = Math.exp(-Math.pow((d - HOLE_RAD * 1.12) / 0.019, 2));
+            var burrArc = Math.exp(-Math.pow(aDiff / 0.58, 2));
+            var microRidges = 0.50 + 0.50 * Math.sin(aDiff * 28 + hi * 2.7);
+            var spVal = burrRing * burrArc * microRidges * hole.sprueAmp;
+            if (spVal > 0.03) {
+              h += spVal * 0.095;
+              sprue = Math.max(sprue, spVal * 1.35);
+            }
+
+            // Fine hairline radial ejector seam extending slightly from hole edge
+            var radSeam = Math.exp(-Math.pow(aDiff / 0.08, 2)) * smoothstep(HOLE_RAD * 1.02, HOLE_RAD * 1.15, d) * (1 - smoothstep(HOLE_RAD * 1.35, HOLE_RAD * 1.85, d));
+            if (radSeam > 0.04) {
+              h += radSeam * 0.055;
+              sprue = Math.max(sprue, radSeam * 1.1);
+            }
+
+            // Pin-gate dimple notch on opposite inner wall
+            var aDiff2 = Math.atan2(Math.sin(hang - (hole.sprueAng + 2.35)), Math.cos(hang - (hole.sprueAng + 2.35)));
+            var pit = Math.exp(-Math.pow((d - HOLE_RAD * 1.16) / 0.017, 2)) * Math.exp(-Math.pow(aDiff2 / 0.28, 2));
+            if (pit > 0.04) {
+              h -= pit * 0.068;
+              sprue = Math.max(sprue, pit * 1.15);
+            }
+
+            if (d < HOLE_RAD * 1.50) {
+              if (d < HOLE_RAD * 0.94) {
+                hFlag = 2; // Deep obsidian tunnel void
+                h = -0.38 - clamp((HOLE_RAD * 0.94 - d) / (HOLE_RAD * 0.94), 0, 1) * 0.25;
+                ao = 0.03;
+              } else if (d < HOLE_RAD * 1.14) {
+                hFlag = 1; // Steep cylindrical tunnel wall catching grazing light
+                var wt = (d - HOLE_RAD * 0.94) / (HOLE_RAD * 0.20);
+                h = lerp(-0.34, 0.25, wt);
+                ao = lerp(0.10, 0.58, wt);
+              } else {
+                var ct = smoothstep(HOLE_RAD * 1.14, HOLE_RAD * 1.50, d);
+                h = lerp(0.25, h, ct);
+                ao = lerp(0.58, 1.0, ct);
+              }
+            }
+          }
+        }
+
+        if (r > 0.67 && r < 0.78) {
+          ao *= (1 - (1 - Math.abs(r - 0.725) / 0.055) * 0.13);
+        }
+        if (emb > 0.02) {
+          ao *= (1 - emb * 0.28);
+        }
+
+        var sw = fbm(nx0 * 3.8 + Math.sin(ny0 * 3.1) * 0.45 + 1.7, ny0 * 3.8 + 4.2, 4);
+        var bub = 0;
+        for (var bi = 0; bi < bubbles.length; bi++) {
+          var bb = bubbles[bi];
+          var bd = Math.hypot(nx0 - bb.x, ny0 - bb.y);
+          if (bd < bb.r) bub += (1 - bd / bb.r) * bb.s;
+        }
+
+        hField[idx] = h;
+        sprueArr[idx] = sprue;
+        marbleArr[idx] = clamp(sw + bub * 0.36, 0, 1);
+        aoArr[idx] = ao;
+        holeFlagArr[idx] = hFlag;
+        alphaArr[idx] = (edgeAA * 255 + 0.5) | 0;
+        activeList.push(idx);
+      }
+    }
+
+    btnCount = activeList.length;
+    btnIdx = new Int32Array(btnCount);
+    btnNx = new Float32Array(btnCount);
+    btnNy = new Float32Array(btnCount);
+    btnNz = new Float32Array(btnCount);
+    btnRx = new Float32Array(btnCount);
+    btnRy = new Float32Array(btnCount);
+    btnRad = new Float32Array(btnCount);
+    btnMarble = new Float32Array(btnCount);
+    btnAo = new Float32Array(btnCount);
+    btnHoleFlag = new Uint8Array(btnCount);
+    btnSprue = new Float32Array(btnCount);
+    btnEmboss = new Float32Array(btnCount);
+    btnAlpha = new Uint8Array(btnCount);
+
+    var slopeScale = 15.0;
+    for (var i = 0; i < btnCount; i++) {
+      var idx = activeList[i];
+      var x = idx % BUF;
+      var y = (idx / BUF) | 0;
+      var gx = (hField[idx + 1] - hField[idx - 1]) * slopeScale;
+      var gy = (hField[idx + BUF] - hField[idx - BUF]) * slopeScale;
+      var nx = -gx;
+      var ny = -gy;
+      var nz = 1.0;
+      var inv = 1 / Math.hypot(nx, ny, nz);
+
+      btnIdx[i] = idx;
+      btnNx[i] = nx * inv;
+      btnNy[i] = ny * inv;
+      btnNz[i] = nz * inv;
+      btnRx[i] = (x - HALF + 0.5) / R_PX;
+      btnRy[i] = (y - HALF + 0.5) / R_PX;
+      btnRad[i] = Math.hypot(btnRx[i], btnRy[i]);
+      btnMarble[i] = marbleArr[idx];
+      btnAo[i] = aoArr[idx];
+      btnHoleFlag[i] = holeFlagArr[idx];
+      btnSprue[i] = sprueArr[idx];
+      btnEmboss[i] = emboss[idx];
+      btnAlpha[i] = alphaArr[idx];
+    }
+  })();
+
+  // Dynamic PBR Resin Button Shader (~1.5ms/frame)
+  function shadeButton(params) {
+    var lAng = params.lightAngle;
+    var lElev = params.lightElev;
+    var sweepCenter = params.sweepCenter;
+    var sweepWidth = params.sweepWidth;
+    var keyStr = params.keyStr;
+    var sssStr = params.sssStr;
+    var holeFill = params.holeFill;
+    var card1Ang = params.card1Ang;
+    var card2Ang = params.card2Ang;
+
+    var cElev = Math.cos(lElev);
+    var lx = Math.cos(lAng) * cElev;
+    var ly = Math.sin(lAng) * cElev;
+    var lz = Math.sin(lElev);
+
+    // Narrow reflector card 1 (grazing upper-left rim, strictly OFF center)
+    var h1x = Math.cos(card1Ang) * 0.88;
+    var h1y = Math.sin(card1Ang) * 0.88;
+    var h1z = 1.46;
+    var ih1 = 1 / Math.hypot(h1x, h1y, h1z);
+    h1x *= ih1; h1y *= ih1; h1z *= ih1;
+
+    // Narrow reflector card 2 (crisp opposite silver rim)
+    var h2x = Math.cos(card2Ang) * 0.90;
+    var h2y = Math.sin(card2Ang) * 0.90;
+    var h2z = 1.42;
+    var ih2 = 1 / Math.hypot(h2x, h2y, h2z);
+    h2x *= ih2; h2y *= ih2; h2z *= ih2;
+
+    var hkx = lx, hky = ly, hkz = lz + 1.0;
+    var ihk = 1 / Math.hypot(hkx, hky, hkz);
+    hkx *= ihk; hky *= ihk; hkz *= ihk;
+
+    var sx = Math.cos(lAng + 0.35);
+    var sy = Math.sin(lAng + 0.35);
+
+    var u32 = buttonU32;
+    for (var i = 0; i < btnCount; i++) {
+      var idx = btnIdx[i];
+      var a = btnAlpha[i];
+      var hf = btnHoleFlag[i];
+
+      if (hf === 2) {
+        var rH = (4 + holeFill * 10) | 0;
+        var gH = (6 + holeFill * 10) | 0;
+        var bH = (12 + holeFill * 14) | 0;
+        u32[idx] = (a << 24) | (bH << 16) | (gH << 8) | rH;
+        continue;
+      }
+
+      var rx = btnRx[i];
+      var ry = btnRy[i];
+      var rad = btnRad[i];
+      var nx = btnNx[i];
+      var ny = btnNy[i];
+      var nz = btnNz[i];
+      var ao = btnAo[i];
+      var marb = btnMarble[i];
+      var sprue = btnSprue[i];
+      var emb = btnEmboss[i];
+
+      var proj = rx * sx + ry * sy;
+      var distBeam = (proj - sweepCenter) / sweepWidth;
+      var beam = 0.34 + 0.66 * Math.exp(-distBeam * distBeam);
+      var centerDark = 1.0 - params.centerFlag * Math.max(0, 1 - rad / 0.72) * 0.56;
+
+      var ndotl = nx * lx + ny * ly + nz * lz;
+      var diff = ndotl > 0 ? ndotl : 0;
+
+      // Translucent phenolic resin subsurface scattering (deep vermilion -> backlit honey-amber!)
+      var wrap = clamp((ndotl + 0.54) / 1.54, 0, 1);
+      var edgeTrans = smoothstep(0.52, 0.96, rad);
+      var rimGlow = Math.pow(clamp(1 - nz, 0, 1), 1.55) * (0.26 + 0.74 * wrap);
+      var sss = (wrap * wrap * (0.50 + 0.50 * edgeTrans) + rimGlow * 0.76) * sssStr * beam * (0.80 + 0.40 * marb);
+
+      var baseR = lerp(132, 232, marb) * (0.12 + 0.88 * diff * beam * keyStr * centerDark);
+      var baseG = lerp(24, 66, marb) * (0.09 + 0.91 * diff * beam * keyStr * centerDark);
+      var baseB = lerp(7, 19, marb) * (0.11 + 0.89 * diff * beam * keyStr * centerDark);
+
+      var rCol = baseR + sss * 246;
+      var gCol = baseG + sss * 102 + Math.pow(sss, 2.1) * 68;
+      var bCol = baseB + sss * 18 + Math.pow(sss, 2.7) * 24;
+
+      // Cool marine-silver studio bounce on shadowed bevel
+      var coolBounce = clamp(-ndotl * 0.65 + 0.24, 0, 1) * Math.pow(1 - nz, 1.35) * (0.4 + 0.6 * edgeTrans);
+      rCol += coolBounce * 24;
+      gCol += coolBounce * 42;
+      bCol += coolBounce * 74;
+
+      var aoMix = lerp(ao, 1.0, 0.13);
+      rCol *= aoMix;
+      gCol *= aoMix;
+      bCol *= aoMix;
+
+      // Off-center narrow white-card rim speculars (keeps central dish deeply translucent, never washed out!)
+      var offCenterMask = smoothstep(0.46, 0.84, rad);
+      var ndh1 = Math.max(0, nx * h1x + ny * h1y + nz * h1z);
+      var spec1 = Math.pow(ndh1, 92) * 1.18 * offCenterMask * beam;
+
+      var ndh2 = Math.max(0, nx * h2x + ny * h2y + nz * h2z);
+      var spec2 = Math.pow(ndh2, 112) * 0.86 * offCenterMask;
+
+      // Grazing specular on embossed serial walls, hole chamfers, and micro sprue casting burrs
+      var ndhk = Math.max(0, nx * hkx + ny * hky + nz * hkz);
+      var microMask = clamp(emb * 1.55 + sprue * 2.5 + (hf === 1 ? 1.15 : 0) + (rad > 0.70 && rad < 0.86 ? 0.22 : 0), 0, 2.1);
+      var specMicro = Math.pow(ndhk, 48) * 1.05 * microMask * beam * keyStr;
+
+      // Crisp micro-glint specifically on hole-wall casting marks during sweeping side-light
+      var sprueGlint = sprue * (0.30 + 0.70 * Math.pow(ndhk, 14)) * 1.55 * beam * params.sprueBoost;
+
+      // Tinted low-level gloss on concave dish
+      var dishSheen = Math.pow(ndhk, 38) * 0.16 * (1 - offCenterMask) * beam * centerDark;
+
+      rCol += spec1 * 246 + spec2 * 195 + specMicro * 255 + sprueGlint * 255 + dishSheen * 255;
+      gCol += spec1 * 224 + spec2 * 214 + specMicro * 194 + sprueGlint * 224 + dishSheen * 142;
+      bCol += spec1 * 204 + spec2 * 240 + specMicro * 136 + sprueGlint * 176 + dishSheen * 78;
+
+      // Filmic shoulder curve
+      rCol = (rCol / (1 + rCol / 435)) * 1.38;
+      gCol = (gCol / (1 + gCol / 435)) * 1.38;
+      bCol = (bCol / (1 + bCol / 435)) * 1.38;
+
+      var rr = rCol < 0 ? 0 : (rCol > 255 ? 255 : (rCol | 0));
+      var gg = gCol < 0 ? 0 : (gCol > 255 ? 255 : (gCol | 0));
+      var bb = bCol < 0 ? 0 : (bCol > 255 ? 255 : (bCol | 0));
+      u32[idx] = (a << 24) | (bb << 16) | (gg << 8) | rr;
+    }
+
+    buttonCtx.putImageData(buttonImg, 0, 0);
+  }
+
+  // --- 3. Precompute Seamless Deep-Navy 2x2 Diagonal Twill Fabric Pattern ---
+  var twillPattern = null;
+  var twillCanvas = document.createElement('canvas');
+  twillCanvas.width = 256;
+  twillCanvas.height = 256;
+  (function buildTwillTexture() {
+    var g = twillCanvas.getContext('2d');
+    var img = g.createImageData(256, 256);
+    var d = img.data;
+    var rng = mulberry32(41799);
+
+    var warpSlub = new Float32Array(256);
+    var weftSlub = new Float32Array(256);
+    for (var i = 0; i < 256; i++) {
+      warpSlub[i] = (rng() - 0.5) * 13;
+      weftSlub[i] = (rng() - 0.5) * 10;
+    }
+
+    for (var y = 0; y < 256; y++) {
+      for (var x = 0; x < 256; x++) {
+        var diag = (x + y) & 7;
+        var isWarp = diag < 4;
+        var ribPhase = (diag % 4) / 3.0;
+        var ridge = Math.sin(ribPhase * Math.PI);
+        var cross = isWarp
+          ? Math.sin(((y & 3) / 3.0) * Math.PI)
+          : Math.sin(((x & 3) / 3.0) * Math.PI);
+
+        var slub = isWarp ? warpSlub[x] : weftSlub[y];
+        var micro = (rng() - 0.5) * 7;
+
+        // Worn deep-navy school uniform serge twill
+        var baseR = isWarp ? 20 : 13;
+        var baseG = isWarp ? 38 : 26;
+        var baseB = isWarp ? 70 : 51;
+
+        var lift = ridge * 24 + cross * 9 + slub * 0.5 + micro;
+        var idx = (y * 256 + x) * 4;
+        d[idx]     = clamp(baseR + lift * 0.65, 4, 255);
+        d[idx + 1] = clamp(baseG + lift * 0.88, 8, 255);
+        d[idx + 2] = clamp(baseB + lift * 1.32, 16, 255);
+        d[idx + 3] = 255;
+      }
+    }
+    g.putImageData(img, 0, 0);
+    twillPattern = ctx.createPattern(twillCanvas, 'repeat');
+  })();
+
+  // --- 4. Precompute Fine Longitudinal Brushed-Steel Grain ---
+  var steelPattern = null;
+  var steelCanvas = document.createElement('canvas');
+  steelCanvas.width = 512;
+  steelCanvas.height = 64;
+  (function buildBrushedSteel() {
+    var g = steelCanvas.getContext('2d');
+    var rng = mulberry32(99117);
+    g.clearRect(0, 0, 512, 64);
+    for (var y = 0; y < 64; y++) {
+      var bright = rng() > 0.48;
+      var alpha = 0.06 + rng() * 0.18;
+      g.strokeStyle = bright
+        ? 'rgba(242, 248, 255, ' + alpha.toFixed(3) + ')'
+        : 'rgba(8, 12, 22, ' + (alpha * 1.15).toFixed(3) + ')';
+      g.lineWidth = 0.65 + rng() * 1.05;
+      g.beginPath();
+      g.moveTo(0, y + 0.5);
+      g.lineTo(512, y + (rng() - 0.5) * 0.8);
+      g.stroke();
+    }
+    steelPattern = ctx.createPattern(steelCanvas, 'repeat');
+  })();
+
+  // --- 5. Precompute Medium-Format Subtle Film Grain ---
+  var grainCanvas = document.createElement('canvas');
+  grainCanvas.width = 256;
+  grainCanvas.height = 256;
+  var grainPattern = null;
+  (function buildGrain() {
+    var g = grainCanvas.getContext('2d');
+    var img = g.createImageData(256, 256);
+    var d = img.data;
+    var rng = mulberry32(55117);
+    for (var i = 0; i < 256 * 256; i++) {
+      var v = (128 + (rng() + rng() - 1) * 52) | 0;
+      d[i * 4] = v;
+      d[i * 4 + 1] = v;
+      d[i * 4 + 2] = v;
+      d[i * 4 + 3] = 255;
+    }
+    g.putImageData(img, 0, 0);
+    grainPattern = ctx.createPattern(grainCanvas, 'repeat');
+  })();
+
+  // --- 6. Precompute Stray Fabric Edge Nap Fibers ---
+  var edgeFuzz = [];
+  (function buildEdgeFuzz() {
+    var rng = mulberry32(71172);
+    for (var i = 0; i < 68; i++) {
+      edgeFuzz.push({
+        y: -1180 + i * 35 + (rng() - 0.5) * 24,
+        len: 4.5 + rng() * 9.5,
+        ang: (rng() - 0.5) * 1.1,
+        curl: (rng() - 0.5) * 4.2,
+        alpha: 0.22 + rng() * 0.36
+      });
+    }
+  })();
+
+  // --- Timeline Choreography (12s Seamless Loop) ---
+  //   t = 0.6s  (5%)  : Extreme macro close-up — cold steel tweezer tip touching warm resin rim, 4 stark dark holes
+  //   t = 6.0s  (50%) : Sweeping grazing side-light — full button portrait, honey-amber SSS, embossed serial, casting marks, razor steel ribbons
+  //   t = 10.8s (90%) : Wide pull-back reveal — deep navy diagonal-twill school uniform placket, tailored lapel, cream cotton X-stitch, swaying frayed loose thread
+  function computeState(tRaw, userOffset) {
+    var t = ((tRaw % DURATION) + DURATION) % DURATION;
+
+    var wAct2 = smootherstep(2.3, 4.9, t);
+    var wAct3 = smootherstep(7.1, 9.9, t);
+    var wReset = smootherstep(11.4, 11.98, t);
+
+    // Camera zoom, pan, slight editorial tilt
+    // Act 1 (0.6s): bold extreme macro (2.52x) so rim, 4 dark holes & steel contact fill the frame dramatically!
+    var zoom1 = lerp(2.58, 2.38, smoothstep(0, 2.3, t));
+    var zoom2 = 1.48;
+    var zoom3 = 0.66;
+    var camZoom = lerp(zoom1, zoom2, wAct2);
+    camZoom = lerp(camZoom, zoom3, wAct3);
+    camZoom = lerp(camZoom, 2.58, wReset);
+
+    var cx = lerp(-152, -52, wAct2);
+    cx = lerp(cx, 54, wAct3);
+    cx = lerp(cx, -152, wReset);
+
+    var cy = lerp(-112, -108, wAct2);
+    cy = lerp(cy, -12, wAct3);
+    cy = lerp(cy, -112, wReset);
+
+    var rot = lerp(-0.045, -0.012, wAct2);
+    rot = lerp(rot, -0.018, wAct3);
+    rot = lerp(rot, -0.045, wReset);
+
+    // Studio key light sweep (Act 1 moody rim -> Act 2 grazing raking light -> Act 3 rich editorial key)
+    var sweepT = smootherstep(2.0, 7.2, t);
+    var lightAngle = lerp(-2.36, -0.64, sweepT);
+    lightAngle = lerp(lightAngle, -1.06, wAct3);
+    lightAngle = lerp(lightAngle, -2.36, wReset);
+    lightAngle += userOffset.x * 0.55;
+
+    var lightElev = lerp(0.30, 0.34, wAct2);
+    lightElev = lerp(lightElev, 0.56, wAct3);
+    lightElev = lerp(lightElev, 0.30, wReset);
+    lightElev = clamp(lightElev + userOffset.y * 0.18, 0.22, 0.78);
+
+    var sweepCenter = lerp(-0.82, 0.38, sweepT);
+    sweepCenter = lerp(sweepCenter, -0.06, wAct3);
+    sweepCenter = lerp(sweepCenter, -0.82, wReset);
+
+    var sweepWidth = lerp(0.58, 0.76, wAct2);
+    sweepWidth = lerp(sweepWidth, 1.55, wAct3);
+    sweepWidth = lerp(sweepWidth, 0.58, wReset);
+
+    var card1Ang = -2.30 + sweepT * 0.62 - wAct3 * 0.20 + userOffset.x * 0.35;
+    var card2Ang = 0.56 + sweepT * 0.26 + userOffset.x * 0.25;
+
+    // Clean, zero-ghosting reveal curves:
+    // Act 1 (0.6s) & Act 2 (6.0s): ZERO ghostly semi-transparent placket or translucent X-stitch!
+    // Pull-back Act 3 (7.2s -> 9.6s): full opaque school uniform placket + cream cotton X-stitch + swaying loose frayed tail!
+    var fabricLight = smootherstep(7.0, 9.5, t) * (1 - wReset);
+    var threadReveal = smootherstep(7.1, 9.3, t) * (1 - wReset);
+    var looseTailVis = smootherstep(7.5, 9.6, t) * (1 - wReset);
+
+    // Casting/sprue glint peaks sharply in Act 2 sweeping grazing light!
+    var sprueBoost = lerp(0.35, 1.75, Math.sin(clamp((t - 2.2) / 5.2, 0, 1) * Math.PI));
+    var centerFlag = lerp(0.95, 0.22, wAct2);
+    centerFlag = lerp(centerFlag, 0.04, wAct3);
+    centerFlag = lerp(centerFlag, 0.95, wReset);
+
+    // Tweezer choreography:
+    // Acts 1-2: millimeter contact right on button rim
+    // Act 3: pulls gently back-right and opens jaws slightly right above/beside the swaying frayed thread tail!
+    var twShiftX = lerp(0, 2, wAct2);
+    twShiftX = lerp(twShiftX, 118, wAct3);
+    twShiftX = lerp(twShiftX, 0, wReset);
+
+    var twShiftY = lerp(0, 1, wAct2);
+    twShiftY = lerp(twShiftY, 54, wAct3);
+    twShiftY = lerp(twShiftY, 0, wReset);
+
+    var twJawOpen = lerp(0.0, 0.6, wAct2);
+    twJawOpen = lerp(twJawOpen, 14.0, wAct3);
+    twJawOpen = lerp(twJawOpen, 0.0, wReset);
+
+    var twContact = clamp(1.0 - smootherstep(7.1, 8.2, t) + wReset, 0, 1);
+
+    var bgLift = lerp(0.0, 0.24, Math.sin(clamp((t - 2.0) / 5.6, 0, 1) * Math.PI)) + wAct3 * 0.30 * (1 - wReset);
+
+    return {
+      t: t,
+      camZoom: camZoom,
+      camX: cx,
+      camY: cy,
+      camRot: rot,
+      lightAngle: lightAngle,
+      lightElev: lightElev,
+      sweepCenter: sweepCenter,
+      sweepWidth: sweepWidth,
+      keyStr: lerp(0.94, 1.16, wAct2) * lerp(1, 0.98, wAct3),
+      sssStr: lerp(0.84, 1.24, wAct2) * lerp(1, 0.92, wAct3),
+      holeFill: lerp(0.0, 0.14, wAct2) + wAct3 * 0.28 * (1 - wReset),
+      card1Ang: card1Ang,
+      card2Ang: card2Ang,
+      sprueBoost: sprueBoost,
+      centerFlag: centerFlag,
+      fabricLight: fabricLight,
+      threadReveal: threadReveal,
+      looseTailVis: looseTailVis,
+      twShiftX: twShiftX,
+      twShiftY: twShiftY,
+      twJawOpen: twJawOpen,
+      twContact: twContact,
+      bgLift: bgLift,
+      sweepBeamVis: Math.sin(clamp((t - 2.1) / 5.4, 0, 1) * Math.PI) * (1 - wAct3 * 0.85)
+    };
+  }
+
+  // --- 7. Draw Commercial Studio Cyclorama Backdrop (Deep Marine Blue -> Cool Grey) ---
+  function drawBackdrop(s) {
+    var grad = ctx.createLinearGradient(W * 0.16, 0, W * 0.84, H);
+    grad.addColorStop(0.00, '#071121');
+    grad.addColorStop(0.28, '#0c1d38');
+    grad.addColorStop(0.56, '#1d3254');
+    grad.addColorStop(0.78, '#627692');
+    grad.addColorStop(0.93, '#b2bfce');
+    grad.addColorStop(1.00, '#d2dae5');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, W, H);
+
+    // Lower studio softbox luminous pool (matching reference r1/r3 cyclorama falloff)
+    var pool = ctx.createRadialGradient(
+      W * (0.68 + Math.cos(s.lightAngle) * 0.08),
+      H * 0.89,
+      40,
+      W * 0.64,
+      H * 0.86,
+      H * 0.62
+    );
+    var pAlpha = 0.24 + s.bgLift * 0.24;
+    pool.addColorStop(0, 'rgba(226, 236, 248, ' + pAlpha.toFixed(3) + ')');
+    pool.addColorStop(0.45, 'rgba(130, 155, 188, ' + (pAlpha * 0.42).toFixed(3) + ')');
+    pool.addColorStop(1, 'rgba(10, 22, 42, 0)');
+    ctx.fillStyle = pool;
+    ctx.fillRect(0, 0, W, H);
+
+    // Dramatic narrow sweeping slit-light beam across backdrop during Act 2 inspection
+    if (s.sweepBeamVis > 0.01) {
+      ctx.save();
+      var beamX = W * (0.20 + (s.sweepCenter + 0.82) * 0.48);
+      ctx.translate(beamX, H * 0.46);
+      ctx.rotate(-0.44);
+      var bGrad = ctx.createLinearGradient(-320, 0, 320, 0);
+      var bA = 0.18 * s.sweepBeamVis;
+      bGrad.addColorStop(0.0, 'rgba(182, 210, 242, 0)');
+      bGrad.addColorStop(0.36, 'rgba(198, 222, 248, ' + (bA * 0.65).toFixed(3) + ')');
+      bGrad.addColorStop(0.50, 'rgba(232, 242, 255, ' + bA.toFixed(3) + ')');
+      bGrad.addColorStop(0.64, 'rgba(198, 222, 248, ' + (bA * 0.65).toFixed(3) + ')');
+      bGrad.addColorStop(1.0, 'rgba(182, 210, 242, 0)');
+      ctx.fillStyle = bGrad;
+      ctx.fillRect(-320, -H, 640, H * 2);
+      ctx.restore();
+    }
+  }
+
+  // --- 8. Draw Deep-Navy Diagonal-Twill School Uniform Placket ---
+  function placketEdgeX(wy) {
+    return 216 - wy * 0.016 + Math.sin(wy * 0.0020 + 0.35) * 12;
+  }
+
+  function tracePlacketPath(xShift) {
+    var dx = xShift || 0;
+    ctx.beginPath();
+    ctx.moveTo(-1400, -1750);
+    ctx.lineTo(placketEdgeX(-1750) + dx, -1750);
+    for (var wy = -1550; wy <= 1750; wy += 120) {
+      ctx.lineTo(placketEdgeX(wy) + dx, wy);
+    }
+    ctx.lineTo(-1400, 1750);
+    ctx.closePath();
+  }
+
+  function drawCompanionButton(cx, cy, s, dimFactor) {
+    ctx.save();
+    ctx.translate(cx, cy);
+    var sh = ctx.createRadialGradient(14, 18, BUTTON_R * 0.35, 16, 22, BUTTON_R * 1.26);
+    sh.addColorStop(0, 'rgba(2, 6, 14, 0.72)');
+    sh.addColorStop(0.72, 'rgba(2, 6, 14, 0.24)');
+    sh.addColorStop(1, 'rgba(2, 6, 14, 0)');
+    ctx.fillStyle = sh;
+    ctx.beginPath();
+    ctx.arc(14, 18, BUTTON_R * 1.26, 0, Math.PI * 2);
+    ctx.fill();
+
+    var drawSize = BUF * (BUTTON_R / R_PX);
+    ctx.drawImage(buttonCanvas, -drawSize * 0.5, -drawSize * 0.5, drawSize, drawSize);
+
+    // Opaque cream cotton cross-stitch on companion button
+    drawCrossStitch(0, 0, s, 1.0, false);
+
+    // Subtle studio lighting falloff so hero center button remains focal star
+    ctx.fillStyle = 'rgba(6, 14, 28, ' + (1 - dimFactor).toFixed(3) + ')';
+    ctx.beginPath();
+    ctx.arc(0, 0, BUTTON_R * 1.02, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function drawUniformPlacket(s) {
+    if (s.fabricLight <= 0.005) return;
+
+    ctx.save();
+    ctx.globalAlpha = clamp(s.fabricLight, 0, 1);
+
+    // 1) Fast soft studio drop shadow of the folded placket edge onto the cyclorama backdrop (no heavy blur!)
+    var shGrad = ctx.createLinearGradient(195, 0, 295, 0);
+    shGrad.addColorStop(0.0, 'rgba(3, 8, 18, 0.62)');
+    shGrad.addColorStop(0.35, 'rgba(3, 8, 18, 0.34)');
+    shGrad.addColorStop(0.75, 'rgba(3, 8, 18, 0.08)');
+    shGrad.addColorStop(1.0, 'rgba(3, 8, 18, 0)');
+    ctx.save();
+    tracePlacketPath(82);
+    ctx.fillStyle = shGrad;
+    ctx.fill();
+    ctx.restore();
+
+    // 2) Clipped deep-navy 2x2 diagonal twill uniform jacket front
+    ctx.save();
+    tracePlacketPath(0);
+    ctx.clip();
+
+    ctx.fillStyle = twillPattern;
+    ctx.fillRect(-1400, -1750, 1750, 3500);
+
+    // Soft organic studio drapery & directional wool-twill sheen across garment
+    var fGrad = ctx.createLinearGradient(-920, -40, 235, 20);
+    fGrad.addColorStop(0.00, 'rgba(4, 10, 22, 0.62)');
+    fGrad.addColorStop(0.38, 'rgba(16, 34, 66, 0.14)');
+    fGrad.addColorStop(0.76, 'rgba(72, 108, 160, 0.16)');
+    fGrad.addColorStop(0.95, 'rgba(142, 176, 224, 0.24)');
+    fGrad.addColorStop(1.00, 'rgba(4, 10, 22, 0.42)');
+    ctx.fillStyle = fGrad;
+    ctx.fillRect(-1400, -1750, 1750, 3500);
+
+    // Broad, soft organic cloth wave shading (natural heavy blazer drape)
+    var drape = ctx.createRadialGradient(-260, 180, 140, -260, 180, 880);
+    drape.addColorStop(0.0, 'rgba(92, 128, 182, 0.14)');
+    drape.addColorStop(0.55, 'rgba(10, 20, 40, 0.10)');
+    drape.addColorStop(1.0, 'rgba(4, 10, 22, 0.42)');
+    ctx.fillStyle = drape;
+    ctx.fillRect(-1400, -1750, 1750, 3500);
+
+    // Subtle soft circular tension pucker directly beneath the sewn hero button
+    var pucker = ctx.createRadialGradient(-10, 6, BUTTON_R * 0.85, -10, 6, BUTTON_R * 1.95);
+    pucker.addColorStop(0.0, 'rgba(3, 8, 18, 0.36)');
+    pucker.addColorStop(0.45, 'rgba(98, 134, 186, 0.10)');
+    pucker.addColorStop(1.0, 'rgba(10, 20, 40, 0)');
+    ctx.fillStyle = pucker;
+    ctx.beginPath();
+    ctx.arc(-10, 6, BUTTON_R * 1.95, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Inner placket facing seam line (classic tailored school blazer button-band)
+    ctx.strokeStyle = 'rgba(4, 9, 20, 0.42)';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    for (var sy = -1650; sy <= 1650; sy += 100) {
+      var sx = placketEdgeX(sy) - 365;
+      if (sy === -1650) ctx.moveTo(sx, sy);
+      else ctx.lineTo(sx, sy);
+    }
+    ctx.stroke();
+
+    // Softly curved tailored school-uniform collar / lapel fold at upper-left
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(-1150, -1750);
+    ctx.lineTo(-10, -1750);
+    ctx.quadraticCurveTo(-180, -1240, -470, -760);
+    ctx.quadraticCurveTo(-690, -520, -1150, -340);
+    ctx.closePath();
+    ctx.fillStyle = twillPattern;
+    ctx.fill();
+
+    var lapelShade = ctx.createLinearGradient(-760, -1120, -210, -820);
+    lapelShade.addColorStop(0.0, 'rgba(4, 9, 20, 0.56)');
+    lapelShade.addColorStop(0.55, 'rgba(72, 108, 162, 0.24)');
+    lapelShade.addColorStop(0.92, 'rgba(148, 180, 226, 0.22)');
+    lapelShade.addColorStop(1.0, 'rgba(3, 8, 18, 0.62)');
+    ctx.fillStyle = lapelShade;
+    ctx.fill();
+
+    // Lapel edge topstitching (fine tailored blazer detail)
+    ctx.strokeStyle = 'rgba(116, 148, 194, 0.46)';
+    ctx.lineWidth = 2.0;
+    ctx.setLineDash([16, 12]);
+    ctx.beginPath();
+    ctx.moveTo(-48, -1730);
+    ctx.quadraticCurveTo(-212, -1240, -495, -782);
+    ctx.quadraticCurveTo(-705, -552, -1130, -376);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.restore();
+
+    // Crisp tailored placket edge topstitching (襟边压脚明线)
+    var stitchOffset = 38;
+    ctx.lineCap = 'round';
+    for (var ty = -1560; ty <= 1560; ty += 34) {
+      var tx = placketEdgeX(ty) - stitchOffset;
+      var tx2 = placketEdgeX(ty + 21) - stitchOffset;
+      ctx.strokeStyle = 'rgba(2, 6, 14, 0.72)';
+      ctx.lineWidth = 4.2;
+      ctx.beginPath();
+      ctx.moveTo(tx + 2.2, ty + 1.5);
+      ctx.lineTo(tx2 + 2.2, ty + 21.5);
+      ctx.stroke();
+
+      ctx.strokeStyle = 'rgba(112, 144, 190, 0.66)';
+      ctx.lineWidth = 2.3;
+      ctx.beginPath();
+      ctx.moveTo(tx, ty);
+      ctx.lineTo(tx2, ty + 20.5);
+      ctx.stroke();
+    }
+
+    // Crisp rounded rim highlight along the folded placket edge
+    ctx.strokeStyle = 'rgba(176, 204, 238, 0.40)';
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    for (var ry = -1650; ry <= 1650; ry += 80) {
+      var rx = placketEdgeX(ry) - 3;
+      if (ry === -1650) ctx.moveTo(rx, ry);
+      else ctx.lineTo(rx, ry);
+    }
+    ctx.stroke();
+
+    // Companion uniform buttons above and below (unmistakable uniform jacket silhouette!)
+    drawCompanionButton(placketEdgeX(690) - 216, 690, s, 0.78);
+    drawCompanionButton(placketEdgeX(-710) - 216, -710, s, 0.72);
+
+    ctx.restore(); // end placket clip
+
+    // 3) Backlit stray cloth fuzz / wool-cotton nap along folded placket silhouette
+    ctx.save();
+    ctx.lineCap = 'round';
+    for (var fz = 0; fz < edgeFuzz.length; fz++) {
+      var h = edgeFuzz[fz];
+      var ex = placketEdgeX(h.y);
+      var tipX = ex + Math.cos(h.ang) * h.len;
+      var tipY = h.y + Math.sin(h.ang) * h.len;
+      ctx.strokeStyle = 'rgba(186, 208, 236, ' + (h.alpha * s.fabricLight).toFixed(3) + ')';
+      ctx.lineWidth = 1.1;
+      ctx.beginPath();
+      ctx.moveTo(ex - 1, h.y);
+      ctx.quadraticCurveTo(ex + h.len * 0.45, h.y + h.curl, tipX, tipY);
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    ctx.restore();
+  }
+
+  // --- 9. Draw Twisted Multi-Ply Cream Cotton Cross-Stitch & Swaying Frayed Tail ---
+  function drawTwistedStrand(x0, y0, x1, y1, width, bend, lightDir, vis) {
+    var mx = (x0 + x1) * 0.5;
+    var my = (y0 + y1) * 0.5;
+    var dx = x1 - x0;
+    var dy = y1 - y0;
+    var len = Math.hypot(dx, dy);
+    var nx = -dy / len;
+    var ny = dx / len;
+    var cpx = mx + nx * bend;
+    var cpy = my + ny * bend;
+
+    ctx.save();
+    // Cast shadow onto concave orange button dish
+    ctx.strokeStyle = 'rgba(20, 6, 2, ' + (0.62 * vis).toFixed(3) + ')';
+    ctx.lineWidth = width * 1.22;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(x0 + 4.5, y0 + 6.5);
+    ctx.quadraticCurveTo(cpx + 5.5, cpy + 7.5, x1 + 4.5, y1 + 6.5);
+    ctx.stroke();
+
+    // Shadowed warm-ivory cotton base
+    ctx.strokeStyle = 'rgba(128, 114, 94, ' + vis.toFixed(3) + ')';
+    ctx.lineWidth = width;
+    ctx.beginPath();
+    ctx.moveTo(x0, y0);
+    ctx.quadraticCurveTo(cpx, cpy, x1, y1);
+    ctx.stroke();
+
+    // Lit cream cotton core
+    var lx = Math.cos(lightDir) * width * 0.16;
+    var ly = Math.sin(lightDir) * width * 0.16;
+    ctx.strokeStyle = 'rgba(232, 222, 202, ' + vis.toFixed(3) + ')';
+    ctx.lineWidth = width * 0.74;
+    ctx.beginPath();
+    ctx.moveTo(x0 + lx, y0 + ly);
+    ctx.quadraticCurveTo(cpx + lx, cpy + ly, x1 + lx, y1 + ly);
+    ctx.stroke();
+
+    // 3-ply twisted cotton ridges
+    var steps = 16;
+    for (var i = 1; i < steps; i++) {
+      var u = i / steps;
+      var iu = 1 - u;
+      var px = iu * iu * x0 + 2 * iu * u * cpx + u * u * x1;
+      var py = iu * iu * y0 + 2 * iu * u * cpy + u * u * y1;
+      var tx = 2 * iu * (cpx - x0) + 2 * u * (x1 - cpx);
+      var ty = 2 * iu * (cpy - y0) + 2 * u * (y1 - cpy);
+      var tl = Math.hypot(tx, ty) || 1;
+      tx /= tl; ty /= tl;
+      var pnx = -ty, pny = tx;
+
+      ctx.strokeStyle = 'rgba(62, 52, 40, ' + (0.50 * vis).toFixed(3) + ')';
+      ctx.lineWidth = 1.65;
+      ctx.beginPath();
+      ctx.moveTo(px - pnx * width * 0.44 - tx * 2.2, py - pny * width * 0.44 - ty * 2.2);
+      ctx.lineTo(px + pnx * width * 0.44 + tx * 2.2, py + pny * width * 0.44 + ty * 2.2);
+      ctx.stroke();
+
+      ctx.strokeStyle = 'rgba(252, 247, 238, ' + (0.78 * vis).toFixed(3) + ')';
+      ctx.lineWidth = 1.95;
+      ctx.beginPath();
+      ctx.moveTo(px - pnx * width * 0.34 + tx * 1.4, py - pny * width * 0.34 + ty * 1.4);
+      ctx.lineTo(px + pnx * width * 0.36 + tx * 3.6, py + pny * width * 0.36 + ty * 3.6);
+      ctx.stroke();
+    }
+
+    // Tunnel-entry darkening inside each hole
+    var endPts = [[x0, y0], [x1, y1]];
+    for (var e = 0; e < 2; e++) {
+      var eg = ctx.createRadialGradient(endPts[e][0], endPts[e][1], 1, endPts[e][0], endPts[e][1], width * 1.15);
+      eg.addColorStop(0, 'rgba(8, 5, 4, ' + (0.86 * vis).toFixed(3) + ')');
+      eg.addColorStop(1, 'rgba(8, 5, 4, 0)');
+      ctx.fillStyle = eg;
+      ctx.beginPath();
+      ctx.arc(endPts[e][0], endPts[e][1], width * 1.15, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  function drawCrossStitch(ox, oy, s, vis, withLooseTail) {
+    if (vis <= 0.008) return;
+    var h = BUTTON_R * HOLE_OFF;
+
+    ctx.save();
+    ctx.translate(ox, oy);
+
+    // Under-diagonal pass: bottom-left -> top-right
+    drawTwistedStrand(-h - 3, h - 2, h - 3, -h - 2, 11.8, -5.5, s.lightAngle, vis * 0.96);
+    drawTwistedStrand(-h + 4, h + 3, h + 4, -h + 3, 10.8, 4.5, s.lightAngle, vis * 0.98);
+
+    // Over-diagonal pass: top-left -> bottom-right
+    drawTwistedStrand(-h + 3, -h - 3, h + 3, h - 3, 12.2, -4.5, s.lightAngle, vis);
+    drawTwistedStrand(-h - 3, -h + 4, h - 3, h + 4, 11.2, 5.5, s.lightAngle, vis);
+
+    // Subtle stray cotton fuzz catching side-light
+    ctx.strokeStyle = 'rgba(248, 241, 228, ' + (0.38 * vis).toFixed(3) + ')';
+    ctx.lineWidth = 1.0;
+    var fuzzList = [
+      [-14, -18, -22, -29], [16, -12, 27, -21], [-8, 19, -18, 28],
+      [11, 14, 24, 19], [2, -6, 9, -15]
+    ];
+    for (var i = 0; i < fuzzList.length; i++) {
+      var f = fuzzList[i];
+      ctx.beginPath();
+      ctx.moveTo(f[0], f[1]);
+      ctx.quadraticCurveTo((f[0] + f[2]) * 0.5 + 3, (f[1] + f[3]) * 0.5 - 2, f[2], f[3]);
+      ctx.stroke();
+    }
+
+    if (withLooseTail && s.looseTailVis > 0.008) {
+      drawLooseFrayedTail(h, s);
+    }
+
+    ctx.restore();
+  }
+
+  function drawLooseFrayedTail(h, s) {
+    var lv = s.looseTailVis;
+    // Periodic multi-harmonic studio breeze (seamless over 12s)
+    var w1 = (Math.PI * 2 * s.t) / DURATION;
+    var sway1 = Math.sin(w1 * 2.0 + 0.4) * 16 + Math.sin(w1 * 3.0 + 1.8) * 6;
+    var sway2 = Math.sin(w1 * 2.0 - 0.4) * 28 + Math.cos(w1 * 4.0 + 0.6) * 9;
+
+    // Graceful S-curve draping down-right across the button rim & placket edge into clean studio air
+    // Positioned cleanly just below the poised steel tweezer tips so the frayed filaments shine unobstructed!
+    var pts = [
+      { x: h + 2,                  y: h + 5 },
+      { x: h + 44,                 y: h + 64 + sway1 * 0.14 },
+      { x: h + 112 + sway1 * 0.18, y: h + 148 + sway1 * 0.42 },
+      { x: h + 198 + sway1 * 0.35, y: h + 228 + sway1 * 0.78 },
+      { x: h + 286 + sway2 * 0.48, y: h + 286 + sway2 * 0.95 }
+    ];
+
+    function strokeChain(points, offsetX, offsetY) {
+      ctx.beginPath();
+      ctx.moveTo(points[0].x + offsetX, points[0].y + offsetY);
+      for (var i = 1; i < points.length - 1; i++) {
+        var mx = (points[i].x + points[i + 1].x) * 0.5;
+        var my = (points[i].y + points[i + 1].y) * 0.5;
+        ctx.quadraticCurveTo(points[i].x + offsetX, points[i].y + offsetY, mx + offsetX, my + offsetY);
+      }
+      var last = points[points.length - 1];
+      ctx.lineTo(last.x + offsetX, last.y + offsetY);
+      ctx.stroke();
+    }
+
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+
+    // Soft hovering shadow onto the button rim & navy placket (without expensive blur!)
+    ctx.strokeStyle = 'rgba(4, 9, 18, ' + (0.28 * lv).toFixed(3) + ')';
+    ctx.lineWidth = 11.0;
+    strokeChain(pts.slice(0, 4), 10, 14);
+    ctx.strokeStyle = 'rgba(4, 9, 18, ' + (0.42 * lv).toFixed(3) + ')';
+    ctx.lineWidth = 6.0;
+    strokeChain(pts.slice(0, 4), 9, 13);
+
+    // Main loose twisted cream cotton strand
+    ctx.strokeStyle = 'rgba(128, 114, 94, ' + lv.toFixed(3) + ')';
+    ctx.lineWidth = 7.4;
+    strokeChain(pts, 0, 0);
+
+    ctx.strokeStyle = 'rgba(235, 226, 206, ' + lv.toFixed(3) + ')';
+    ctx.lineWidth = 5.0;
+    strokeChain(pts, -0.9, -1.0);
+
+    ctx.strokeStyle = 'rgba(255, 252, 244, ' + (0.88 * lv).toFixed(3) + ')';
+    ctx.lineWidth = 2.0;
+    strokeChain(pts, -1.8, -1.9);
+
+    // Three clearly separated unraveling frayed cotton filaments catching luminous studio rim light!
+    var tip = pts[pts.length - 1];
+    var frays = [
+      { dx1: 30, dy1: -18 + sway2 * 0.25, dx2: 74 + sway2 * 0.35, dy2: -34 + sway2 * 0.45, w: 2.3, a: 0.94 },
+      { dx1: 36, dy1: 10 + sway2 * 0.30,  dx2: 88 + sway2 * 0.28, dy2: 14 + sway2 * 0.55,  w: 2.0, a: 0.90 },
+      { dx1: 24, dy1: 30 + sway2 * 0.22,  dx2: 58 + sway2 * 0.24, dy2: 56 + sway2 * 0.42,  w: 1.6, a: 0.80 }
+    ];
+    for (var fi = 0; fi < frays.length; fi++) {
+      var fr = frays[fi];
+      ctx.strokeStyle = 'rgba(248, 242, 228, ' + (fr.a * lv).toFixed(3) + ')';
+      ctx.lineWidth = fr.w;
+      ctx.beginPath();
+      ctx.moveTo(tip.x - 4, tip.y - 1);
+      ctx.quadraticCurveTo(tip.x + fr.dx1, tip.y + fr.dy1, tip.x + fr.dx2, tip.y + fr.dy2);
+      ctx.stroke();
+    }
+
+    ctx.restore();
+  }
+
+  // --- 10. Draw Hero Orange-Red Translucent Resin Button ---
+  function drawHeroButton(s) {
+    ctx.save();
+    // Cast shadow beneath hero button
+    var shOx = -Math.cos(s.lightAngle) * 20;
+    var shOy = -Math.sin(s.lightAngle) * 20;
+    var sh = ctx.createRadialGradient(shOx, shOy, BUTTON_R * 0.42, shOx, shOy, BUTTON_R * 1.34);
+    var shAlpha = lerp(0.45, 0.82, s.fabricLight);
+    sh.addColorStop(0, 'rgba(3, 6, 14, ' + shAlpha.toFixed(3) + ')');
+    sh.addColorStop(0.68, 'rgba(3, 7, 16, ' + (shAlpha * 0.45).toFixed(3) + ')');
+    sh.addColorStop(1, 'rgba(3, 7, 16, 0)');
+    ctx.fillStyle = sh;
+    ctx.beginPath();
+    ctx.arc(shOx, shOy, BUTTON_R * 1.34, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Translucent orange caustic bounce bleeding gently onto navy cloth on the lit side
+    if (s.fabricLight > 0.05) {
+      var caustX = Math.cos(s.lightAngle + Math.PI) * BUTTON_R * 0.92;
+      var caustY = Math.sin(s.lightAngle + Math.PI) * BUTTON_R * 0.92;
+      var caust = ctx.createRadialGradient(caustX, caustY, 8, caustX, caustY, BUTTON_R * 0.68);
+      caust.addColorStop(0, 'rgba(255, 96, 26, ' + (0.18 * s.sssStr * s.fabricLight).toFixed(3) + ')');
+      caust.addColorStop(1, 'rgba(255, 72, 16, 0)');
+      ctx.fillStyle = caust;
+      ctx.beginPath();
+      ctx.arc(caustX, caustY, BUTTON_R * 0.68, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Dynamically shaded PBR orange-red resin button
+    var drawSize = BUF * (BUTTON_R / R_PX);
+    ctx.drawImage(buttonCanvas, -drawSize * 0.5, -drawSize * 0.5, drawSize, drawSize);
+
+    // Millimeter-precise contact occlusion shadow right where steel tweezers meet lower-right rim
+    if (s.twContact > 0.02) {
+      var contactX = BUTTON_R * Math.cos(0.45);
+      var contactY = BUTTON_R * Math.sin(0.45);
+      var cg = ctx.createRadialGradient(contactX - 2, contactY - 1, 1, contactX + 2, contactY + 2, 22);
+      cg.addColorStop(0, 'rgba(6, 3, 2, ' + (0.86 * s.twContact).toFixed(3) + ')');
+      cg.addColorStop(0.50, 'rgba(20, 6, 2, ' + (0.36 * s.twContact).toFixed(3) + ')');
+      cg.addColorStop(1, 'rgba(20, 6, 2, 0)');
+      ctx.fillStyle = cg;
+      ctx.beginPath();
+      ctx.arc(contactX, contactY, 22, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Opaque twisted cream cotton X-stitch & swaying frayed loose thread tail (Act 3 reveal)
+    drawCrossStitch(0, 0, s, s.threadReveal, true);
+
+    ctx.restore();
+  }
+
+  // --- 11. Draw Substantial Brushed-Steel Precision Tweezers (Reference r3 Studio Craft!) ---
+  function drawTweezerBlade(length, tipW, baseW, flip, s, isUpper) {
+    var ySign = flip ? -1 : 1;
+
+    ctx.save();
+    // Substantial CNC-machined tapered precision steel forceps profile (blunt micro-ground tip!)
+    function traceBlade() {
+      ctx.beginPath();
+      ctx.moveTo(0, ySign * 0.6);
+      ctx.quadraticCurveTo(3, ySign * (tipW * 0.82), 18, ySign * (tipW + 2.5));
+      ctx.lineTo(length, ySign * baseW);
+      ctx.lineTo(length, -ySign * 3.0);
+      ctx.lineTo(14, -ySign * 2.2);
+      ctx.quadraticCurveTo(2, -ySign * 1.6, 0, ySign * 0.6);
+      ctx.closePath();
+    }
+
+    // 1) Broad satin-brushed stainless steel tonal base (cool silver-slate gradient + deep specular trough!)
+    var sweepShift = clamp(0.30 + (s.sweepCenter + 0.82) * 0.34, 0.10, 0.86);
+    var bodyGrad = ctx.createLinearGradient(0, -ySign * 4, length * 0.68, ySign * baseW * 0.72);
+    if (isUpper) {
+      bodyGrad.addColorStop(0.00, '#5a687e');
+      bodyGrad.addColorStop(clamp(sweepShift - 0.22, 0.05, 0.55), '#1d2636');
+      bodyGrad.addColorStop(clamp(sweepShift - 0.04, 0.12, 0.72), '#bcc9dc');
+      bodyGrad.addColorStop(clamp(sweepShift + 0.09, 0.20, 0.84), '#7a8ba3');
+      bodyGrad.addColorStop(clamp(sweepShift + 0.22, 0.34, 0.94), '#253042');
+      bodyGrad.addColorStop(1.00, '#101724');
+    } else {
+      bodyGrad.addColorStop(0.00, '#445166');
+      bodyGrad.addColorStop(clamp(sweepShift - 0.16, 0.06, 0.60), '#151d2b');
+      bodyGrad.addColorStop(clamp(sweepShift + 0.04, 0.16, 0.80), '#93a3ba');
+      bodyGrad.addColorStop(clamp(sweepShift + 0.20, 0.30, 0.94), '#1c2636');
+      bodyGrad.addColorStop(1.00, '#0b111c');
+    }
+
+    traceBlade();
+    ctx.fillStyle = bodyGrad;
+    ctx.fill();
+
+    ctx.save();
+    traceBlade();
+    ctx.clip();
+
+    // Cross-sectional bevel shading (gives real 3D machined flat face vs angled outer/inner chamfers!)
+    var bevelGrad = ctx.createLinearGradient(0, -ySign * 3, 0, ySign * baseW * 0.65);
+    bevelGrad.addColorStop(0.00, 'rgba(236, 244, 255, 0.28)');
+    bevelGrad.addColorStop(0.14, 'rgba(10, 15, 26, 0.55)');
+    bevelGrad.addColorStop(0.32, 'rgba(195, 210, 232, 0.18)');
+    bevelGrad.addColorStop(0.76, 'rgba(18, 25, 38, 0.32)');
+    bevelGrad.addColorStop(0.88, 'rgba(6, 10, 18, 0.68)');
+    bevelGrad.addColorStop(1.00, 'rgba(244, 249, 255, 0.40)');
+    ctx.fillStyle = bevelGrad;
+    ctx.fillRect(0, -baseW - 10, length, baseW * 2 + 20);
+
+    // 2) Longitudinal brushed stainless-steel striations (拉丝钢)
+    ctx.globalAlpha = isUpper ? 0.62 : 0.48;
+    ctx.fillStyle = steelPattern;
+    ctx.fillRect(0, -baseW - 10, length, baseW * 2 + 20);
+    ctx.globalAlpha = 1.0;
+
+    // 3) Machined cross-knurling / grip serrations (crisp parallel ridges modeled directly on reference r3!)
+    var knurlStart = 128;
+    var knurlCount = 19;
+    var knurlPitch = 11.8;
+    for (var k = 0; k < knurlCount; k++) {
+      var kx = knurlStart + k * knurlPitch;
+      var kBright = 0.45 + 0.55 * Math.exp(-Math.pow((kx / 450 - sweepShift) / 0.38, 2));
+      // Deep angled machined groove trough
+      ctx.strokeStyle = 'rgba(6, 10, 18, 0.84)';
+      ctx.lineWidth = 3.4;
+      ctx.beginPath();
+      ctx.moveTo(kx - 2, -ySign * 4);
+      ctx.lineTo(kx + 9, ySign * (baseW * 0.62));
+      ctx.stroke();
+
+      // Razor-bright silver ridge lip catching studio light
+      ctx.strokeStyle = 'rgba(238, 245, 255, ' + (0.76 * kBright).toFixed(3) + ')';
+      ctx.lineWidth = 1.65;
+      ctx.beginPath();
+      ctx.moveTo(kx + 1.0, -ySign * 4);
+      ctx.lineTo(kx + 12.0, ySign * (baseW * 0.62));
+      ctx.stroke();
+    }
+
+    // 4) Crisp metallic warm orange bounce reflection near the tip (strictly clipped inside steel!)
+    var bounceAlpha = (0.28 + 0.36 * s.twContact) * s.sssStr;
+    var bounceGrad = ctx.createLinearGradient(0, 0, 155, ySign * 22);
+    bounceGrad.addColorStop(0.00, 'rgba(255, 134, 48, ' + (bounceAlpha * 0.92).toFixed(3) + ')');
+    bounceGrad.addColorStop(0.32, 'rgba(235, 84, 22, ' + (bounceAlpha * 0.52).toFixed(3) + ')');
+    bounceGrad.addColorStop(0.75, 'rgba(200, 58, 14, ' + (bounceAlpha * 0.14).toFixed(3) + ')');
+    bounceGrad.addColorStop(1.00, 'rgba(180, 48, 12, 0)');
+    ctx.fillStyle = bounceGrad;
+    ctx.fillRect(0, -baseW, 175, baseW * 2);
+
+    // 5) TWO razor-sharp continuous narrow white-card specular ribbons (两条窄白反光板高光!)
+    // White Card Ribbon #1 — outer chamfer bevel
+    var rib1 = ctx.createLinearGradient(0, 0, length * 0.82, 0);
+    rib1.addColorStop(0.00, 'rgba(248, 252, 255, 0.95)');
+    rib1.addColorStop(clamp(sweepShift, 0.12, 0.85), 'rgba(255, 255, 255, 1.00)');
+    rib1.addColorStop(0.88, 'rgba(220, 232, 250, 0.78)');
+    rib1.addColorStop(1.00, 'rgba(186, 204, 230, 0.42)');
+    ctx.strokeStyle = rib1;
+    ctx.lineWidth = isUpper ? 4.2 : 3.2;
+    ctx.beginPath();
+    ctx.moveTo(2, ySign * 1.4);
+    ctx.quadraticCurveTo(6, ySign * (tipW * 0.84), 19, ySign * (tipW + 1.5));
+    ctx.lineTo(length, ySign * (baseW - 2.0));
+    ctx.stroke();
+
+    // Crisp dark contrast strip right inside outer chamfer
+    ctx.strokeStyle = 'rgba(5, 9, 17, 0.82)';
+    ctx.lineWidth = 3.2;
+    ctx.beginPath();
+    ctx.moveTo(16, ySign * (tipW - 1.5));
+    ctx.lineTo(length, ySign * (baseW - 7.8));
+    ctx.stroke();
+
+    // White Card Ribbon #2 — inner jaw precision chamfer
+    var rib2 = ctx.createLinearGradient(0, 0, length * 0.78, 0);
+    rib2.addColorStop(0.00, 'rgba(242, 248, 255, 0.94)');
+    rib2.addColorStop(clamp(sweepShift + 0.08, 0.18, 0.90), 'rgba(255, 255, 255, 0.98)');
+    rib2.addColorStop(1.00, 'rgba(180, 198, 226, 0.48)');
+    ctx.strokeStyle = rib2;
+    ctx.lineWidth = isUpper ? 2.6 : 2.8;
+    ctx.beginPath();
+    ctx.moveTo(2, -ySign * 0.8);
+    ctx.lineTo(length, -ySign * 1.6);
+    ctx.stroke();
+
+    ctx.restore(); // end blade clip
+
+    // Crisp micro hairline metallic rim
+    ctx.strokeStyle = 'rgba(244, 249, 255, 0.56)';
+    ctx.lineWidth = 0.9;
+    traceBlade();
+    ctx.stroke();
+
+    ctx.restore();
+  }
+
+  function drawTweezers(s) {
+    var tipX = BUTTON_R * Math.cos(0.45) + s.twShiftX;
+    var tipY = BUTTON_R * Math.sin(0.45) + s.twShiftY;
+
+    var baseAng = 0.61;
+    var spreadRad = s.twJawOpen * 0.0021;
+    var jawGap = 2.8 + s.twJawOpen * 0.68;
+
+    ctx.save();
+    ctx.translate(tipX, tipY);
+    ctx.rotate(baseAng);
+
+    // Soft studio drop shadow of tweezers onto uniform cloth (fast multi-pass, no expensive filter blur!)
+    if (s.fabricLight > 0.05) {
+      ctx.save();
+      ctx.translate(22, 34);
+      var shA = 0.24 * s.fabricLight;
+      ctx.fillStyle = 'rgba(2, 6, 14, ' + (shA * 0.5).toFixed(3) + ')';
+      ctx.beginPath();
+      ctx.moveTo(2, -16);
+      ctx.lineTo(1080, -82);
+      ctx.lineTo(1080, 92);
+      ctx.lineTo(2, 24);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.fillStyle = 'rgba(2, 6, 14, ' + shA.toFixed(3) + ')';
+      ctx.beginPath();
+      ctx.moveTo(6, -8);
+      ctx.lineTo(1080, -64);
+      ctx.lineTo(1080, 72);
+      ctx.lineTo(6, 16);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // Lower jaw (substantial precision steel arm)
+    ctx.save();
+    ctx.translate(5, jawGap * 0.55);
+    ctx.rotate(spreadRad * 0.72 + 0.022);
+    drawTweezerBlade(1160, 10.5, 48, false, s, false);
+    ctx.restore();
+
+    // Precision dark air channel between the two jaws
+    ctx.save();
+    ctx.fillStyle = 'rgba(4, 7, 15, 0.70)';
+    ctx.beginPath();
+    ctx.moveTo(12, -1.5);
+    ctx.lineTo(1160, -8 - s.twJawOpen * 0.35);
+    ctx.lineTo(1160, 10 + s.twJawOpen * 0.45);
+    ctx.lineTo(12, 3.5);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+
+    // Upper jaw (foreground hero brushed steel arm)
+    ctx.save();
+    ctx.translate(0, -jawGap * 0.55);
+    ctx.rotate(-spreadRad * 0.72 - 0.018);
+    drawTweezerBlade(1160, 11.8, 52, true, s, true);
+    ctx.restore();
+
+    // Subtle crisp metallic highlight right at the ground contact corner (not a blurry blob!)
+    if (s.twContact > 0.1) {
+      var spark = ctx.createRadialGradient(1.5, -1.5, 0.3, 1.5, -1.5, 6.5);
+      spark.addColorStop(0, 'rgba(255, 252, 245, ' + (0.85 * s.twContact).toFixed(3) + ')');
+      spark.addColorStop(0.55, 'rgba(255, 212, 168, ' + (0.28 * s.twContact).toFixed(3) + ')');
+      spark.addColorStop(1, 'rgba(255, 190, 130, 0)');
+      ctx.fillStyle = spark;
+      ctx.beginPath();
+      ctx.arc(1.5, -1.5, 6.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    ctx.restore();
+  }
+
+  // --- 12. Optical Finishing (Studio Vignette + Fine Medium-Format Grain) ---
+  function drawOpticalFinish() {
+    var vig = ctx.createRadialGradient(W * 0.5, H * 0.46, W * 0.34, W * 0.5, H * 0.5, H * 0.76);
+    vig.addColorStop(0.0, 'rgba(0, 0, 0, 0)');
+    vig.addColorStop(0.75, 'rgba(4, 10, 20, 0.14)');
+    vig.addColorStop(1.0, 'rgba(3, 7, 15, 0.40)');
+    ctx.fillStyle = vig;
+    ctx.fillRect(0, 0, W, H);
+
+    ctx.save();
+    ctx.globalAlpha = 0.036;
+    ctx.globalCompositeOperation = 'overlay';
+    ctx.fillStyle = grainPattern;
+    ctx.fillRect(0, 0, W, H);
+    ctx.restore();
+  }
+
+  // --- Interaction & Playback Controller ---
+  var isPaused = false;
+  var elapsed = 0;
+  var lastTs = null;
+  var pointerTarget = { x: 0, y: 0 };
+  var pointerCur = { x: 0, y: 0 };
+
+  function syncPauseUI() {
+    document.body.classList.toggle('paused', isPaused);
+    if (playBtn) {
+      playBtn.classList.toggle('paused', isPaused);
+      playBtn.setAttribute('data-paused', isPaused ? 'true' : 'false');
+      var lab = isPaused ? '继续播放' : '暂停';
+      playBtn.setAttribute('aria-label', lab);
+      playBtn.title = lab + ' (Space)';
+    }
+  }
+
+  if (playBtn) {
+    playBtn.addEventListener('click', function () {
+      isPaused = !isPaused;
+      if (!isPaused) lastTs = performance.now();
+      syncPauseUI();
+    });
+  }
+
+  window.addEventListener('keydown', function (e) {
+    if (e.code === 'Space') {
+      e.preventDefault();
+      isPaused = !isPaused;
+      if (!isPaused) lastTs = performance.now();
+      syncPauseUI();
+    }
+  });
+
+  canvas.addEventListener('pointermove', function (e) {
+    var rect = canvas.getBoundingClientRect();
+    var nx = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+    var ny = ((e.clientY - rect.top) / rect.height) * 2 - 1;
+    pointerTarget.x = clamp(nx, -1, 1);
+    pointerTarget.y = clamp(ny, -1, 1);
+  });
+
+  canvas.addEventListener('pointerleave', function () {
+    pointerTarget.x = 0;
+    pointerTarget.y = 0;
+  });
+
+  function renderFrame(tSec) {
+    var s = computeState(tSec, pointerCur);
+
+    shadeButton(s);
+    drawBackdrop(s);
+
+    ctx.save();
+    ctx.translate(W * 0.5 + s.camX, H * 0.5 + s.camY);
+    ctx.scale(s.camZoom, s.camZoom);
+    ctx.rotate(s.camRot);
+
+    drawUniformPlacket(s);
+    drawHeroButton(s);
+    drawTweezers(s);
+
+    ctx.restore();
+
+    drawOpticalFinish();
+  }
+
+  function tick(now) {
+    if (lastTs === null) lastTs = now;
+    var dt = Math.max(0, Math.min(0.1, (now - lastTs) / 1000));
+    lastTs = now;
+
+    if (!isPaused) {
+      elapsed += dt;
+    }
+
+    pointerCur.x += (pointerTarget.x - pointerCur.x) * 0.08;
+    pointerCur.y += (pointerTarget.y - pointerCur.y) * 0.08;
+
+    renderFrame(elapsed);
+    window.requestAnimationFrame(tick);
+  }
+
+  renderFrame(0);
+  window.requestAnimationFrame(tick);
+})();
+</script>
+</body>
+</html>

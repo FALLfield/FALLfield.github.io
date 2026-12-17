@@ -1,0 +1,1313 @@
+<!doctype html>
+<html lang="zh-CN" data-reduced-motion-t="0.5">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>FA-116 · 三排方块拼出一块路牌</title>
+  <style>
+*, *::before, *::after {
+  box-sizing: border-box;
+}
+
+html, body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #121716;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+#stage {
+  display: block;
+  width: min(100vw, 56.25vh);
+  height: min(100vh, 177.7778vw);
+  max-width: 100vw;
+  max-height: 100vh;
+  background: #1a211f;
+  box-shadow: 0 24px 80px rgba(0, 0, 0, 0.55);
+}
+</style>
+  <script>
+/* FallArt 约定：URL 参数 ?t=<秒> 跳到该时间点并暂停；?t= 不带值或没有该参数时正常播放。
+   做法：接管 performance.now 与 requestAnimationFrame，用虚拟时钟从 0 快进到 t（不改 demo 自身逻辑）。 */
+(function () {
+  var q = new URLSearchParams(location.search);
+  if (!q.has('t')) return;
+  var raw = (q.get('t') || '').trim();
+  if (raw === '') return;
+  var target = parseFloat(raw);
+  if (!isFinite(target) || target < 0) return;
+  var STEP = 1000 / 30, targetMs = target * 1000;
+  var vnow = 0, frozen = false, cbs = new Map(), nextId = 1;
+  var nativeRAF = window.requestAnimationFrame.bind(window);
+  performance.now = function () { return vnow; };
+  if (window.Date) { var base = Date.now(); Date.now = function () { return base + vnow; }; }
+  window.requestAnimationFrame = function (cb) { var id = nextId++; cbs.set(id, cb); return id; };
+  window.cancelAnimationFrame = function (id) { cbs.delete(id); };
+  function runFrame() { var list = Array.from(cbs.values()); cbs.clear(); list.forEach(function (cb) { try { cb(vnow); } catch (e) { console.error(e); } }); }
+  function advance() {
+    if (vnow >= targetMs) { frozen = true; runFrame(); return; }
+    vnow = Math.min(targetMs, vnow + STEP);
+    runFrame();
+    setTimeout(advance, 0);
+  }
+  function start() { setTimeout(advance, 0); }
+  if (document.readyState === 'complete') start(); else window.addEventListener('load', start);
+})();
+</script>
+  <script>
+/* FallArt 约定：响应 prefers-reduced-motion。
+   系统开启「减弱动效」时：demo 停在代表帧（data-reduced-motion-t，默认 6 秒）并暂停；未开启时不改变 demo 行为。
+   做法与 seek.js 相同：接管 performance.now / requestAnimationFrame，用虚拟时钟从 0 快进到代表帧后冻结。
+   若 URL 带 ?t=<秒>（seek.js 接管），本脚本不介入。 */
+(function () {
+  var q = new URLSearchParams(location.search);
+  if (q.has('t') && (q.get('t') || '').trim() !== '') return;
+  var mq = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+  if (!mq || !mq.matches) return;
+  var attr = document.documentElement.getAttribute('data-reduced-motion-t');
+  var target = parseFloat(attr);
+  if (!isFinite(target) || target < 0) target = 6;
+  var STEP = 1000 / 30, targetMs = target * 1000;
+  var vnow = 0, cbs = new Map(), nextId = 1;
+  performance.now = function () { return vnow; };
+  window.requestAnimationFrame = function (cb) { var id = nextId++; cbs.set(id, cb); return id; };
+  window.cancelAnimationFrame = function (id) { cbs.delete(id); };
+  function runFrame() { var list = Array.from(cbs.values()); cbs.clear(); list.forEach(function (cb) { try { cb(vnow); } catch (e) { console.error(e); } }); }
+  function markPausedUI() {
+    // 统一把播放控件显示成暂停态（各 demo 的控件写法不同，这里按常见约定逐一设置）
+    try {
+      document.body.classList.add('paused');
+      var btns = document.querySelectorAll('#play, #playback, .play-toggle');
+      btns.forEach(function (b) {
+        b.classList.add('paused');
+        b.setAttribute('data-paused', 'true');
+        var zh = /[\u4e00-\u9fff]/.test(b.getAttribute('aria-label') || '');
+        var lab = zh ? '继续播放' : 'Play';
+        b.setAttribute('aria-label', lab); b.title = lab;
+      });
+      document.querySelectorAll('#status, .status, #live-label, #play-label').forEach(function (el) {
+        el.setAttribute('data-paused', '');
+        var leaf = el.children.length ? el.lastElementChild : el;
+        var t = (leaf.textContent || '').trim();
+        if (/^(Playing|Live|PLAYING)$/i.test(t)) leaf.textContent = 'Paused';
+        else if (/^(Pause|PAUSE)$/.test(t)) leaf.textContent = 'Still';
+      });
+    } catch (e) { console.error(e); }
+  }
+  function advance() {
+    if (vnow >= targetMs) { runFrame(); document.documentElement.setAttribute('data-reduced-motion', 'frozen'); markPausedUI(); return; }
+    vnow = Math.min(targetMs, vnow + STEP);
+    runFrame();
+    setTimeout(advance, 0);
+  }
+  function start() { setTimeout(advance, 0); }
+  if (document.readyState === 'complete') start(); else window.addEventListener('load', start);
+})();
+</script>
+</head>
+<body>
+  <canvas id="stage" width="1080" height="1920" aria-label="三排立体模块化树脂方块门牌《排练室》。木纹建筑走廊与青绿扶手灯带外围环境中，悬挂在黑色金属支架上的深墨绿圆角方块用暖杏色自画笔画拼出巨幅汉字静；镜头靠近后上两排依次立体翻面至空白素面，末段下排翻出小一号精致整字可以进来并透出微暖门缝光。"></canvas>
+  <script>
+(function () {
+  'use strict';
+
+  var canvas = document.getElementById('stage');
+  var ctx = canvas.getContext('2d');
+  var W = 1080;
+  var H = 1920;
+  var DURATION = 10.0;
+
+  // ---------------------------------------------------------------------------
+  // Math & 3D Perspective Camera Helpers
+  // ---------------------------------------------------------------------------
+  function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }
+  function lerp(a, b, t) { return a + (b - a) * t; }
+  function smoothstep(a, b, x) {
+    var t = clamp((x - a) / (b - a), 0, 1);
+    return t * t * (3 - 2 * t);
+  }
+  function smootherstep(a, b, x) {
+    var t = clamp((x - a) / (b - a), 0, 1);
+    return t * t * t * (t * (t * 6 - 15) + 10);
+  }
+  // Mechanical flip easing with smooth mid-travel & crisp magnetic detent overshoot
+  function easeFlipDetent(u) {
+    if (u <= 0) return 0;
+    if (u >= 1) return 1;
+    if (u < 0.85) {
+      var p = u / 0.85;
+      var s = 0.5 - 0.5 * Math.cos(p * Math.PI);
+      return s * 1.024;
+    }
+    var q = (u - 0.85) / 0.15;
+    return 1.0 + 0.024 * Math.cos(q * Math.PI * 1.5) * (1 - q);
+  }
+
+  function vAdd(a, b) { return [a[0] + b[0], a[1] + b[1], a[2] + b[2]]; }
+  function vSub(a, b) { return [a[0] - b[0], a[1] - b[1], a[2] - b[2]]; }
+  function vScale(a, s) { return [a[0] * s, a[1] * s, a[2] * s]; }
+  function vDot(a, b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
+  function vCross(a, b) {
+    return [
+      a[1] * b[2] - a[2] * b[1],
+      a[2] * b[0] - a[0] * b[2],
+      a[0] * b[1] - a[1] * b[0]
+    ];
+  }
+  function vNorm(a) {
+    var l = Math.hypot(a[0], a[1], a[2]) || 1;
+    return [a[0] / l, a[1] / l, a[2] / l];
+  }
+
+  function makeCamera(pos, target, fl) {
+    var fwd = vNorm(vSub(target, pos));
+    var right = vNorm(vCross(fwd, [0, 1, 0]));
+    var up = vCross(right, fwd);
+    return {
+      pos: pos,
+      fwd: fwd,
+      right: right,
+      up: up,
+      fl: fl,
+      cx: W * 0.5,
+      cy: H * 0.5
+    };
+  }
+
+  function project(cam, p) {
+    var d = vSub(p, cam.pos);
+    var x = vDot(d, cam.right);
+    var y = vDot(d, cam.up);
+    var z = vDot(d, cam.fwd);
+    var safeZ = z < 0.08 ? 0.08 : z;
+    var s = cam.fl / safeZ;
+    return {
+      x: cam.cx + x * s,
+      y: cam.cy - y * s,
+      z: z,
+      s: s
+    };
+  }
+
+  function rgb(r, g, b, a) {
+    var rr = clamp(Math.round(r), 0, 255);
+    var gg = clamp(Math.round(g), 0, 255);
+    var bb = clamp(Math.round(b), 0, 255);
+    return a === undefined ? 'rgb(' + rr + ',' + gg + ',' + bb + ')' : 'rgba(' + rr + ',' + gg + ',' + bb + ',' + a.toFixed(3) + ')';
+  }
+
+  function mixRgb(c1, c2, t) {
+    return [lerp(c1[0], c2[0], t), lerp(c1[1], c2[1], t), lerp(c1[2], c2[2], t)];
+  }
+
+  function drawPoly2D(pts, fillStyle, strokeStyle, lineWidth) {
+    if (pts.length < 3) return;
+    ctx.beginPath();
+    ctx.moveTo(pts[0].x, pts[0].y);
+    for (var i = 1; i < pts.length; i++) {
+      ctx.lineTo(pts[i].x, pts[i].y);
+    }
+    ctx.closePath();
+    if (fillStyle) {
+      ctx.fillStyle = fillStyle;
+      ctx.fill();
+    }
+    if (strokeStyle) {
+      ctx.strokeStyle = strokeStyle;
+      ctx.lineWidth = lineWidth || 1;
+      ctx.stroke();
+    }
+  }
+
+  function drawQuad3D(cam, p0, p1, p2, p3, fillStyle, strokeStyle, lineWidth) {
+    var a = project(cam, p0);
+    var b = project(cam, p1);
+    var c = project(cam, p2);
+    var d = project(cam, p3);
+    if (a.z <= 0.1 && b.z <= 0.1 && c.z <= 0.1 && d.z <= 0.1) return;
+    drawPoly2D([a, b, c, d], fillStyle, strokeStyle, lineWidth);
+  }
+
+  function strokeLine3D(cam, p0, p1, strokeStyle, lineWidth) {
+    var a = project(cam, p0);
+    var b = project(cam, p1);
+    if (a.z <= 0.1 && b.z <= 0.1) return;
+    ctx.beginPath();
+    ctx.moveTo(a.x, a.y);
+    ctx.lineTo(b.x, b.y);
+    ctx.strokeStyle = strokeStyle;
+    ctx.lineWidth = lineWidth;
+    ctx.stroke();
+  }
+
+  // ---------------------------------------------------------------------------
+  // 2D Geometry & Sutherland-Hodgman Polygon Clipping (for exact tile slicing)
+  // ---------------------------------------------------------------------------
+  function makeRectPoly(x1, y1, x2, y2) {
+    return [[x1, y1], [x2, y1], [x2, y2], [x1, y2]];
+  }
+
+  function makeThickSegment(x1, y1, x2, y2, thickness, capExtend) {
+    var dx = x2 - x1;
+    var dy = y2 - y1;
+    var len = Math.hypot(dx, dy) || 1;
+    var ux = dx / len;
+    var uy = dy / len;
+    var nx = -uy * (thickness * 0.5);
+    var ny = ux * (thickness * 0.5);
+    var ext = capExtend || 0;
+    var ax = x1 - ux * ext;
+    var ay = y1 - uy * ext;
+    var bx = x2 + ux * ext;
+    var by = y2 + uy * ext;
+    return [
+      [ax + nx, ay + ny],
+      [bx + nx, by + ny],
+      [bx - nx, by - ny],
+      [ax - nx, ay - ny]
+    ];
+  }
+
+  function clipEdge(poly, insideFn, intersectFn) {
+    if (!poly.length) return [];
+    var out = [];
+    var prev = poly[poly.length - 1];
+    var prevIn = insideFn(prev);
+    for (var i = 0; i < poly.length; i++) {
+      var curr = poly[i];
+      var currIn = insideFn(curr);
+      if (currIn) {
+        if (!prevIn) out.push(intersectFn(prev, curr));
+        out.push(curr);
+      } else if (prevIn) {
+        out.push(intersectFn(prev, curr));
+      }
+      prev = curr;
+      prevIn = currIn;
+    }
+    return out;
+  }
+
+  function clipPolyToRect(poly, xmin, xmax, ymin, ymax) {
+    var p = poly;
+    p = clipEdge(p,
+      function (pt) { return pt[0] >= xmin; },
+      function (a, b) {
+        var t = (xmin - a[0]) / ((b[0] - a[0]) || 1e-9);
+        return [xmin, a[1] + t * (b[1] - a[1])];
+      }
+    );
+    p = clipEdge(p,
+      function (pt) { return pt[0] <= xmax; },
+      function (a, b) {
+        var t = (xmax - a[0]) / ((b[0] - a[0]) || 1e-9);
+        return [xmax, a[1] + t * (b[1] - a[1])];
+      }
+    );
+    p = clipEdge(p,
+      function (pt) { return pt[1] >= ymin; },
+      function (a, b) {
+        var t = (ymin - a[1]) / ((b[1] - a[1]) || 1e-9);
+        return [a[0] + t * (b[0] - a[0]), ymin];
+      }
+    );
+    p = clipEdge(p,
+      function (pt) { return pt[1] <= ymax; },
+      function (a, b) {
+        var t = (ymax - a[1]) / ((b[1] - a[1]) || 1e-9);
+        return [a[0] + t * (b[0] - a[0]), ymax];
+      }
+    );
+    return p;
+  }
+
+  // Smooth rounded rectangle contour in local (u, v) in [-hw, hw] x [-hh, hh]
+  function makeRoundedContour(hw, hh, r, arcSteps) {
+    var pts = [];
+    var corners = [
+      { cx: hw - r, cy: hh - r, a0: 0, a1: Math.PI * 0.5 },
+      { cx: -hw + r, cy: hh - r, a0: Math.PI * 0.5, a1: Math.PI },
+      { cx: -hw + r, cy: -hh + r, a0: Math.PI, a1: Math.PI * 1.5 },
+      { cx: hw - r, cy: -hh + r, a0: Math.PI * 1.5, a1: Math.PI * 2 }
+    ];
+    for (var i = 0; i < 4; i++) {
+      var c = corners[i];
+      for (var k = 0; k <= arcSteps; k++) {
+        var a = c.a0 + (c.a1 - c.a0) * (k / arcSteps);
+        pts.push([c.cx + Math.cos(a) * r, c.cy + Math.sin(a) * r]);
+      }
+    }
+    return pts;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Modular Glyph Definitions (100% custom self-drawn architectural strokes)
+  // ---------------------------------------------------------------------------
+  // 「静」 in global sign coordinates x in [0, 4], y in [0, 3] (top=0, bottom=3).
+  // Seams are at x = 1, 2, 3 and y = 1, 2.
+  // - 青 (cols 0..1) centered tightly at x = 1.12 (both 龶 and 月 share centerline 1.12!)
+  // - 争 (cols 2..3) tucked close across x = 2.0 so 青 + 争 lock as ONE unified 「静」
+  // - All horizontal bars sit strictly away from y = 1.0 and y = 2.0 (zero swallowed strokes!)
+  // - All vertical stems sit strictly away from x = 1.0, 2.0, 3.0!
+  var JING_STROKES = (function () {
+    var s = [];
+    // === Left radical 「青」 (x: 0.20 .. 1.96, centerline x = 1.12) ===
+    // 1. Top bar 1 of 龶 (Row 0, y = 0.37)
+    s.push(makeRectPoly(0.36, 0.29, 1.88, 0.455));
+    // 2. Top bar 2 of 龶 (Row 0, y = 0.70)
+    s.push(makeRectPoly(0.46, 0.625, 1.79, 0.775));
+    // 3. Central vertical stem of 龶 (Col 1, x = 1.12, cleanly clear of x = 1.0 seam)
+    s.push(makeRectPoly(1.045, 0.13, 1.215, 1.22));
+    // 4. Wide 3rd base bar of 龶 (Row 1, y = 1.19, cleanly below y = 1.0 seam)
+    s.push(makeRectPoly(0.20, 1.11, 1.96, 1.275));
+    // 5. 月 left vertical stem (Col 0, x = 0.56) + graceful architectural lower-left sweep
+    s.push(makeRectPoly(0.475, 1.46, 0.645, 2.38));
+    s.push(makeThickSegment(0.56, 2.34, 0.46, 2.66, 0.17, 0.01));
+    s.push(makeThickSegment(0.46, 2.64, 0.31, 2.86, 0.165, 0.01));
+    // 6. 月 top horizontal bar (Row 1, y = 1.53)
+    s.push(makeRectPoly(0.475, 1.455, 1.76, 1.605));
+    // 7. 月 right vertical stem (Col 1, x = 1.68) + crisp inward hook
+    s.push(makeRectPoly(1.595, 1.455, 1.765, 2.85));
+    s.push(makeThickSegment(1.67, 2.79, 1.38, 2.67, 0.15, 0.01));
+    // 8. 月 inner horizontal 1 (Row 1, y = 1.81, clear above y = 2.0 seam)
+    s.push(makeRectPoly(0.56, 1.745, 1.67, 1.88));
+    // 9. 月 inner horizontal 2 (Row 2, y = 2.27, clear below y = 2.0 seam)
+    s.push(makeRectPoly(0.56, 2.20, 1.67, 2.34));
+
+    // === Right radical 「争」 (x: 2.04 .. 3.84) ===
+    // 1. ⺈ left sweeping diagonal 丿 (Col 2, Row 0)
+    s.push(makeThickSegment(2.77, 0.14, 2.13, 0.85, 0.17, 0.015));
+    // 2. ⺈ top horizontal of 乛 (Row 0, y = 0.34, crossing x = 3.0 cleanly)
+    s.push(makeRectPoly(2.58, 0.26, 3.56, 0.42));
+    // 3. ⺈ diagonal fold of 乛 cleanly inside Col 3 (no orphan dot in Col 2!)
+    s.push(makeThickSegment(3.52, 0.32, 3.08, 0.86, 0.17, 0.015));
+    // 4. 彐 top bar (Row 1, y = 1.19, aligns horizontally with 青's 3rd bar, clear of y = 1.0)
+    s.push(makeRectPoly(2.20, 1.11, 3.59, 1.275));
+    // 5. 彐 signature longest middle cross-bar (Row 1, y = 1.73, bold & clear of y = 1.0 & 2.0!)
+    s.push(makeRectPoly(2.04, 1.645, 3.84, 1.815));
+    // 6. 彐 bottom bar (Row 2, y = 2.30, evenly spaced from 1.19 & 1.73, clear of y = 2.0!)
+    s.push(makeRectPoly(2.20, 2.22, 3.59, 2.38));
+    // 7. 彐 right closing vertical (Col 3, x = 3.50, crossing y = 2.0 orthogonally)
+    s.push(makeRectPoly(3.415, 1.11, 3.59, 2.38));
+    // 8. 争 central vertical hook 亅 (Col 2, x = 2.83, clear of x = 3.0 seam)
+    s.push(makeRectPoly(2.745, 1.14, 2.915, 2.86));
+    s.push(makeThickSegment(2.82, 2.80, 2.43, 2.66, 0.155, 0.01));
+    return s;
+  })();
+
+  // Pre-clip 「静」 strokes to each of the 12 tiles (c in 0..3, r in 0..2).
+  // Tight clip pad keeps the dark gap across seams super crisp like r2.jpg!
+  var TILE_CLIP_PAD = 0.038;
+  var JING_TILE_POLYS = [];
+  (function buildJingTilePolys() {
+    for (var r = 0; r < 3; r++) {
+      JING_TILE_POLYS[r] = [];
+      for (var c = 0; c < 4; c++) {
+        var xmin = c + TILE_CLIP_PAD;
+        var xmax = c + 1 - TILE_CLIP_PAD;
+        var ymin = r + TILE_CLIP_PAD;
+        var ymax = r + 1 - TILE_CLIP_PAD;
+        var list = [];
+        for (var i = 0; i < JING_STROKES.length; i++) {
+          var clipped = clipPolyToRect(JING_STROKES[i], xmin, xmax, ymin, ymax);
+          if (clipped.length >= 3) {
+            var loc = [];
+            for (var k = 0; k < clipped.length; k++) {
+              var gx = clipped[k][0] - c;
+              var gy = clipped[k][1] - r;
+              var u = (gx - 0.5) / (0.5 - TILE_CLIP_PAD);
+              var v = (0.5 - gy) / (0.5 - TILE_CLIP_PAD);
+              loc.push([u, v]);
+            }
+            list.push(loc);
+          }
+        }
+        JING_TILE_POLYS[r][c] = list;
+      }
+    }
+  })();
+
+  // Small refined whole characters 「可」「以」「进」「来」 on Row 2 back faces
+  function toLocalCharPolys(polys01) {
+    var out = [];
+    for (var i = 0; i < polys01.length; i++) {
+      var p = polys01[i];
+      var loc = [];
+      for (var k = 0; k < p.length; k++) {
+        loc.push([p[k][0] * 2 - 1, (1 - p[k][1]) * 2 - 1]);
+      }
+      out.push(loc);
+    }
+    return out;
+  }
+
+  var BOTTOM_CHARS = (function () {
+    var sw = 0.066;
+
+    // 「可」
+    var ke = [
+      makeThickSegment(0.20, 0.26, 0.81, 0.26, sw, 0.005),
+      makeThickSegment(0.70, 0.25, 0.70, 0.77, sw, 0.005),
+      makeThickSegment(0.70, 0.76, 0.57, 0.715, sw * 0.9, 0.004),
+      makeThickSegment(0.28, 0.43, 0.54, 0.43, sw * 0.88, 0.004),
+      makeThickSegment(0.28, 0.64, 0.54, 0.64, sw * 0.88, 0.004),
+      makeThickSegment(0.28, 0.42, 0.28, 0.66, sw * 0.88, 0.004),
+      makeThickSegment(0.53, 0.42, 0.53, 0.66, sw * 0.88, 0.004)
+    ];
+
+    // 「以」
+    var yi = [
+      makeThickSegment(0.28, 0.25, 0.28, 0.70, sw, 0.005),
+      makeThickSegment(0.255, 0.70, 0.49, 0.58, sw * 0.92, 0.004),
+      makeThickSegment(0.41, 0.34, 0.50, 0.47, sw * 0.92, 0.004),
+      makeThickSegment(0.71, 0.23, 0.66, 0.51, sw, 0.005),
+      makeThickSegment(0.665, 0.49, 0.44, 0.77, sw, 0.006),
+      makeThickSegment(0.62, 0.56, 0.80, 0.76, sw * 0.94, 0.005)
+    ];
+
+    // 「进」
+    var jin = [
+      makeThickSegment(0.45, 0.36, 0.79, 0.36, sw * 0.9, 0.004),
+      makeThickSegment(0.42, 0.52, 0.82, 0.52, sw * 0.9, 0.004),
+      makeThickSegment(0.54, 0.23, 0.54, 0.54, sw * 0.9, 0.004),
+      makeThickSegment(0.54, 0.53, 0.48, 0.67, sw * 0.88, 0.004),
+      makeThickSegment(0.69, 0.22, 0.69, 0.67, sw * 0.9, 0.004),
+      makeThickSegment(0.23, 0.25, 0.33, 0.34, sw * 0.92, 0.004),
+      makeThickSegment(0.20, 0.47, 0.33, 0.47, sw * 0.88, 0.004),
+      makeThickSegment(0.32, 0.46, 0.32, 0.66, sw * 0.88, 0.004),
+      makeThickSegment(0.19, 0.72, 0.33, 0.665, sw * 0.88, 0.004),
+      makeThickSegment(0.31, 0.67, 0.55, 0.765, sw * 0.92, 0.005),
+      makeThickSegment(0.54, 0.765, 0.82, 0.765, sw * 0.94, 0.005)
+    ];
+
+    // 「来」
+    var lai = [
+      makeThickSegment(0.27, 0.32, 0.73, 0.32, sw * 0.9, 0.004),
+      makeThickSegment(0.30, 0.39, 0.38, 0.49, sw * 0.86, 0.003),
+      makeThickSegment(0.70, 0.38, 0.62, 0.49, sw * 0.86, 0.003),
+      makeThickSegment(0.20, 0.53, 0.80, 0.53, sw * 0.92, 0.005),
+      makeThickSegment(0.50, 0.20, 0.50, 0.80, sw, 0.005),
+      makeThickSegment(0.49, 0.54, 0.21, 0.77, sw * 0.92, 0.005),
+      makeThickSegment(0.51, 0.54, 0.79, 0.77, sw * 0.92, 0.005)
+    ];
+
+    return [
+      toLocalCharPolys(ke),
+      toLocalCharPolys(yi),
+      toLocalCharPolys(jin),
+      toLocalCharPolys(lai)
+    ];
+  })();
+
+  // ---------------------------------------------------------------------------
+  // Procedural Film Grain Pattern (lightweight, cached once)
+  // ---------------------------------------------------------------------------
+  var grainCanvas = document.createElement('canvas');
+  grainCanvas.width = 180;
+  grainCanvas.height = 180;
+  (function buildGrain() {
+    var gctx = grainCanvas.getContext('2d');
+    var img = gctx.createImageData(180, 180);
+    var d = img.data;
+    var seed = 116429;
+    for (var i = 0; i < d.length; i += 4) {
+      seed = (seed * 1664525 + 1013904223) >>> 0;
+      var v = (seed >>> 24) & 255;
+      d[i] = v;
+      d[i + 1] = v;
+      d[i + 2] = v;
+      d[i + 3] = 15;
+    }
+    gctx.putImageData(img, 0, 0);
+  })();
+  var grainPattern = ctx.createPattern(grainCanvas, 'repeat');
+
+  // ---------------------------------------------------------------------------
+  // 3D Architectural Corridor Renderer
+  // ---------------------------------------------------------------------------
+  function drawCorridor(cam, doorOpen, chordShimmer) {
+    var X_L = -4.05;
+    var X_R = 4.15;
+    var Y_F = -4.15;
+    var Y_C = 4.45;
+    var Z_BACK = -5.6;
+    var Z_FRONT = 10.8;
+
+    ctx.fillStyle = '#D5D2CA';
+    ctx.fillRect(0, 0, W, H);
+
+    // 1. Acoustic Linear Slatted Ceiling (y = Y_C) — fine r2.jpg rhythm
+    drawQuad3D(cam,
+      [X_L, Y_C, Z_BACK], [X_R, Y_C, Z_BACK],
+      [X_R, Y_C, Z_FRONT], [X_L, Y_C, Z_FRONT],
+      '#E2E0DA'
+    );
+    for (var sz = Z_BACK; sz < Z_FRONT; sz += 0.26) {
+      var depthFade = clamp((sz - Z_BACK) / (Z_FRONT - Z_BACK), 0, 1);
+      var slatTone = lerp(214, 234, depthFade);
+      var gapTone = lerp(148, 170, depthFade);
+      drawQuad3D(cam,
+        [X_L, Y_C - 0.002, sz], [X_R, Y_C - 0.002, sz],
+        [X_R, Y_C - 0.002, sz + 0.068], [X_L, Y_C - 0.002, sz + 0.068],
+        rgb(gapTone, gapTone - 2, gapTone - 5)
+      );
+      drawQuad3D(cam,
+        [X_L, Y_C - 0.004, sz + 0.068], [X_R, Y_C - 0.004, sz + 0.068],
+        [X_R, Y_C - 0.004, sz + 0.25], [X_L, Y_C - 0.004, sz + 0.25],
+        rgb(slatTone, slatTone - 1, slatTone - 4)
+      );
+    }
+    // Soft overhead architectural daylight wash (replaces stark hard white strip)
+    var ceilMid = project(cam, [0.1, Y_C, 0.8]);
+    var cGlow = ctx.createRadialGradient(ceilMid.x, ceilMid.y, 40, ceilMid.x, ceilMid.y, 680);
+    cGlow.addColorStop(0, 'rgba(255, 254, 249, 0.34)');
+    cGlow.addColorStop(0.55, 'rgba(248, 247, 242, 0.12)');
+    cGlow.addColorStop(1, 'rgba(240, 238, 232, 0)');
+    ctx.fillStyle = cGlow;
+    ctx.fillRect(0, 0, W, H * 0.45);
+
+    // 2. Pale Limestone Architectural Floor (y = Y_F)
+    drawQuad3D(cam,
+      [X_L, Y_F, Z_BACK], [X_R, Y_F, Z_BACK],
+      [X_R, Y_F, Z_FRONT], [X_L, Y_F, Z_FRONT],
+      '#CDC8BE'
+    );
+    var fCols = 5;
+    var fStepZ = 1.6;
+    for (var fz = Z_BACK; fz < Z_FRONT - 0.4; fz += fStepZ) {
+      var fd = clamp((fz - Z_BACK) / (Z_FRONT - Z_BACK), 0, 1);
+      for (var fc = 0; fc < fCols; fc++) {
+        var fx0 = lerp(X_L, X_R, fc / fCols);
+        var fx1 = lerp(X_L, X_R, (fc + 1) / fCols);
+        var checker = ((fc + Math.round(fz)) & 1) ? 3.5 : -2.5;
+        var baseL = lerp(192, 218, fd) + checker;
+        drawQuad3D(cam,
+          [fx0, Y_F + 0.002, fz], [fx1, Y_F + 0.002, fz],
+          [fx1, Y_F + 0.002, fz + fStepZ], [fx0, Y_F + 0.002, fz + fStepZ],
+          rgb(baseL, baseL - 4, baseL - 10),
+          'rgba(124, 118, 108, 0.22)', 1.0
+        );
+      }
+    }
+
+    // 3. Back Wall (z = Z_BACK): Bright perforated acoustic plaster behind sign + rehearsal room door on right
+    var X_DOOR_L = 1.15;
+    var X_DOOR_R = 3.25;
+    var Y_DOOR_T = 2.80;
+
+    drawQuad3D(cam,
+      [X_L, Y_F, Z_BACK], [X_R, Y_F, Z_BACK],
+      [X_R, Y_C, Z_BACK], [X_L, Y_C, Z_BACK],
+      '#DFDDD6'
+    );
+
+    // Fine Pentagram-library-inspired woven acoustic perforation matrix on left-center back wall
+    var pCols = 11;
+    var pRows = 15;
+    var pwX0 = X_L + 0.14;
+    var pwX1 = X_DOOR_L - 0.24;
+    var pwY0 = Y_F + 0.25;
+    var pwY1 = Y_C - 0.25;
+    for (var pr = 0; pr < pRows; pr++) {
+      for (var pc = 0; pc < pCols; pc++) {
+        var bx0 = lerp(pwX0, pwX1, pc / pCols);
+        var bx1 = lerp(pwX0, pwX1, (pc + 1) / pCols);
+        var by0 = lerp(pwY0, pwY1, pr / pRows);
+        var by1 = lerp(pwY0, pwY1, (pr + 1) / pRows);
+        var horiz = ((pr + pc) & 1) === 0;
+        var padX = (bx1 - bx0) * 0.14;
+        var padY = (by1 - by0) * 0.14;
+        for (var sl = 0; sl < 4; sl++) {
+          var f0 = 0.14 + sl * 0.21;
+          var f1 = f0 + 0.08;
+          if (horiz) {
+            drawQuad3D(cam,
+              [bx0 + padX, lerp(by0, by1, f0), Z_BACK + 0.005],
+              [bx1 - padX, lerp(by0, by1, f0), Z_BACK + 0.005],
+              [bx1 - padX, lerp(by0, by1, f1), Z_BACK + 0.005],
+              [bx0 + padX, lerp(by0, by1, f1), Z_BACK + 0.005],
+              'rgba(126, 124, 118, 0.18)'
+            );
+          } else {
+            drawQuad3D(cam,
+              [lerp(bx0, bx1, f0), by0 + padY, Z_BACK + 0.005],
+              [lerp(bx0, bx1, f1), by0 + padY, Z_BACK + 0.005],
+              [lerp(bx0, bx1, f1), by1 - padY, Z_BACK + 0.005],
+              [lerp(bx0, bx1, f0), by1 - padY, Z_BACK + 0.005],
+              'rgba(126, 124, 118, 0.18)'
+            );
+          }
+        }
+      }
+    }
+
+    // Warm oak doorway surround panel on right side of back wall
+    drawQuad3D(cam,
+      [X_DOOR_L - 0.18, Y_F, Z_BACK + 0.01], [X_R, Y_F, Z_BACK + 0.01],
+      [X_R, Y_C, Z_BACK + 0.01], [X_DOOR_L - 0.18, Y_C, Z_BACK + 0.01],
+      '#C29770'
+    );
+    for (var dy = Y_F + 1.15; dy < Y_C; dy += 1.25) {
+      strokeLine3D(cam, [X_DOOR_L - 0.18, dy, Z_BACK + 0.015], [X_R, dy, Z_BACK + 0.015], 'rgba(72, 48, 30, 0.42)', 1.4);
+    }
+
+    // Matte black steel doorframe
+    drawQuad3D(cam,
+      [X_DOOR_L - 0.10, Y_F, Z_BACK + 0.02], [X_DOOR_R + 0.10, Y_F, Z_BACK + 0.02],
+      [X_DOOR_R + 0.10, Y_DOOR_T + 0.10, Z_BACK + 0.02], [X_DOOR_L - 0.10, Y_DOOR_T + 0.10, Z_BACK + 0.02],
+      '#191C1E'
+    );
+
+    // Warm glowing interior studio behind rehearsal room door
+    var warmCoreR = lerp(46, 255, doorOpen);
+    var warmCoreG = lerp(40, 236, doorOpen);
+    var warmCoreB = lerp(34, 186, doorOpen);
+    drawQuad3D(cam,
+      [X_DOOR_L, Y_F, Z_BACK + 0.025], [X_DOOR_R, Y_F, Z_BACK + 0.025],
+      [X_DOOR_R, Y_DOOR_T, Z_BACK + 0.025], [X_DOOR_L, Y_DOOR_T, Z_BACK + 0.025],
+      rgb(warmCoreR, warmCoreG, warmCoreB)
+    );
+
+    // Acoustic Rehearsal Room Door leaf (hinged on right, swings inward as doorOpen rises)
+    var doorAngle = doorOpen * 0.27;
+    var doorW = X_DOOR_R - X_DOOR_L;
+    var leafLeftX = X_DOOR_R - Math.cos(doorAngle) * doorW;
+    var leafLeftZ = Z_BACK + 0.04 - Math.sin(doorAngle) * doorW;
+    var doorFaceCol = mixRgb([54, 46, 41], [86, 67, 49], doorOpen * 0.65);
+    drawQuad3D(cam,
+      [leafLeftX, Y_F, leafLeftZ], [X_DOOR_R, Y_F, Z_BACK + 0.04],
+      [X_DOOR_R, Y_DOOR_T, Z_BACK + 0.04], [leafLeftX, Y_DOOR_T, leafLeftZ],
+      rgb(doorFaceCol[0], doorFaceCol[1], doorFaceCol[2]),
+      'rgba(24, 18, 16, 0.72)', 1.2
+    );
+    for (var flt = 0.20; flt < 0.88; flt += 0.16) {
+      var lx = lerp(leafLeftX, X_DOOR_R, flt);
+      var lz = lerp(leafLeftZ, Z_BACK + 0.04, flt);
+      strokeLine3D(cam, [lx, Y_F + 0.15, lz + 0.01], [lx, Y_DOOR_T - 0.15, lz + 0.01], 'rgba(26, 20, 16, 0.36)', 1.2);
+    }
+    var hx = lerp(leafLeftX, X_DOOR_R, 0.12);
+    var hz = lerp(leafLeftZ, Z_BACK + 0.04, 0.12) + 0.03;
+    strokeLine3D(cam, [hx, -1.75, hz], [hx, -0.55, hz], '#B2AFA6', 4.0);
+
+    // Warm rehearsal-room doorway slit light + soft feathered multi-layer floor spill!
+    if (doorOpen > 0.01 || chordShimmer > 0.01) {
+      var slitStrength = clamp(doorOpen + chordShimmer * 0.25, 0, 1);
+      var slitW = 0.04 + doorOpen * 0.30;
+      // Luminous warm doorway slit core
+      drawQuad3D(cam,
+        [X_DOOR_L, Y_F, Z_BACK + 0.035], [X_DOOR_L + slitW, Y_F, Z_BACK + 0.035],
+        [X_DOOR_L + slitW, Y_DOOR_T, Z_BACK + 0.035], [X_DOOR_L, Y_DOOR_T, Z_BACK + 0.035],
+        rgb(255, 244, 206, clamp(slitStrength * 0.98, 0, 1))
+      );
+
+      if (doorOpen > 0.02) {
+        // Multi-layer feathered soft floor spill (no harsh triangle edge!)
+        var layers = [
+          { spreadL: -3.2, spreadR: 2.3, reachZ: 3.4, alpha: 0.14 },
+          { spreadL: -2.3, spreadR: 1.5, reachZ: 2.5, alpha: 0.18 },
+          { spreadL: -1.4, spreadR: 0.9, reachZ: 1.5, alpha: 0.22 }
+        ];
+        for (var li = 0; li < layers.length; li++) {
+          var ly = layers[li];
+          var sp0 = project(cam, [X_DOOR_L - 0.06, Y_F + 0.01, Z_BACK + 0.04]);
+          var sp1 = project(cam, [X_DOOR_L + slitW + 0.22, Y_F + 0.01, Z_BACK + 0.04]);
+          var sp2 = project(cam, [X_DOOR_L + ly.spreadR, Y_F + 0.01, ly.reachZ]);
+          var sp3 = project(cam, [X_DOOR_L + ly.spreadL, Y_F + 0.01, ly.reachZ]);
+          var fGrad = ctx.createLinearGradient(sp0.x, sp0.y, (sp2.x + sp3.x) * 0.5, (sp2.y + sp3.y) * 0.5);
+          fGrad.addColorStop(0, 'rgba(255, 228, 164, ' + (ly.alpha * doorOpen).toFixed(3) + ')');
+          fGrad.addColorStop(0.55, 'rgba(248, 198, 122, ' + (ly.alpha * 0.48 * doorOpen).toFixed(3) + ')');
+          fGrad.addColorStop(1, 'rgba(244, 182, 100, 0)');
+          drawPoly2D([sp0, sp1, sp2, sp3], fGrad);
+        }
+
+        // Soft volumetric golden halo radiating from the door slit
+        var doorMid = project(cam, [X_DOOR_L + slitW * 0.5, -1.65, Z_BACK + 0.05]);
+        var haloR = 340 + doorOpen * 380;
+        var hGrad = ctx.createRadialGradient(doorMid.x, doorMid.y, 16, doorMid.x, doorMid.y, haloR);
+        hGrad.addColorStop(0, 'rgba(255, 232, 174, ' + (0.46 * doorOpen).toFixed(3) + ')');
+        hGrad.addColorStop(0.38, 'rgba(250, 202, 128, ' + (0.18 * doorOpen).toFixed(3) + ')');
+        hGrad.addColorStop(1, 'rgba(245, 184, 102, 0)');
+        ctx.fillStyle = hGrad;
+        ctx.fillRect(0, 0, W, H);
+      }
+    }
+
+    // Subtle acoustic shimmer when the last rehearsal chord fades out (t ~ 2.4..3.5s)
+    if (chordShimmer > 0.01) {
+      var chPt = project(cam, [X_DOOR_L + 0.14, -1.2, Z_BACK + 0.08]);
+      ctx.save();
+      for (var cr = 0; cr < 3; cr++) {
+        var rRad = (42 + cr * 52) + (1 - chordShimmer) * 86;
+        ctx.beginPath();
+        ctx.arc(chPt.x, chPt.y, rRad, 0, Math.PI * 2);
+        ctx.strokeStyle = 'rgba(250, 214, 154, ' + (chordShimmer * (0.20 - cr * 0.05)).toFixed(3) + ')';
+        ctx.lineWidth = 2.0;
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    // 4. Warm Oak Horizontal Wood-Paneled Corridor Side Walls (r3.jpg DNA)
+    function drawOakWall(wallX, isLeft) {
+      var rowsY = [-4.15, -2.75, -1.65, -0.35, 0.95, 2.25, 3.45, 4.45];
+      var zStep = 2.35;
+      var oakBase = [
+        [200, 156, 116],
+        [190, 144, 104],
+        [208, 166, 126],
+        [182, 136, 97]
+      ];
+      for (var ry = 0; ry < rowsY.length - 1; ry++) {
+        var y0 = rowsY[ry];
+        var y1 = rowsY[ry + 1];
+        var stagger = (ry & 1) ? 1.1 : 0.0;
+        for (var wz = Z_BACK - stagger; wz < Z_FRONT; wz += zStep) {
+          var z0 = Math.max(Z_BACK, wz);
+          var z1 = Math.min(Z_FRONT, wz + zStep);
+          if (z1 <= z0 + 0.05) continue;
+          var idx = Math.abs(ry * 7 + Math.round(wz * 2)) % oakBase.length;
+          var col = oakBase[idx];
+          var depthF = clamp(((z0 + z1) * 0.5 - Z_BACK) / (Z_FRONT - Z_BACK), 0, 1);
+          var sideShade = isLeft ? 0.96 : 0.89;
+          var heightShade = lerp(0.80, 1.07, clamp((y0 + 4.15) / 8.6, 0, 1));
+          var lum = sideShade * heightShade * lerp(0.82, 1.04, depthF);
+          var rr = col[0] * lum;
+          var gg = col[1] * lum;
+          var bb = col[2] * lum;
+
+          if (!isLeft && doorOpen > 0.02) {
+            var doorProx = clamp(1 - (z0 - Z_BACK) / 6.8, 0, 1) * doorOpen;
+            rr += 42 * doorProx;
+            gg += 26 * doorProx;
+            bb += 8 * doorProx;
+          }
+
+          drawQuad3D(cam,
+            [wallX, y0, z0], [wallX, y0, z1],
+            [wallX, y1, z1], [wallX, y1, z0],
+            rgb(rr, gg, bb),
+            'rgba(62, 41, 26, 0.58)', 1.5
+          );
+
+          // Multi-layer subtle horizontal oak wood grain lines
+          for (var g = 1; g <= 5; g++) {
+            var gf = g / 6 + ((idx - 1.5) * 0.015);
+            var gy = lerp(y0, y1, gf);
+            var gAlpha = (g % 2 === 0) ? 0.16 : 0.09;
+            strokeLine3D(cam,
+              [wallX, gy, z0 + 0.03],
+              [wallX, gy, z1 - 0.03],
+              'rgba(94, 62, 36, ' + gAlpha + ')', g % 2 === 0 ? 1.3 : 0.9
+            );
+          }
+        }
+      }
+
+      // 5. Recessed Architectural Handrail + Cyan-Teal Cove Strip Light (#00AA94)
+      var Y_RAIL = -1.66;
+      var inX = isLeft ? wallX + 0.04 : wallX - 0.04;
+      drawQuad3D(cam,
+        [inX, Y_RAIL - 0.14, Z_BACK + 0.05], [inX, Y_RAIL - 0.14, Z_FRONT],
+        [inX, Y_RAIL + 0.08, Z_FRONT], [inX, Y_RAIL + 0.08, Z_BACK + 0.05],
+        'rgba(14, 24, 22, 0.80)'
+      );
+      // Soft downward cyan-teal wall wash
+      var tl0 = project(cam, [inX, Y_RAIL - 0.05, Z_BACK + 0.05]);
+      var tl1 = project(cam, [inX, Y_RAIL - 0.05, Z_FRONT * 0.72]);
+      var tl2 = project(cam, [inX, Y_RAIL - 1.45, Z_FRONT * 0.72]);
+      var tl3 = project(cam, [inX, Y_RAIL - 1.45, Z_BACK + 0.05]);
+      var tGrad = ctx.createLinearGradient(tl0.x, tl0.y, tl3.x, tl3.y);
+      tGrad.addColorStop(0, 'rgba(0, 170, 148, 0.46)');
+      tGrad.addColorStop(0.42, 'rgba(0, 170, 148, 0.15)');
+      tGrad.addColorStop(1, 'rgba(0, 170, 148, 0)');
+      drawPoly2D([tl0, tl1, tl2, tl3], tGrad);
+
+      // Luminous #00AA94 / #36E8CF linear cove light strip
+      drawQuad3D(cam,
+        [inX, Y_RAIL - 0.085, Z_BACK + 0.06], [inX, Y_RAIL - 0.085, Z_FRONT],
+        [inX, Y_RAIL - 0.02, Z_FRONT], [inX, Y_RAIL - 0.02, Z_BACK + 0.06],
+        'rgba(36, 226, 198, 0.94)'
+      );
+      // Brushed stainless architectural handrail bar
+      var railX = isLeft ? wallX + 0.16 : wallX - 0.16;
+      drawQuad3D(cam,
+        [railX, Y_RAIL + 0.01, Z_BACK + 0.08], [railX, Y_RAIL + 0.01, Z_FRONT],
+        [railX, Y_RAIL + 0.08, Z_FRONT], [railX, Y_RAIL + 0.08, Z_BACK + 0.08],
+        '#C5CCC9', 'rgba(38, 46, 44, 0.45)', 0.9
+      );
+
+      // Soft teal reflection along the limestone floor baseboard
+      var flIn = isLeft ? wallX + 0.02 : wallX - 0.02;
+      var flOut = isLeft ? wallX + 1.20 : wallX - 1.20;
+      var fp0 = project(cam, [flIn, Y_F + 0.008, Z_BACK + 0.1]);
+      var fp1 = project(cam, [flIn, Y_F + 0.008, Z_FRONT * 0.70]);
+      var fp2 = project(cam, [flOut, Y_F + 0.008, Z_FRONT * 0.70]);
+      var fp3 = project(cam, [flOut, Y_F + 0.008, Z_BACK + 0.1]);
+      var flGrad = ctx.createLinearGradient(fp0.x, fp0.y, fp3.x, fp3.y);
+      flGrad.addColorStop(0, 'rgba(0, 170, 148, 0.20)');
+      flGrad.addColorStop(1, 'rgba(0, 170, 148, 0)');
+      drawPoly2D([fp0, fp1, fp2, fp3], flGrad);
+    }
+
+    drawOakWall(X_L, true);
+    drawOakWall(X_R, false);
+
+    // Subtle vertical architectural shadow seams at corridor corners
+    strokeLine3D(cam, [X_L, Y_F, Z_BACK], [X_L, Y_C, Z_BACK], 'rgba(46, 36, 28, 0.42)', 1.8);
+    strokeLine3D(cam, [X_R, Y_F, Z_BACK], [X_R, Y_C, Z_BACK], 'rgba(46, 36, 28, 0.42)', 1.8);
+    strokeLine3D(cam, [X_L, Y_C, Z_BACK], [X_R, Y_C, Z_BACK], 'rgba(92, 88, 82, 0.32)', 1.4);
+  }
+
+  // ---------------------------------------------------------------------------
+  // 3D Box Renderer (Matte-Black Extruded Metal Bracket & Hanger Post)
+  // ---------------------------------------------------------------------------
+  var LIGHT_DIR = vNorm([-0.30, 0.84, 0.45]);
+
+  function drawShadedBox(cam, x0, x1, y0, y1, z0, z1, baseCol, edgeHighlight, doorOpen) {
+    var cx = (x0 + x1) * 0.5;
+    var cy = (y0 + y1) * 0.5;
+    var cz = (z0 + z1) * 0.5;
+    var faces = [
+      { n: [0, 0, 1], c: [cx, cy, z1], pts: [[x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1]] },
+      { n: [0, 0, -1], c: [cx, cy, z0], pts: [[x1, y0, z0], [x0, y0, z0], [x0, y1, z0], [x1, y1, z0]] },
+      { n: [0, 1, 0], c: [cx, y1, cz], pts: [[x0, y1, z1], [x1, y1, z1], [x1, y1, z0], [x0, y1, z0]] },
+      { n: [0, -1, 0], c: [cx, y0, cz], pts: [[x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1]] },
+      { n: [1, 0, 0], c: [x1, cy, cz], pts: [[x1, y0, z1], [x1, y0, z0], [x1, y1, z0], [x1, y1, z1]] },
+      { n: [-1, 0, 0], c: [x0, cy, cz], pts: [[x0, y0, z0], [x0, y0, z1], [x0, y1, z1], [x0, y1, z0]] }
+    ];
+    for (var i = 0; i < faces.length; i++) {
+      var f = faces[i];
+      var view = vSub(cam.pos, f.c);
+      if (vDot(f.n, view) <= 0) continue;
+      var ndl = clamp(vDot(f.n, LIGHT_DIR), -0.4, 1.0);
+      var shade = 0.72 + ndl * 0.42;
+      var rr = baseCol[0] * shade;
+      var gg = baseCol[1] * shade;
+      var bb = baseCol[2] * shade;
+      if (doorOpen > 0.02 && (f.n[1] < -0.5 || f.n[0] > 0.5)) {
+        rr += 24 * doorOpen;
+        gg += 15 * doorOpen;
+        bb += 5 * doorOpen;
+      }
+      drawQuad3D(cam, f.pts[0], f.pts[1], f.pts[2], f.pts[3],
+        rgb(rr, gg, bb),
+        edgeHighlight || 'rgba(54, 60, 66, 0.40)', 1.0
+      );
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Sleek Pentagram-style Cantilevered Matte-Black 3-Rail Bar (r2.jpg & r5.jpg DNA!)
+  // Cubes protrude proudly in front of the sleek rear 3-rail extrusion bar;
+  // NO bulky box hood around the top/right — only the slim rear track, sleek
+  // exposed 3-groove right end, vertical ceiling steel post, and thin bottom ledge!
+  // ---------------------------------------------------------------------------
+  function drawSignBackHousing(cam, doorOpen) {
+    var blk = [21, 23, 26];
+    var blkDeep = [12, 14, 16];
+
+    // 1. Sleek vertical matte-black anodized steel hanger post on the left (extends to ceiling!)
+    drawShadedBox(cam, -2.32, -2.02, -1.56, 4.46, -0.46, -0.08, blk, 'rgba(62, 68, 74, 0.40)', doorOpen);
+    // Crisp ceiling mount flange collar
+    drawShadedBox(cam, -2.42, -1.92, 4.35, 4.46, -0.54, 0.02, [17, 19, 21], 'rgba(70, 76, 82, 0.34)', 0);
+
+    // 2. Main slim matte-black cantilevered 3-rail structural bar behind all 12 cubes + right end
+    // Flush height [-1.52, +1.52] tightly hugging the 3 rows just like r2.jpg!
+    drawShadedBox(cam, -2.04, 2.74, -1.52, 1.52, -0.54, -0.24, blkDeep, 'rgba(46, 52, 58, 0.36)', doorOpen);
+
+    // 3. Exposed right cantilevered 3-rail black extrusion (x: 2.00..2.74) — iconic r2.jpg feature!
+    drawShadedBox(cam, 1.98, 2.74, -1.49, 1.49, -0.26, -0.14, [18, 20, 23], 'rgba(54, 60, 66, 0.36)', doorOpen);
+    var trackYs = [1.0, 0.0, -1.0];
+    for (var ti = 0; ti < 3; ti++) {
+      var ty = trackYs[ti];
+      // Deep recessed horizontal mounting groove on exposed right rail
+      drawQuad3D(cam,
+        [2.00, ty - 0.14, -0.136], [2.73, ty - 0.14, -0.136],
+        [2.73, ty + 0.14, -0.136], [2.00, ty + 0.14, -0.136],
+        '#080A0C'
+      );
+      strokeLine3D(cam, [2.00, ty + 0.15, -0.13], [2.73, ty + 0.15, -0.13], 'rgba(86, 94, 102, 0.56)', 1.5);
+      strokeLine3D(cam, [2.00, ty - 0.15, -0.13], [2.73, ty - 0.15, -0.13], 'rgba(50, 56, 62, 0.44)', 1.2);
+    }
+    // Sleek front bevel catchlight along the right anodized end of the rail (r2.jpg detail)
+    drawShadedBox(cam, 2.70, 2.76, -1.52, 1.52, -0.54, -0.11, [26, 29, 33], 'rgba(110, 118, 126, 0.48)', doorOpen);
+
+    // 4. Horizontal brushed-steel axle rods passing through each of the 3 rows
+    for (var ri = 0; ri < 3; ri++) {
+      var ry = trackYs[ri];
+      drawShadedBox(cam, -2.02, 2.02, ry - 0.042, ry + 0.042, -0.042, 0.042, [74, 82, 86], 'rgba(132, 142, 148, 0.40)', doorOpen);
+    }
+  }
+
+  function drawSignBottomLedge(cam, doorOpen) {
+    // Sleek bottom anodized black structural support ledge under Row 2 (echoes r2.jpg bottom lip!)
+    drawShadedBox(cam, -2.32, 2.74, -1.61, -1.51, -0.54, 0.14, [22, 25, 28], 'rgba(72, 78, 84, 0.46)', doorOpen);
+
+    // Machined countersunk hex fastener on bottom-left underside (signature r2.jpg detail!)
+    var screwC = project(cam, [-2.17, -1.615, -0.12]);
+    if (screwC.z > 0.1) {
+      var sr = clamp(screwC.s * 0.040, 2.4, 8.5);
+      ctx.save();
+      ctx.beginPath();
+      ctx.ellipse(screwC.x, screwC.y, sr, sr * 0.50, 0, 0, Math.PI * 2);
+      ctx.fillStyle = '#0B0D0F';
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(140, 150, 156, 0.56)';
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // 3D Sculptural Modular Resin Cube Renderer
+  // ---------------------------------------------------------------------------
+  // Tighter dark seams (just like r2.jpg!) + physically guaranteed zero collision:
+  // R = sqrt(0.454^2 + 0.208^2) = 0.4994 < 0.500!
+  var CUBE_HW = 0.469; // width 0.938 -> 0.062 crisp dark seam between columns
+  var CUBE_HH = 0.454; // height 0.908 -> 0.092 crisp dark seam between rows
+  var CUBE_HD = 0.208; // depth 0.416 -> chunky tactile resin block thickness
+  var CORNER_R = 0.088;
+
+  var FACE_CONTOUR = makeRoundedContour(CUBE_HW, CUBE_HH, CORNER_R, 5);
+  var SIDE_TB_CONTOUR = makeRoundedContour(CUBE_HW - 0.010, CUBE_HD - 0.010, CORNER_R * 0.52, 4);
+  var SIDE_LR_CONTOUR = makeRoundedContour(CUBE_HD - 0.010, CUBE_HH - 0.010, CORNER_R * 0.52, 4);
+
+  function mapFacePoint(center, uAxis, vAxis, nAxis, nOffset, u, v) {
+    return [
+      center[0] + u * uAxis[0] + v * vAxis[0] + nOffset * nAxis[0],
+      center[1] + u * uAxis[1] + v * vAxis[1] + nOffset * nAxis[1],
+      center[2] + u * uAxis[2] + v * vAxis[2] + nOffset * nAxis[2]
+    ];
+  }
+
+  function projectContour(cam, center, uAxis, vAxis, nAxis, nOffset, contour) {
+    var out = [];
+    for (var i = 0; i < contour.length; i++) {
+      var p3 = mapFacePoint(center, uAxis, vAxis, nAxis, nOffset, contour[i][0], contour[i][1]);
+      out.push(project(cam, p3));
+    }
+    return out;
+  }
+
+  // Refined palette: richer deep forest-green face + crisp cool grey-green 3D thickness sides
+  // + luminous warm apricot modular strokes (zero distracting bright grid border on faces!)
+  var COL_FACE_GREEN = [21, 58, 49];       // Deep forest-green satin resin (#153A31)
+  var COL_SIDE_GREYGREEN = [118, 146, 137]; // Cool grey-green resin body thickness (#769289)
+  var COL_STROKE_APRICOT = [245, 206, 160]; // Warm apricot modular strokes (#F5CEA0)
+
+  function drawResinCube(cam, colIdx, rowIdx, theta, doorOpen) {
+    var cx = -1.5 + colIdx * 1.0;
+    var cy = 1.0 - rowIdx * 1.0;
+    var cz = 0.0;
+    var center = [cx, cy, cz];
+
+    var cosT = Math.cos(theta);
+    var sinT = Math.sin(theta);
+
+    var ex = [1, 0, 0];
+    var ey = [0, cosT, sinT];
+    var ez = [0, -sinT, cosT];
+
+    function shadeColor(base, normal, isFrontOrBack) {
+      var viewDir = vNorm(vSub(cam.pos, center));
+      var ndl = clamp(vDot(normal, LIGHT_DIR), -0.5, 1.0);
+      var diff = 0.62 + Math.max(0, ndl) * 0.48 + Math.min(0, ndl) * 0.22;
+      var halfV = vNorm(vAdd(LIGHT_DIR, viewDir));
+      var spec = Math.pow(Math.max(0, vDot(normal, halfV)), isFrontOrBack ? 28 : 16);
+      var specAmt = isFrontOrBack ? spec * 24 : spec * 46;
+
+      var rr = base[0] * diff + specAmt * 0.92;
+      var gg = base[1] * diff + specAmt * 0.98;
+      var bb = base[2] * diff + specAmt * 0.95;
+
+      // Subtle cool cyan-teal ambient lift from corridor handrail below
+      if (normal[1] < -0.15) {
+        var tealLift = (-normal[1]) * 0.24;
+        gg += 32 * tealLift;
+        bb += 28 * tealLift;
+      }
+      // Warm amber doorway bounce light when rehearsal room door opens
+      if (doorOpen > 0.02) {
+        var warmDir = vNorm([0.55, -0.35, 0.76]);
+        var wDot = Math.max(0, vDot(normal, warmDir));
+        var rowBias = rowIdx === 2 ? 1.35 : rowIdx === 1 ? 0.72 : 0.40;
+        var wAmt = doorOpen * wDot * rowBias;
+        rr += 40 * wAmt;
+        gg += 24 * wAmt;
+        bb += 6 * wAmt;
+      }
+      return [rr, gg, bb, spec];
+    }
+
+    // 1. Draw visible 3D side thickness faces (Top +Y, Bottom -Y, Left -X, Right +X)
+    // These showcase the unmistakable cool grey-green molded resin body thickness!
+    var sideFaces = [
+      { n: ey, u: ex, v: vScale(ez, -1), off: CUBE_HH, contour: SIDE_TB_CONTOUR, isTB: true },
+      { n: vScale(ey, -1), u: ex, v: ez, off: CUBE_HH, contour: SIDE_TB_CONTOUR, isTB: true },
+      { n: ex, u: vScale(ez, -1), v: ey, off: CUBE_HW, contour: SIDE_LR_CONTOUR, isTB: false },
+      { n: vScale(ex, -1), u: ez, v: ey, off: CUBE_HW, contour: SIDE_LR_CONTOUR, isTB: false }
+    ];
+
+    for (var si = 0; si < sideFaces.length; si++) {
+      var sf = sideFaces[si];
+      var fCenter = vAdd(center, vScale(sf.n, sf.off));
+      var view = vSub(cam.pos, fCenter);
+      if (vDot(sf.n, view) <= 0.01) continue;
+
+      var sc = shadeColor(COL_SIDE_GREYGREEN, sf.n, false);
+      var su = sf.isTB ? CUBE_HW : CUBE_HD;
+      var sv = sf.isTB ? CUBE_HD : CUBE_HH;
+      // Slightly deeper chamfered backing quad to seal corners cleanly
+      var q0 = mapFacePoint(center, sf.u, sf.v, sf.n, sf.off - 0.008, -su, -sv);
+      var q1 = mapFacePoint(center, sf.u, sf.v, sf.n, sf.off - 0.008, su, -sv);
+      var q2 = mapFacePoint(center, sf.u, sf.v, sf.n, sf.off - 0.008, su, sv);
+      var q3 = mapFacePoint(center, sf.u, sf.v, sf.n, sf.off - 0.008, -su, sv);
+      drawQuad3D(cam, q0, q1, q2, q3, rgb(sc[0] * 0.80, sc[1] * 0.82, sc[2] * 0.82));
+
+      // Rounded satin grey-green resin thickness face
+      var sPts = projectContour(cam, center, sf.u, sf.v, sf.n, sf.off, sf.contour);
+      var edgeCol = rgb(sc[0] + 32, sc[1] + 34, sc[2] + 32, 0.72);
+      drawPoly2D(sPts, rgb(sc[0], sc[1], sc[2]), edgeCol, 1.35);
+
+      // Tactile molded parting seam & subtle index notch on top/bottom thickness faces
+      if (sf.isTB) {
+        var m0 = mapFacePoint(center, sf.u, sf.v, sf.n, sf.off + 0.002, -CUBE_HW * 0.74, 0);
+        var m1 = mapFacePoint(center, sf.u, sf.v, sf.n, sf.off + 0.002, CUBE_HW * 0.74, 0);
+        strokeLine3D(cam, m0, m1, 'rgba(30, 48, 42, 0.25)', 1.2);
+        var pip0 = mapFacePoint(center, sf.u, sf.v, sf.n, sf.off + 0.003, -0.075, -0.04);
+        var pip1 = mapFacePoint(center, sf.u, sf.v, sf.n, sf.off + 0.003, 0.075, -0.04);
+        var pip2 = mapFacePoint(center, sf.u, sf.v, sf.n, sf.off + 0.003, 0.075, 0.04);
+        var pip3 = mapFacePoint(center, sf.u, sf.v, sf.n, sf.off + 0.003, -0.075, 0.04);
+        drawQuad3D(cam, pip0, pip1, pip2, pip3, 'rgba(26, 44, 38, 0.28)');
+      }
+    }
+
+    // 2. Draw visible front (+Z -> 「静」) or back (-Z -> blank or 「可以进来」) face
+    // Deep forest-green resin extends cleanly all the way to the rounded shoulder (no distracting pale border!)
+    var mainFaces = [
+      {
+        isFront: true,
+        n: ez,
+        uAxis: ex,
+        vAxis: ey,
+        polys: JING_TILE_POLYS[rowIdx][colIdx],
+        isSmallChar: false
+      },
+      {
+        isFront: false,
+        n: vScale(ez, -1),
+        uAxis: ex,
+        vAxis: vScale(ey, -1),
+        polys: rowIdx === 2 ? BOTTOM_CHARS[colIdx] : null,
+        isSmallChar: rowIdx === 2
+      }
+    ];
+
+    for (var fi = 0; fi < mainFaces.length; fi++) {
+      var mf = mainFaces[fi];
+      var mfCenter = vAdd(center, vScale(mf.n, CUBE_HD));
+      var mfView = vSub(cam.pos, mfCenter);
+      if (vDot(mf.n, mfView) <= 0.005) continue;
+
+      var faceShade = shadeColor(COL_FACE_GREEN, mf.n, true);
+      var facePts = projectContour(cam, center, mf.uAxis, mf.vAxis, mf.n, CUBE_HD, FACE_CONTOUR);
+
+      // Subtle directional satin resin gradient across the rounded cube face
+      var topP = project(cam, mapFacePoint(center, mf.uAxis, mf.vAxis, mf.n, CUBE_HD, -CUBE_HW * 0.35, CUBE_HH * 0.88));
+      var botP = project(cam, mapFacePoint(center, mf.uAxis, mf.vAxis, mf.n, CUBE_HD, CUBE_HW * 0.35, -CUBE_HH * 0.88));
+      var fGrad = ctx.createLinearGradient(topP.x, topP.y, botP.x, botP.y);
+      fGrad.addColorStop(0, rgb(faceShade[0] + 14, faceShade[1] + 18, faceShade[2] + 15));
+      fGrad.addColorStop(0.52, rgb(faceShade[0], faceShade[1], faceShade[2]));
+      fGrad.addColorStop(1, rgb(faceShade[0] - 8, faceShade[1] - 10, faceShade[2] - 8));
+
+      // Ultra-refined thin dark-sage molded bevel hairline (preserves seamless 「静」 legibility!)
+      drawPoly2D(facePts, fGrad, 'rgba(92, 124, 114, 0.34)', 1.25);
+
+      // Delicate specular highlight sheen along the upper rounded resin shoulder
+      var hiL = project(cam, mapFacePoint(center, mf.uAxis, mf.vAxis, mf.n, CUBE_HD + 0.003, -CUBE_HW + CORNER_R * 0.9, CUBE_HH - 0.016));
+      var hiR = project(cam, mapFacePoint(center, mf.uAxis, mf.vAxis, mf.n, CUBE_HD + 0.003, CUBE_HW - CORNER_R * 0.9, CUBE_HH - 0.016));
+      ctx.beginPath();
+      ctx.moveTo(hiL.x, hiL.y);
+      ctx.lineTo(hiR.x, hiR.y);
+      ctx.strokeStyle = 'rgba(182, 212, 200, ' + clamp(0.22 + faceShade[3] * 0.50, 0.16, 0.55).toFixed(3) + ')';
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+
+      // Draw crisp self-drawn warm-apricot modular strokes projected in exact 3D perspective!
+      if (mf.polys && mf.polys.length > 0) {
+        var ndlStroke = clamp(vDot(mf.n, LIGHT_DIR), -0.3, 1.0);
+        var sBright = 0.82 + Math.max(0, ndlStroke) * 0.24 + Math.min(0, ndlStroke) * 0.20;
+        var warmBoost = (mf.isSmallChar && doorOpen > 0.02) ? doorOpen * 18 : 0;
+        var sr = COL_STROKE_APRICOT[0] * sBright + warmBoost;
+        var sg = COL_STROKE_APRICOT[1] * sBright + warmBoost * 0.72;
+        var sb = COL_STROKE_APRICOT[2] * sBright + warmBoost * 0.34;
+        var strokeFill = rgb(sr, sg, sb);
+
+        var scaleU = CUBE_HW - 0.014;
+        var scaleV = CUBE_HH - 0.014;
+
+        for (var pi = 0; pi < mf.polys.length; pi++) {
+          var poly = mf.polys[pi];
+          var pScreen = [];
+          for (var vi = 0; vi < poly.length; vi++) {
+            var pu = poly[vi][0] * scaleU;
+            var pv = poly[vi][1] * scaleV;
+            pScreen.push(project(cam, mapFacePoint(center, mf.uAxis, mf.vAxis, mf.n, CUBE_HD + 0.004, pu, pv)));
+          }
+          drawPoly2D(pScreen, strokeFill);
+        }
+      }
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Choreography Timeline (10.0s seamless architectural loop)
+  // ---------------------------------------------------------------------------
+  // 0.0 - 1.1s : Wide low-angle corridor hold showing monumental 3-row 「静」 (shot 1 @ t=0.5s)
+  // 1.1 - 4.3s : Smooth walk-in along the oak corridor, camera pushes close & rises slightly
+  // 2.4 - 3.5s : Subtle warm acoustic chord shimmer at the rehearsal room door
+  // 3.7 - 6.3s : Upper two rows (Row 0 then Row 1) flip in a rich cascading 3D wave to blank satin green
+  //              (shot 2 @ t=5.0s catches 5-6 cubes simultaneously mid-flip, showcasing thick grey-green sides!)
+  // 6.6 - 8.1s : Bottom row (Row 2) flips crisply left-to-right revealing 「可」「以」「进」「来」
+  // 7.0 - 8.7s : Rehearsal room door cracks open, spilling warm amber doorway light into corridor
+  // 8.2 - 9.3s : Serene close-up hold (shot 3 @ t=9.0s shows calm upper green, crisp 「可以进来」, warm door light)
+  // 9.35 - 10.0s: Crisp synchronized reset wave back to 「静」, door closes, camera glides back to opening pose
+  function getCubeTheta(col, row, t) {
+    var resetU = smootherstep(9.35, 9.96, t);
+    var flipDur = 1.24;
+
+    if (row === 0) {
+      // Row 0 starts at 3.85s, stagger 0.24s per col (smooth cosine travel shows rich diagonal cascade at t=5.0s!)
+      // At t=5.0s: col0->92%(settled), col1->73%(~142deg), col2->54%(~106deg), col3->35%(~64deg edge-on!)
+      var s0 = 3.85 + col * 0.24;
+      var u0 = clamp((t - s0) / flipDur, 0, 1);
+      return easeFlipDetent(u0) * Math.PI * (1 - resetU);
+    }
+    if (row === 1) {
+      // Row 1 starts at 4.22s, stagger 0.22s per col
+      // At t=5.0s: col0->63%(~122deg), col1->45%(~82deg edge-on!), col2->27%(~44deg peeling!), col3->10%(~9deg)
+      var s1 = 4.22 + col * 0.22;
+      var u1 = clamp((t - s1) / flipDur, 0, 1);
+      return easeFlipDetent(u1) * Math.PI * (1 - resetU);
+    }
+    // Row 2: waits calmly until upper rows settle, then flips briskly 6.60s -> 8.12s
+    var s2 = 6.60 + col * 0.23;
+    var u2 = clamp((t - s2) / 0.82, 0, 1);
+    return easeFlipDetent(u2) * Math.PI * (1 - resetU);
+  }
+
+  function renderAt(tSec) {
+    var t = ((tSec % DURATION) + DURATION) % DURATION;
+
+    var walkIn = smootherstep(1.10, 4.35, t);
+    var settleShift = smootherstep(6.60, 8.60, t);
+    var resetBack = smootherstep(9.35, 9.98, t);
+
+    var dolly = walkIn * (1 - resetBack);
+    var endDrift = settleShift * (1 - resetBack);
+
+    // Wide low-angle shot (t=0.5s): cz=10.1, cy=-1.92, cx=-1.52 (clearly upward & spacious corridor!)
+    // Close-up mid-flip shot (t=5.0s): cz=6.48, cy=-0.76, cx=-1.04 (tactile 3/4 view showing thick sides!)
+    // End reveal shot (t=9.0s): cz=6.55, cy=-0.56, cx=-0.62 (crisp 「可以进来」 + warm open doorway!)
+    var camX = lerp(-1.52, -1.04, dolly) + endDrift * 0.42;
+    var camY = lerp(-1.92, -0.76, dolly) + endDrift * 0.20;
+    var camZ = lerp(10.10, 6.48, dolly) + endDrift * 0.08;
+
+    camX += Math.sin(t * 0.6283) * 0.022;
+    camY += Math.cos(t * 0.6283) * 0.016;
+
+    var targX = lerp(0.16, 0.14, dolly) + endDrift * 0.08;
+    var targY = lerp(0.16, -0.02, dolly) - endDrift * 0.06;
+    var targZ = 0.0;
+
+    var cam = makeCamera([camX, camY, camZ], [targX, targY, targZ], 1320);
+
+    var doorOpen = smootherstep(7.00, 8.65, t) * (1 - smootherstep(9.35, 9.92, t));
+    var chordShimmer = Math.sin(smoothstep(2.40, 3.55, t) * Math.PI);
+    if (t < 2.40 || t > 3.55) chordShimmer = 0;
+
+    // 1. Architectural corridor background
+    drawCorridor(cam, doorOpen, chordShimmer);
+
+    // 2. Subtle architectural shadow projected behind sign onto distant back wall
+    var sh0 = project(cam, [-2.0, -1.55, -5.55]);
+    var sh1 = project(cam, [2.7, -1.55, -5.55]);
+    var sh2 = project(cam, [2.7, 1.5, -5.55]);
+    var sh3 = project(cam, [-2.0, 1.5, -5.55]);
+    drawPoly2D([sh0, sh1, sh2, sh3], 'rgba(22, 26, 24, 0.065)');
+
+    // 3. Matte-black vertical hanger post, slim rear 3-rail bar, exposed right tracks & steel axles
+    drawSignBackHousing(cam, doorOpen);
+
+    // 4. Sort and render all 12 sculptural resin cubes back-to-front
+    var cubes = [];
+    for (var r = 0; r < 3; r++) {
+      for (var c = 0; c < 4; c++) {
+        var cx = -1.5 + c * 1.0;
+        var cy = 1.0 - r * 1.0;
+        var d2 = (cx - camX) * (cx - camX) + (cy - camY) * (cy - camY) + camZ * camZ;
+        cubes.push({
+          c: c,
+          r: r,
+          d2: d2,
+          theta: getCubeTheta(c, r, t)
+        });
+      }
+    }
+    cubes.sort(function (a, b) { return b.d2 - a.d2; });
+
+    for (var i = 0; i < cubes.length; i++) {
+      var cb = cubes[i];
+      drawResinCube(cam, cb.c, cb.r, cb.theta, doorOpen);
+    }
+
+    // 5. Sleek lower black structural ledge & machined bottom-left fastener
+    drawSignBottomLedge(cam, doorOpen);
+
+    // 6. Soft warm doorway ambient rim glow kissing the lower-right when door is open
+    if (doorOpen > 0.05) {
+      var rGlow = ctx.createRadialGradient(W * 0.80, H * 0.62, 20, W * 0.80, H * 0.62, 560);
+      rGlow.addColorStop(0, 'rgba(255, 224, 162, ' + (0.14 * doorOpen).toFixed(3) + ')');
+      rGlow.addColorStop(1, 'rgba(255, 212, 140, 0)');
+      ctx.fillStyle = rGlow;
+      ctx.fillRect(0, 0, W, H);
+    }
+
+    // 7. Photographic finishing: subtle architectural lens vignette + fine matte film grain
+    var vig = ctx.createRadialGradient(W * 0.5, H * 0.48, W * 0.36, W * 0.5, H * 0.5, H * 0.72);
+    vig.addColorStop(0, 'rgba(0, 0, 0, 0)');
+    vig.addColorStop(0.74, 'rgba(10, 14, 13, 0.07)');
+    vig.addColorStop(1, 'rgba(8, 12, 11, 0.32)');
+    ctx.fillStyle = vig;
+    ctx.fillRect(0, 0, W, H);
+
+    ctx.save();
+    ctx.globalAlpha = 0.26;
+    ctx.fillStyle = grainPattern;
+    ctx.fillRect(0, 0, W, H);
+    ctx.restore();
+  }
+
+  // ---------------------------------------------------------------------------
+  // Animation Loop (driven by rAF timestamp / performance.now() for seek.js & motion.js)
+  // ---------------------------------------------------------------------------
+  var t0 = null;
+  function frame(ts) {
+    var now = typeof ts === 'number' ? ts : performance.now();
+    if (t0 === null) t0 = now;
+    var elapsedSec = (now - t0) * 0.001;
+    renderAt(elapsedSec);
+    window.requestAnimationFrame(frame);
+  }
+
+  window.requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>

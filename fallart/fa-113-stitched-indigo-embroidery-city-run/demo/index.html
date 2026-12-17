@@ -1,0 +1,1678 @@
+<!doctype html>
+<html lang="zh-CN" data-reduced-motion-t="4">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>FA-113 · Night Ferry Stitched on Rust Twill</title>
+  <style>
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html,
+body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #1b0a07;
+}
+
+.viewport {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.stage-wrap {
+  position: relative;
+  height: min(100vh, calc(100vw * 16 / 9));
+  width: min(100vw, calc(100vh * 9 / 16));
+  aspect-ratio: 9 / 16;
+  background: #4e1a13;
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.55);
+}
+
+#stage {
+  display: block;
+  width: 100%;
+  height: 100%;
+  image-rendering: auto;
+}
+</style>
+  <script>
+/* FallArt 约定：URL 参数 ?t=<秒> 跳到该时间点并暂停；?t= 不带值或没有该参数时正常播放。
+   做法：接管 performance.now 与 requestAnimationFrame，用虚拟时钟从 0 快进到 t（不改 demo 自身逻辑）。 */
+(function () {
+  var q = new URLSearchParams(location.search);
+  if (!q.has('t')) return;
+  var raw = (q.get('t') || '').trim();
+  if (raw === '') return;
+  var target = parseFloat(raw);
+  if (!isFinite(target) || target < 0) return;
+  var STEP = 1000 / 30, targetMs = target * 1000;
+  var vnow = 0, frozen = false, cbs = new Map(), nextId = 1;
+  var nativeRAF = window.requestAnimationFrame.bind(window);
+  performance.now = function () { return vnow; };
+  if (window.Date) { var base = Date.now(); Date.now = function () { return base + vnow; }; }
+  window.requestAnimationFrame = function (cb) { var id = nextId++; cbs.set(id, cb); return id; };
+  window.cancelAnimationFrame = function (id) { cbs.delete(id); };
+  function runFrame() { var list = Array.from(cbs.values()); cbs.clear(); list.forEach(function (cb) { try { cb(vnow); } catch (e) { console.error(e); } }); }
+  function advance() {
+    if (vnow >= targetMs) { frozen = true; runFrame(); return; }
+    vnow = Math.min(targetMs, vnow + STEP);
+    runFrame();
+    setTimeout(advance, 0);
+  }
+  function start() { setTimeout(advance, 0); }
+  if (document.readyState === 'complete') start(); else window.addEventListener('load', start);
+})();
+</script>
+  <script>
+/* FallArt 约定：响应 prefers-reduced-motion。
+   系统开启「减弱动效」时：demo 停在代表帧（data-reduced-motion-t，默认 6 秒）并暂停；未开启时不改变 demo 行为。
+   做法与 seek.js 相同：接管 performance.now / requestAnimationFrame，用虚拟时钟从 0 快进到代表帧后冻结。
+   若 URL 带 ?t=<秒>（seek.js 接管），本脚本不介入。 */
+(function () {
+  var q = new URLSearchParams(location.search);
+  if (q.has('t') && (q.get('t') || '').trim() !== '') return;
+  var mq = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+  if (!mq || !mq.matches) return;
+  var attr = document.documentElement.getAttribute('data-reduced-motion-t');
+  var target = parseFloat(attr);
+  if (!isFinite(target) || target < 0) target = 6;
+  var STEP = 1000 / 30, targetMs = target * 1000;
+  var vnow = 0, cbs = new Map(), nextId = 1;
+  performance.now = function () { return vnow; };
+  window.requestAnimationFrame = function (cb) { var id = nextId++; cbs.set(id, cb); return id; };
+  window.cancelAnimationFrame = function (id) { cbs.delete(id); };
+  function runFrame() { var list = Array.from(cbs.values()); cbs.clear(); list.forEach(function (cb) { try { cb(vnow); } catch (e) { console.error(e); } }); }
+  function markPausedUI() {
+    // 统一把播放控件显示成暂停态（各 demo 的控件写法不同，这里按常见约定逐一设置）
+    try {
+      document.body.classList.add('paused');
+      var btns = document.querySelectorAll('#play, #playback, .play-toggle');
+      btns.forEach(function (b) {
+        b.classList.add('paused');
+        b.setAttribute('data-paused', 'true');
+        var zh = /[\u4e00-\u9fff]/.test(b.getAttribute('aria-label') || '');
+        var lab = zh ? '继续播放' : 'Play';
+        b.setAttribute('aria-label', lab); b.title = lab;
+      });
+      document.querySelectorAll('#status, .status, #live-label, #play-label').forEach(function (el) {
+        el.setAttribute('data-paused', '');
+        var leaf = el.children.length ? el.lastElementChild : el;
+        var t = (leaf.textContent || '').trim();
+        if (/^(Playing|Live|PLAYING)$/i.test(t)) leaf.textContent = 'Paused';
+        else if (/^(Pause|PAUSE)$/.test(t)) leaf.textContent = 'Still';
+      });
+    } catch (e) { console.error(e); }
+  }
+  function advance() {
+    if (vnow >= targetMs) { runFrame(); document.documentElement.setAttribute('data-reduced-motion', 'frozen'); markPausedUI(); return; }
+    vnow = Math.min(targetMs, vnow + STEP);
+    runFrame();
+    setTimeout(advance, 0);
+  }
+  function start() { setTimeout(advance, 0); }
+  if (document.readyState === 'complete') start(); else window.addEventListener('load', start);
+})();
+</script>
+</head>
+<body>
+  <main class="viewport">
+    <div class="stage-wrap">
+      <canvas id="stage" width="1080" height="1920" aria-label="夜班渡船十字绣逐帧定格动画。粗糙斜纹铁锈红粗布上，米黄与暖金棉线一针一针重绣夜航小渡船破浪前行、逼近灯塔与木码头、停靠熄灯并逐针绣出收班字牌。"></canvas>
+    </div>
+  </main>
+  <script>
+(function () {
+  'use strict';
+
+  var canvas = document.getElementById('stage');
+  var ctx = canvas.getContext('2d', { alpha: false });
+
+  var W = 1080;
+  var H = 1920;
+  var CELL = 12;
+  var COLS = Math.floor(W / CELL); // 90
+  var ROWS = Math.floor(H / CELL); // 160
+
+  var DURATION = 8.0;
+  var FPS = 8;
+  var TOTAL_BEATS = DURATION * FPS; // 64 beats (0..63)
+
+  // Yarn palette indices (0 = empty bare cloth)
+  var YARN_CREAM = 1;     // Primary warm cream cotton embroidery thread
+  var YARN_LINEN = 2;     // Slightly softer warm linen thread (distant shore, beam, smoke, subtext)
+  var YARN_GOLD = 3;      // Warm amber-gold lit window & lantern thread
+  var YARN_HONEY = 4;     // Soft muted honey-gold water reflections & stars
+  var YARN_HALF = 5;      // Half-stitch (single diagonal '/') cream accent for thin ropes/rays
+
+  // Deterministic integer hash for per-cell & per-beat physical embroidery variation
+  function hash3(a, b, c) {
+    var h = (a * 374761393 + b * 668265263 + c * 2147483647) | 0;
+    h = ((h ^ (h >>> 13)) * 1274126177) | 0;
+    return (h ^ (h >>> 16)) >>> 0;
+  }
+
+  function rand01(a, b, c) {
+    return (hash3(a, b, c) & 0xffff) / 65536;
+  }
+
+  // =========================================================================
+  // 1. PROCEDURAL RUST-RED DIAGONAL TWILL FABRIC SUBSTRATE
+  //    Coarse 2/2 diagonal twill weave + warp/weft grain + slub fibers +
+  //    soft directional overhead studio gallery lighting & corner falloff
+  // =========================================================================
+  function buildFabricCanvas() {
+    var pad = 16; // Extra margin for per-beat rostrum micro-registration shift
+    var fw = W + pad * 2;
+    var fh = H + pad * 2;
+    var fc = document.createElement('canvas');
+    fc.width = fw;
+    fc.height = fh;
+    var fctx = fc.getContext('2d', { alpha: false });
+    var img = fctx.createImageData(fw, fh);
+    var d = img.data;
+
+    // Precompute subtle horizontal & vertical cotton slub yarn thickness lines
+    var slubY = new Float32Array(fh);
+    var slubX = new Float32Array(fw);
+    for (var y = 0; y < fh; y++) {
+      var ry = rand01(y, 17, 3);
+      slubY[y] = (ry > 0.92 ? (ry - 0.92) * 32 : 0) + (rand01(y, 91, 5) - 0.5) * 4.0;
+    }
+    for (var x = 0; x < fw; x++) {
+      var rx = rand01(x, 29, 7);
+      slubX[x] = (rx > 0.93 ? (rx - 0.93) * 28 : 0) + (rand01(x, 53, 11) - 0.5) * 3.5;
+    }
+
+    // Coarse low-frequency organic dye mottle + subtle cloth ripple waves
+    for (var py = 0; py < fh; py++) {
+      var ny = py / fh;
+      var dyLight = ny - 0.36;
+      var sy = slubY[py];
+      var rowOff = py * fw * 4;
+
+      for (var px = 0; px < fw; px++) {
+        var nx = px / fw;
+        var dxLight = nx - 0.44;
+
+        // Soft top-center-left overhead gallery lamp falloff (matches reference macro lighting)
+        var distSq = dxLight * dxLight * 1.15 + dyLight * dyLight * 0.92;
+        var light = 1.08 - distSq * 0.62;
+        // Subtle organic cloth tension undulations (fabric laid flat on rostrum table)
+        var wave =
+          Math.sin(nx * 9.5 + ny * 4.2) * 0.022 +
+          Math.cos(nx * 5.3 - ny * 7.8) * 0.018 +
+          Math.sin((nx * 14.0 + ny * 11.0) * 1.1) * 0.01;
+        light += wave;
+        if (light < 0.56) light = 0.56;
+        if (light > 1.14) light = 1.14;
+
+        // 2/2 Diagonal twill weave (crisp tactile 45-deg ridges every 5px + fine orthogonal threads)
+        var diagPhase = ((px + py) % 5 + 5) % 5;
+        var twill =
+          diagPhase === 0 ? 13.5 :
+          diagPhase === 1 ? 7.5 :
+          diagPhase === 2 ? -3.0 :
+          diagPhase === 3 ? -11.0 : -4.5;
+
+        // Secondary cross-weave micro intersections (gives crisp woven cloth texture)
+        var warp = ((px & 1) === 0 ? 3.0 : -3.0);
+        var weft = ((py & 1) === 0 ? 2.5 : -2.5);
+        var crossTex = ((px + py * 2) % 3 === 0) ? 2.8 : -1.4;
+
+        // Fine cotton lint / fiber micro-grain
+        var grain = (((hash3(px, py, 19) & 255) / 255) - 0.5) * 10.5;
+
+        // Deep saturated terracotta / iron-oxide rust-red dyed twill (#75261B mid, #923625 lit, #43130D corner shadow)
+        var mod = twill + warp + weft + crossTex + sy + slubX[px] + grain;
+
+        var r = 117 * light + mod * 0.94;
+        var g = 38 * light + mod * 0.42;
+        var b = 27 * light + mod * 0.32;
+
+        // Occasional tiny warm cotton highlight fleck along top of twill ridges
+        if (diagPhase === 0 && (hash3(px >> 1, py >> 1, 71) & 63) === 0) {
+          r += 14;
+          g += 8;
+          b += 6;
+        }
+
+        var idx = rowOff + px * 4;
+        d[idx] = r < 0 ? 0 : r > 255 ? 255 : r | 0;
+        d[idx + 1] = g < 0 ? 0 : g > 255 ? 255 : g | 0;
+        d[idx + 2] = b < 0 ? 0 : b > 255 ? 255 : b | 0;
+        d[idx + 3] = 255;
+      }
+    }
+
+    fctx.putImageData(img, 0, 0);
+    return { canvas: fc, pad: pad };
+  }
+
+  // =========================================================================
+  // 2. PHYSICAL 3D CROSS-STITCH SPRITE ATLAS
+  //    Each 12x12 stitch is rendered into a 18x18 padded sprite with:
+  //    - 4 dark cloth needle pinholes
+  //    - Soft drop shadow onto the rust cloth
+  //    - Plump shaded under-stroke (\) with crossing indentation shadow
+  //    - Plump braided over-stroke (/) with bright cotton specular ridge & ply twists
+  //    - Exposed cloth gaps in the 4 notches of the 'X'
+  // =========================================================================
+  var SPRITE_SIZE = 18;
+  var SPRITE_PAD = 3; // (18 - 12) / 2
+  var NUM_VARIANTS = 8;
+
+  var PALETTES = {};
+  PALETTES[YARN_CREAM] = {
+    hi: '#FFFFF8',
+    mid: '#F6EDD8',
+    low: '#CBB692',
+    deep: '#937A5B',
+    shadow: 'rgba(30, 7, 4, 0.56)',
+    crossShade: 'rgba(62, 36, 18, 0.36)',
+    half: false
+  };
+  PALETTES[YARN_LINEN] = {
+    hi: '#F3E7D0',
+    mid: '#DAC8A9',
+    low: '#AA9070',
+    deep: '#785E45',
+    shadow: 'rgba(30, 7, 4, 0.46)',
+    crossShade: 'rgba(56, 32, 16, 0.30)',
+    half: false
+  };
+  PALETTES[YARN_GOLD] = {
+    hi: '#FFFBE0',
+    mid: '#FFE082',
+    low: '#DC9B2E',
+    deep: '#985E12',
+    shadow: 'rgba(34, 8, 3, 0.52)',
+    crossShade: 'rgba(110, 58, 10, 0.30)',
+    glow: 'rgba(255, 212, 108, 0.20)',
+    half: false
+  };
+  PALETTES[YARN_HONEY] = {
+    hi: '#FDE3A0',
+    mid: '#E6B254',
+    low: '#B07625',
+    deep: '#7A4A14',
+    shadow: 'rgba(36, 9, 5, 0.42)',
+    crossShade: 'rgba(84, 44, 12, 0.28)',
+    half: false
+  };
+  PALETTES[YARN_HALF] = {
+    hi: '#F6ECD6',
+    mid: '#DFCFB1',
+    low: '#AF9674',
+    deep: '#7C6248',
+    shadow: 'rgba(34, 8, 5, 0.44)',
+    crossShade: 'rgba(58, 34, 18, 0.28)',
+    half: true
+  };
+
+  function drawThreadLeg(sctx, x0, y0, x1, y1, thickness, pal, isOver, seed) {
+    var dx = x1 - x0;
+    var dy = y1 - y0;
+    var len = Math.hypot(dx, dy) || 1;
+    var nx = -dy / len;
+    var ny = dx / len;
+    var mx = (x0 + x1) * 0.5;
+    var my = (y0 + y1) * 0.5;
+
+    // Slight organic thread tension bow
+    var bow = (rand01(seed, isOver ? 3 : 7, 13) - 0.5) * 0.7;
+    var cx = mx + nx * bow;
+    var cy = my + ny * bow;
+
+    // Contact drop shadow onto cloth
+    sctx.save();
+    sctx.lineCap = 'round';
+    sctx.beginPath();
+    sctx.moveTo(x0 + 0.9, y0 + 1.35);
+    sctx.quadraticCurveTo(cx + 0.9, cy + 1.35, x1 + 0.9, y1 + 1.35);
+    sctx.strokeStyle = pal.shadow;
+    sctx.lineWidth = thickness + 0.85;
+    sctx.stroke();
+
+    // Main volumetric cylinder gradient across strand width
+    var halfW = thickness * 0.58;
+    var g = sctx.createLinearGradient(
+      mx - nx * halfW,
+      my - ny * halfW,
+      mx + nx * halfW,
+      my + ny * halfW
+    );
+    if (isOver) {
+      g.addColorStop(0.0, pal.hi);
+      g.addColorStop(0.36, pal.mid);
+      g.addColorStop(0.76, pal.low);
+      g.addColorStop(1.0, pal.deep);
+    } else {
+      g.addColorStop(0.0, pal.mid);
+      g.addColorStop(0.45, pal.low);
+      g.addColorStop(1.0, pal.deep);
+    }
+
+    sctx.beginPath();
+    sctx.moveTo(x0, y0);
+    sctx.quadraticCurveTo(cx, cy, x1, y1);
+    sctx.strokeStyle = g;
+    sctx.lineWidth = thickness;
+    sctx.stroke();
+
+    // Subtle twisted cotton ply specular ridge along strand
+    sctx.beginPath();
+    var hiOff = -thickness * 0.22;
+    sctx.moveTo(x0 + nx * hiOff * 0.7, y0 + ny * hiOff * 0.7);
+    sctx.quadraticCurveTo(cx + nx * hiOff, cy + ny * hiOff, x1 + nx * hiOff * 0.7, y1 + ny * hiOff * 0.7);
+    sctx.strokeStyle = isOver ? pal.hi : pal.mid;
+    sctx.globalAlpha = isOver ? 0.72 : 0.42;
+    sctx.lineWidth = thickness * 0.34;
+    sctx.stroke();
+
+    // Tiny diagonal ply twist grooves across the yarn
+    sctx.globalAlpha = 0.24;
+    sctx.strokeStyle = pal.deep;
+    sctx.lineWidth = 0.75;
+    for (var k = 1; k <= 3; k++) {
+      var u = k / 4;
+      var px = x0 + dx * u;
+      var py = y0 + dy * u;
+      sctx.beginPath();
+      sctx.moveTo(px - nx * thickness * 0.35 - dx * 0.04, py - ny * thickness * 0.35 - dy * 0.04);
+      sctx.lineTo(px + nx * thickness * 0.35 + dx * 0.04, py + ny * thickness * 0.35 + dy * 0.04);
+      sctx.stroke();
+    }
+
+    sctx.restore();
+  }
+
+  function buildStitchAtlas() {
+    var atlas = {};
+    var keys = [YARN_CREAM, YARN_LINEN, YARN_GOLD, YARN_HONEY, YARN_HALF];
+
+    for (var ki = 0; ki < keys.length; ki++) {
+      var key = keys[ki];
+      var pal = PALETTES[key];
+      atlas[key] = [];
+
+      for (var v = 0; v < NUM_VARIANTS; v++) {
+        var sc = document.createElement('canvas');
+        sc.width = SPRITE_SIZE;
+        sc.height = SPRITE_SIZE;
+        var sctx = sc.getContext('2d');
+
+        // Subtle warm light bounce on cloth for lit gold stitches
+        if (pal.glow) {
+          var rg = sctx.createRadialGradient(
+            SPRITE_SIZE * 0.5, SPRITE_SIZE * 0.5, 1,
+            SPRITE_SIZE * 0.5, SPRITE_SIZE * 0.5, SPRITE_SIZE * 0.5
+          );
+          rg.addColorStop(0, pal.glow);
+          rg.addColorStop(1, 'rgba(255, 190, 80, 0)');
+          sctx.fillStyle = rg;
+          sctx.fillRect(0, 0, SPRITE_SIZE, SPRITE_SIZE);
+        }
+
+        // Exact stitch corner holes inside 12x12 cell offset by SPRITE_PAD (3px)
+        var j = function (idx) {
+          return (rand01(v, key * 13 + idx, 97) - 0.5) * 0.95;
+        };
+        var tlx = SPRITE_PAD + 1.45 + j(1);
+        var tly = SPRITE_PAD + 1.45 + j(2);
+        var trx = SPRITE_PAD + CELL - 1.45 + j(3);
+        var try_ = SPRITE_PAD + 1.45 + j(4);
+        var blx = SPRITE_PAD + 1.45 + j(5);
+        var bly = SPRITE_PAD + CELL - 1.45 + j(6);
+        var brx = SPRITE_PAD + CELL - 1.45 + j(7);
+        var bry = SPRITE_PAD + CELL - 1.45 + j(8);
+
+        // 1. Needle pinhole dimples in cloth corners
+        sctx.fillStyle = 'rgba(28, 6, 4, 0.55)';
+        var holes = pal.half ? [[blx, bly], [trx, try_]] : [[tlx, tly], [trx, try_], [blx, bly], [brx, bry]];
+        for (var hi = 0; hi < holes.length; hi++) {
+          sctx.beginPath();
+          sctx.arc(holes[hi][0], holes[hi][1], 1.15, 0, Math.PI * 2);
+          sctx.fill();
+        }
+
+        var thick = 2.95 + (rand01(v, key, 41) - 0.5) * 0.36;
+
+        if (pal.half) {
+          // Single diagonal stitch '/'
+          drawThreadLeg(sctx, blx, bly, trx, try_, thick * 0.95, pal, true, v * 31 + 1);
+        } else {
+          // 2. Under-stroke '\' (top-left to bottom-right)
+          drawThreadLeg(sctx, tlx, tly, brx, bry, thick * 0.94, pal, false, v * 31 + 2);
+
+          // 3. Micro shadow cast by over-stroke onto under-stroke at the crossing center
+          var cx = SPRITE_SIZE * 0.5;
+          var cy = SPRITE_SIZE * 0.5;
+          sctx.save();
+          sctx.fillStyle = pal.crossShade;
+          sctx.beginPath();
+          sctx.arc(cx + 0.35, cy + 0.45, 2.35, 0, Math.PI * 2);
+          sctx.fill();
+          sctx.restore();
+
+          // 4. Over-stroke '/' (bottom-left to top-right)
+          drawThreadLeg(sctx, blx, bly, trx, try_, thick * 1.04, pal, true, v * 31 + 5);
+        }
+
+        atlas[key].push(sc);
+      }
+    }
+    return atlas;
+  }
+
+  // =========================================================================
+  // 3. CUSTOM STEPPED-SERIF CROSS-STITCH TYPOGRAPHY MATRICES
+  //    Original ferry placard: "收 班" / "LAST FERRY" / "PIER 04 · 23:40"
+  // =========================================================================
+  var GLYPH_SHOU = [
+    '...##...#....',
+    '....#...#....',
+    '.#..#..#.....',
+    '.#..#.#######',
+    '.#..#.#...#..',
+    '.#..#....#...',
+    '.#..#..#.#...',
+    '.#..#...#....',
+    '.#.##...#....',
+    '###.#..#.#...',
+    '....#..#..#..',
+    '....#.#....#.',
+    '...##.#....##'
+  ]; // 13 x 13
+
+  var GLYPH_BAN = [
+    '........#......',
+    '#####...#.#####',
+    '..#.....#...#..',
+    '..#...#.#...#..',
+    '..#...#.#...#..',
+    '..#.....#...#..',
+    '.###....#..###.',
+    '..#.....#...#..',
+    '..#.....#...#..',
+    '..#....#....#..',
+    '..#.##.#....#..',
+    '###...#.....#..',
+    '......#...#####'
+  ]; // 15 x 13
+
+  // Uppercase stepped-serif English (9 rows tall, echoing reference cross-stitch serif terminals)
+  var SERIF_BIG = {
+    L: [
+      '###....',
+      '.#.....',
+      '.#.....',
+      '.#.....',
+      '.#.....',
+      '.#.....',
+      '.#....#',
+      '.#...##',
+      '#######'
+    ],
+    A: [
+      '...#...',
+      '..#.#..',
+      '..#.#..',
+      '.#...#.',
+      '.#...#.',
+      '.#####.',
+      '.#...#.',
+      '#.....#',
+      '###.###'
+    ],
+    S: [
+      '.####.#',
+      '#....##',
+      '#......',
+      '.###...',
+      '...##..',
+      '.....#.',
+      '......#',
+      '##....#',
+      '#.####.'
+    ],
+    T: [
+      '#######',
+      '#..#..#',
+      '...#...',
+      '...#...',
+      '...#...',
+      '...#...',
+      '...#...',
+      '...#...',
+      '..###..'
+    ],
+    F: [
+      '#######',
+      '.#....#',
+      '.#.....',
+      '.#..#..',
+      '.####..',
+      '.#..#..',
+      '.#.....',
+      '.#.....',
+      '###....'
+    ],
+    E: [
+      '#######',
+      '.#....#',
+      '.#.....',
+      '.#..#..',
+      '.####..',
+      '.#..#..',
+      '.#.....',
+      '.#....#',
+      '#######'
+    ],
+    R: [
+      '#####..',
+      '.#...#.',
+      '.#...#.',
+      '.#...#.',
+      '.####..',
+      '.#..#..',
+      '.#...#.',
+      '.#....#',
+      '###..##'
+    ],
+    Y: [
+      '###.###',
+      '.#...#.',
+      '..#.#..',
+      '...#...',
+      '...#...',
+      '...#...',
+      '...#...',
+      '...#...',
+      '..###..'
+    ],
+    ' ': [
+      '....',
+      '....',
+      '....',
+      '....',
+      '....',
+      '....',
+      '....',
+      '....',
+      '....'
+    ]
+  };
+
+  // Compact stepped-serif numerals & uppercase for line 3 ("PIER 04 · 23:40") — 7 rows tall
+  var SERIF_SMALL = {
+    P: [
+      '####.',
+      '.#..#',
+      '.#..#',
+      '.###.',
+      '.#...',
+      '.#...',
+      '###..'
+    ],
+    I: [
+      '###',
+      '.#.',
+      '.#.',
+      '.#.',
+      '.#.',
+      '.#.',
+      '###'
+    ],
+    E: [
+      '#####',
+      '.#..#',
+      '.#...',
+      '.###.',
+      '.#...',
+      '.#..#',
+      '#####'
+    ],
+    R: [
+      '####.',
+      '.#..#',
+      '.#..#',
+      '.###.',
+      '.#.#.',
+      '.#..#',
+      '##.##'
+    ],
+    '0': [
+      '.###.',
+      '#...#',
+      '#...#',
+      '#...#',
+      '#...#',
+      '#...#',
+      '.###.'
+    ],
+    '2': [
+      '.###.',
+      '#...#',
+      '....#',
+      '..##.',
+      '.#...',
+      '#...#',
+      '#####'
+    ],
+    '3': [
+      '####.',
+      '....#',
+      '...#.',
+      '..##.',
+      '....#',
+      '#...#',
+      '.###.'
+    ],
+    '4': [
+      '...#.',
+      '..##.',
+      '.#.#.',
+      '#..#.',
+      '#####',
+      '...#.',
+      '..###'
+    ],
+    ':': [
+      '.',
+      '#',
+      '.',
+      '.',
+      '.',
+      '#',
+      '.'
+    ],
+    '·': [
+      '...',
+      '...',
+      '...',
+      '.#.',
+      '...',
+      '...',
+      '...'
+    ],
+    ' ': [
+      '..',
+      '..',
+      '..',
+      '..',
+      '..',
+      '..',
+      '..'
+    ]
+  };
+
+  // =========================================================================
+  // 4. GRID BUFFER & STAMP HELPERS
+  // =========================================================================
+  var grid = new Uint8Array(COLS * ROWS);
+
+  function clearGrid() {
+    grid.fill(0);
+  }
+
+  function setCell(c, r, val) {
+    c = c | 0;
+    r = r | 0;
+    if (c < 0 || c >= COLS || r < 0 || r >= ROWS) return;
+    grid[r * COLS + c] = val;
+  }
+
+  function fillRect(c0, r0, c1, r1, val) {
+    for (var r = r0; r <= r1; r++) {
+      for (var c = c0; c <= c1; c++) {
+        setCell(c, r, val);
+      }
+    }
+  }
+
+  function drawLine(x0, y0, x1, y1, val) {
+    x0 = Math.round(x0);
+    y0 = Math.round(y0);
+    x1 = Math.round(x1);
+    y1 = Math.round(y1);
+    var dx = Math.abs(x1 - x0);
+    var dy = Math.abs(y1 - y0);
+    var sx = x0 < x1 ? 1 : -1;
+    var sy = y0 < y1 ? 1 : -1;
+    var err = dx - dy;
+    while (true) {
+      setCell(x0, y0, val);
+      if (x0 === x1 && y0 === y1) break;
+      var e2 = err * 2;
+      if (e2 > -dy) { err -= dy; x0 += sx; }
+      if (e2 < dx) { err += dx; y0 += sy; }
+    }
+  }
+
+  function stampBitmap(bm, col0, row0, val, limitFn) {
+    for (var r = 0; r < bm.length; r++) {
+      var line = bm[r];
+      for (var c = 0; c < line.length; c++) {
+        if (line.charAt(c) === '#') {
+          var gc = col0 + c;
+          var gr = row0 + r;
+          if (!limitFn || limitFn(gc, gr, c, r)) {
+            setCell(gc, gr, val);
+          }
+        }
+      }
+    }
+  }
+
+  function measureText(str, font, spacing) {
+    var w = 0;
+    for (var i = 0; i < str.length; i++) {
+      var g = font[str.charAt(i)];
+      if (!g) continue;
+      w += g[0].length + (i > 0 ? spacing : 0);
+    }
+    return w;
+  }
+
+  function stampText(str, font, spacing, col0, row0, val, limitFn) {
+    var cx = col0;
+    for (var i = 0; i < str.length; i++) {
+      var g = font[str.charAt(i)];
+      if (!g) continue;
+      stampBitmap(g, cx, row0, val, limitFn);
+      cx += g[0].length + spacing;
+    }
+  }
+
+  // =========================================================================
+  // 5. PRECOMPUTED KINEMATICS FOR 64 BEATS (8.0s @ 8fps)
+  //    - Beats 0..35:  Full-speed night crossing (pier scrolls 1 col/beat, near waves 4 cols/beat)
+  //    - Beats 36..45: Harbor approach & deceleration (pier eases to 0 at beat 46)
+  //    - Beat 46:      Dock stops FIRST! Mooring rope catches bollard.
+  //    - Beats 46..57: Final wave glides out under keel; 3 cabin windows extinguish 1-by-1;
+  //                    stepped-serif "收 班 / LAST FERRY / PIER 04 · 23:40" stitches in cleanly.
+  //    - Beats 57..63: Restful hold on completed embroidered frame before looping.
+  // =========================================================================
+  var pierOffset = new Int32Array(TOTAL_BEATS);
+  var waterPhase1 = new Float32Array(TOTAL_BEATS);
+  var waterPhase2 = new Float32Array(TOTAL_BEATS);
+  var waterPhase3 = new Float32Array(TOTAL_BEATS);
+  var waterPhase4 = new Float32Array(TOTAL_BEATS);
+
+  (function initKinematics() {
+    // Pier horizontal offset (0 = docked at beat 46..63)
+    var decelSteps = [5, 5, 4, 4, 3, 3, 2, 2, 1, 1]; // beats 36..45
+    for (var b = 0; b < TOTAL_BEATS; b++) {
+      if (b >= 46) {
+        pierOffset[b] = 0;
+      } else if (b >= 36) {
+        pierOffset[b] = decelSteps[b - 36];
+      } else {
+        pierOffset[b] = 6 + (35 - b); // b=32 -> 9; b=3 -> 38; b=0 -> 41
+      }
+    }
+
+    // Cumulative water parallax phases (beats 0..35 fast, 36..45 slowing, 46..63 calm)
+    var w1 = 0, w2 = 0, w3 = 0, w4 = 0;
+    for (var k = 0; k < TOTAL_BEATS; k++) {
+      waterPhase1[k] = w1;
+      waterPhase2[k] = w2;
+      waterPhase3[k] = w3;
+      waterPhase4[k] = w4;
+      var speedScale = 1.0;
+      if (k >= 46) {
+        speedScale = 0.0;
+      } else if (k >= 36) {
+        speedScale = Math.max(0.18, 1.0 - (k - 35) / 11.0);
+      }
+      w1 += 1.5 * speedScale;
+      w2 += 2.5 * speedScale;
+      w3 += 4.0 * speedScale;
+      w4 += 5.0 * speedScale;
+    }
+  })();
+
+  // =========================================================================
+  // 6. SCENE LAYER COMPOSERS (Every element strictly on the stitch grid)
+  // =========================================================================
+
+  // 6A. Night Sky: Crescent Moon & Subtle Twinkling Single-Stitch Stars
+  var MOON_BM = [
+    '..####.',
+    '.###...',
+    '###....',
+    '###....',
+    '###....',
+    '.###.#.',
+    '..####.'
+  ];
+
+  var STARS = [
+    { c: 12, r: 16, ph: 0 },
+    { c: 28, r: 11, ph: 2 },
+    { c: 56, r: 10, ph: 4 },
+    { c: 76, r: 15, ph: 1 },
+    { c: 82, r: 29, ph: 3 },
+    { c: 11, r: 35, ph: 5 },
+    { c: 34, r: 54, ph: 2 },
+    { c: 55, r: 53, ph: 0 },
+    { c: 84, r: 46, ph: 4 }
+  ];
+
+  function drawSky(beat) {
+    // Delicate crescent moon in mid-left sky (diagonally balances lighthouse on right, clears top placard cleanly!)
+    stampBitmap(MOON_BM, 10, 56, YARN_LINEN);
+
+    // Sparse single-stitch twinkling stars (clear placard zone when placard stitches in)
+    var placardActive = beat >= 48;
+    for (var i = 0; i < STARS.length; i++) {
+      var st = STARS[i];
+      if (placardActive && st.r >= 13 && st.r <= 51 && st.c >= 6 && st.c <= 84) continue;
+      var tw = (Math.floor(beat / 3) + st.ph) % 5;
+      if (tw !== 0) {
+        setCell(st.c, st.r, tw === 1 ? YARN_HONEY : YARN_LINEN);
+      }
+    }
+  }
+
+  // 6B. Scrolling Distant Horizon, Open-Sea Headlands, Channel Buoy, Pier & Striped Lighthouse
+  function drawHarborAndHorizon(beat) {
+    var px = pierOffset[beat]; // 0 when docked, +9 at beat 32, +38 at beat 3
+    var HORIZON_Y = 97;
+
+    // 1. Broken 1-stitch distant horizon waterline across open left side (like r1.jpg skyline base)
+    var pierFrontCol = 55 + px;
+    for (var c = 0; c < Math.min(COLS, pierFrontCol + 1); c++) {
+      var worldC = c - px;
+      // Irregular stitched horizon dash rhythm
+      var m = ((worldC % 17) + 17) % 17;
+      if (m < 11 || (m >= 13 && m <= 15)) {
+        setCell(c, HORIZON_Y, YARN_LINEN);
+      }
+    }
+
+    // 2. Open-sea distant coast silhouettes & channel buoy (visible during open-sea crossing; clear of bow at approach!)
+    var farProfile = [
+      // Far left distant island headland (visible as crossing starts)
+      { x0: -92, x1: -78, h: 4, style: 'hill' },
+      // Distant industrial harbor shed & gable (-31..-23 -> cols 62..70 at beat 3!)
+      { x0: -31, x1: -23, h: 7, style: 'gable' },
+      // Small distant harbor warehouse (-20..-14 -> cols 73..79 at beat 3!)
+      { x0: -20, x1: -14, h: 5, style: 'box' }
+    ];
+
+    for (var fi = 0; fi < farProfile.length; fi++) {
+      var fp = farProfile[fi];
+      var sc0 = 55 + px + fp.x0;
+      var sc1 = 55 + px + fp.x1;
+      if (sc1 < 0 || sc0 >= COLS) continue;
+
+      if (fp.style === 'hill') {
+        for (var hc = sc0; hc <= sc1; hc++) {
+          var u = (hc - sc0) / Math.max(1, sc1 - sc0);
+          var hh = Math.round(Math.sin(u * Math.PI) * fp.h);
+          for (var hr = HORIZON_Y - hh; hr <= HORIZON_Y; hr++) {
+            // Outline + sparse fill so distant shore stays airy
+            if (hr === HORIZON_Y - hh || hr === HORIZON_Y || ((hc + hr) & 1) === 0) {
+              setCell(hc, hr, YARN_LINEN);
+            }
+          }
+        }
+      } else if (fp.style === 'gable') {
+        var mid = Math.floor((sc0 + sc1) * 0.5);
+        for (var gc = sc0; gc <= sc1; gc++) {
+          var roof = HORIZON_Y - fp.h + Math.abs(gc - mid);
+          for (var gr = roof; gr <= HORIZON_Y; gr++) {
+            // Hollow dark doorway & window cutouts like r1.jpg's skyline buildings
+            var isWin = (gr === HORIZON_Y - 3 || gr === HORIZON_Y - 2) && (gc === sc0 + 2 || gc === sc1 - 2);
+            if (!isWin) setCell(gc, gr, YARN_LINEN);
+          }
+        }
+      } else if (fp.style === 'box') {
+        for (var bc = sc0; bc <= sc1; bc++) {
+          for (var br = HORIZON_Y - fp.h; br <= HORIZON_Y; br++) {
+            var isCut = br === HORIZON_Y - 2 && (bc === sc0 + 2 || bc === sc1 - 2);
+            if (!isCut) setCell(bc, br, YARN_LINEN);
+          }
+        }
+      } else if (fp.style === 'mast') {
+        var mc = Math.floor((sc0 + sc1) * 0.5);
+        for (var mr = HORIZON_Y - fp.h; mr <= HORIZON_Y; mr++) {
+          setCell(mc, mr, YARN_LINEN);
+        }
+        setCell(mc - 1, HORIZON_Y - fp.h + 3, YARN_LINEN);
+        setCell(mc + 1, HORIZON_Y - fp.h + 3, YARN_LINEN);
+        if ((Math.floor(beat / 2) & 1) === 0) {
+          setCell(mc, HORIZON_Y - fp.h - 1, YARN_HONEY);
+        }
+      }
+    }
+
+    // Channel Marker Buoy bobbing in open sea (world col -10 -> col 83 at beat 3, safely past before approach!)
+    var buoyCol = 55 + px - 10;
+    if (buoyCol >= 58 && buoyCol <= COLS - 4 && beat < 26) {
+      var buoyBob = (Math.floor(beat / 2) & 1) === 0 ? 0 : -1;
+      var by = 99 + buoyBob;
+      fillRect(buoyCol - 2, by, buoyCol + 2, by, YARN_CREAM);
+      fillRect(buoyCol - 1, by - 2, buoyCol + 1, by - 1, YARN_CREAM);
+      setCell(buoyCol, by - 3, YARN_CREAM);
+      setCell(buoyCol, by - 4, YARN_CREAM);
+      if ((Math.floor(beat / 2) & 1) === 1) {
+        setCell(buoyCol, by - 5, YARN_GOLD);
+      }
+    }
+
+    // 3. HERO HARBOR PIER, WAITING SHED, BOLLARD & STRIPED LIGHTHOUSE
+    //    Docked anchor: pier front = col 55, bollard = col 56, shed = 60..67, lighthouse = 69..77
+    var p0 = 55 + px;
+    if (p0 < COLS + 12) {
+      // Heavy timber pier deck (rows 95..97, extending right to edge)
+      fillRect(p0, 95, COLS - 1, 96, YARN_CREAM);
+      // Plank shadow gap on row 97, solid beam on row 98
+      for (var dc = p0; dc < COLS; dc++) {
+        if ((dc - p0) % 4 === 0) setCell(dc, 97, YARN_LINEN);
+      }
+      fillRect(p0 + 1, 98, COLS - 1, 98, YARN_LINEN);
+
+      // Vertical timber pier pilings descending into dark water (rows 99..109)
+      for (var pil = p0 + 1; pil < COLS; pil += 6) {
+        fillRect(pil, 98, pil + 1, 108, YARN_LINEN);
+        // Subtle water lap stitch at base of piling
+        if (((beat + pil) & 3) !== 0) {
+          setCell(pil - 1, 109, YARN_LINEN);
+          setCell(pil + 2, 109, YARN_LINEN);
+        }
+      }
+
+      // Mooring bollard at pier head (col p0 + 1, rows 92..94)
+      fillRect(p0 + 1, 93, p0 + 2, 94, YARN_CREAM);
+      fillRect(p0, 92, p0 + 3, 92, YARN_CREAM);
+
+      // Dockside wooden ferry waiting shed (cols p0+5 .. p0+12, rows 83..94)
+      var sh0 = p0 + 5;
+      var sh1 = p0 + 12;
+      // Overhanging pitched roof
+      fillRect(sh0 - 1, 86, sh1 + 1, 86, YARN_CREAM);
+      fillRect(sh0, 85, sh1, 85, YARN_CREAM);
+      fillRect(sh0 + 2, 84, sh1 - 2, 84, YARN_CREAM);
+      // Shed walls with open timber shelter arches
+      fillRect(sh0, 87, sh1, 94, YARN_CREAM);
+      // Carve dark rust-cloth shelter openings
+      fillRect(sh0 + 2, 89, sh0 + 3, 94, 0);
+      fillRect(sh0 + 5, 89, sh0 + 6, 94, 0);
+      // Warm pier shelter hanging lamp (stays warmly lit at 50%, dims softly at 90%)
+      setCell(sh0 + 4, 88, beat < 55 ? YARN_GOLD : YARN_HONEY);
+
+      // TALL STRIPED HARBOR LIGHTHOUSE (center = p0 + 18 => col 73 docked, col 82 at beat 32!)
+      var lhc = p0 + 18;
+      // Stone plinth base (rows 90..94)
+      fillRect(lhc - 5, 92, lhc + 5, 94, YARN_CREAM);
+      fillRect(lhc - 4, 90, lhc + 4, 91, YARN_CREAM);
+
+      // Tapering lighthouse shaft (rows 65..89) with classic woven bare-cloth horizontal stripes!
+      for (var lr = 65; lr <= 89; lr++) {
+        var t = (lr - 65) / 24;
+        var halfW = Math.round(2.4 + t * 1.9); // 2..4 cols half-width
+        // Carve 2 iconic dark horizontal rust stripes (rows 72..74 and 81..83) leaving crisp 1-stitch outline
+        var isStripe = (lr >= 72 && lr <= 74) || (lr >= 81 && lr <= 83);
+        for (var lc = lhc - halfW; lc <= lhc + halfW; lc++) {
+          if (isStripe) {
+            if (lc === lhc - halfW || lc === lhc + halfW) {
+              setCell(lc, lr, YARN_CREAM);
+            }
+          } else {
+            // Tiny lighthouse spiral staircase slit window
+            if (lc === lhc && (lr === 69 || lr === 78 || lr === 86)) continue;
+            setCell(lc, lr, YARN_CREAM);
+          }
+        }
+      }
+
+      // Gallery balcony & railing (rows 62..64)
+      fillRect(lhc - 4, 64, lhc + 4, 64, YARN_CREAM);
+      setCell(lhc - 4, 63, YARN_CREAM);
+      setCell(lhc - 2, 63, YARN_CREAM);
+      setCell(lhc + 2, 63, YARN_CREAM);
+      setCell(lhc + 4, 63, YARN_CREAM);
+
+      // Lantern glass room (rows 58..63)
+      for (var gr2 = 58; gr2 <= 63; gr2++) {
+        setCell(lhc - 2, gr2, YARN_CREAM);
+        setCell(lhc + 2, gr2, YARN_CREAM);
+      }
+      // Glowing lantern core (bright golden-amber during crossing/approach; quiet single spark after closing)
+      if (beat < 53) {
+        fillRect(lhc - 1, 59, lhc + 1, 62, YARN_GOLD);
+      } else {
+        setCell(lhc, 60, YARN_HONEY);
+        setCell(lhc, 61, YARN_HONEY);
+      }
+
+      // Domed cupola roof & finial spire (rows 52..57)
+      fillRect(lhc - 3, 57, lhc + 3, 57, YARN_CREAM);
+      fillRect(lhc - 2, 56, lhc + 2, 56, YARN_CREAM);
+      fillRect(lhc - 1, 55, lhc + 1, 55, YARN_CREAM);
+      setCell(lhc, 54, YARN_CREAM);
+      setCell(lhc, 53, YARN_CREAM);
+      setCell(lhc, 52, YARN_LINEN);
+
+      // Sweeping Stitched Lighthouse Light Beam (dramatic diagonal rays during approach beats 22..49!)
+      if (beat >= 22 && beat <= 50) {
+        var sweepPhase = (beat - 22) * 0.22;
+        var beamPitch = -0.18 + Math.sin(sweepPhase) * 0.14;
+        var beamFade = beat > 45 ? (51 - beat) / 6 : 1.0;
+        var maxLen = Math.round(44 * beamFade);
+        for (var step = 4; step <= maxLen; step++) {
+          var bc2 = lhc - step;
+          if (bc2 < 2) break;
+          var centerR = 60.5 + step * beamPitch;
+          var spread = 0.6 + step * 0.11;
+          var topR = Math.round(centerR - spread);
+          var botR = Math.round(centerR + spread);
+          // Crisp dashed outer rays of the light cone (half-stitch & linen stitches)
+          if ((step + beat) % 2 === 0) {
+            setCell(bc2, topR, YARN_HALF);
+          }
+          if ((step + beat + 1) % 2 === 0) {
+            setCell(bc2, botR, YARN_HALF);
+          }
+          // Sparse inner shimmer dust stitches inside the beam
+          if (step < 26 && (hash3(bc2, Math.round(centerR), beat >> 1) % 5 === 0)) {
+            setCell(bc2, Math.round(centerR), YARN_HONEY);
+          }
+        }
+      }
+
+      // Small dockside harbor bollard & sea wall lamp post further right (cleanly separated from lighthouse!)
+      var crx = p0 + 29;
+      if (crx < COLS) {
+        fillRect(crx, 86, crx, 94, YARN_LINEN);
+        setCell(crx - 1, 86, YARN_LINEN);
+        setCell(crx + 1, 86, YARN_LINEN);
+        setCell(crx, 85, beat < 55 ? YARN_HONEY : YARN_LINEN);
+      }
+    }
+  }
+
+  // 6C. HERO NIGHT FERRY ("夜班渡船")
+  //     - Stern mooring cleat LOCKED to col 16 (prevents aimless jitter!)
+  //     - Bow lifts +1 stitch row every 2 beats during crossing (damped on approach, level when docked)
+  //     - Exactly 3 cabin windows glowing warm gold, extinguishing 1-by-1 at beats 49, 51, 53
+  function drawNightFerry(beat) {
+    // Registration anchor: stern stays strictly at col 16, row 96
+    // Bow pitch: lifts -1 row every 2 beats during crossing
+    var bowLift = 0;
+    if (beat < 38) {
+      bowLift = (Math.floor(beat / 2) % 2 === 1) ? -1 : 0;
+    } else if (beat < 46) {
+      bowLift = (Math.floor(beat / 4) % 2 === 1) ? -1 : 0;
+    } else {
+      bowLift = 0;
+    }
+
+    // Smooth integer row pitch offset along ferry length (0 at stern col 14..26, bowLift at bow col 38..52)
+    function pitchAt(col) {
+      if (bowLift === 0) return 0;
+      if (col <= 26) return 0;
+      return bowLift;
+    }
+
+    // Clear distant background behind foreground ferry silhouette (1-cell breathable contour mask)
+    fillRect(12, 85, 53, 102, 0);
+    fillRect(23, 74, 42, 85, 0);
+
+    // 1. Hull silhouette (cols 13..52, base waterline rows 95..103)
+    for (var col = 13; col <= 52; col++) {
+      var dy = pitchAt(col);
+      // Top gunwale sheer curve (slightly higher at prow & stern)
+      var topR = 95;
+      if (col >= 46) topR = 94;
+      if (col >= 50) topR = 93;
+      if (col <= 15) topR = 94;
+
+      // Bottom hull waterline taper at stern and raked bow
+      var botR = 102;
+      if (col === 13) botR = 99;
+      else if (col === 14) botR = 101;
+      else if (col === 48) botR = 101;
+      else if (col === 49) botR = 100;
+      else if (col === 50) botR = 99;
+      else if (col === 51) botR = 97;
+      else if (col === 52) botR = 95;
+
+      for (var r = topR; r <= botR; r++) {
+        // Sculptural negative-space rub-strake stripe along hull (exposes rust cloth!)
+        if (r === 98 && col >= 16 && col <= 47) continue;
+        // Tiny porthole rivets / hull recess near stern & bow
+        if (r === 100 && (col === 19 || col === 43)) continue;
+        setCell(col, r + dy, YARN_CREAM);
+      }
+    }
+
+    // Stern mooring cleat (anchored at col 16 — NEVER shifts horizontally!)
+    setCell(16, 93, YARN_CREAM);
+    setCell(15, 92, YARN_CREAM);
+    setCell(16, 92, YARN_CREAM);
+    setCell(17, 92, YARN_CREAM);
+    // Coiled stern rope tail
+    setCell(14, 93, YARN_LINEN);
+    setCell(13, 94, YARN_LINEN);
+
+    // 2. Main Passenger Cabin (cols 20..41, rows 86..94)
+    for (var cc = 20; cc <= 41; cc++) {
+      var cdy = pitchAt(cc);
+      // Overhanging cabin roof eave
+      setCell(cc, 85 + cdy, YARN_CREAM);
+      for (var cr = 86; cr <= 94; cr++) {
+        setCell(cc, cr + cdy, YARN_CREAM);
+      }
+    }
+    // Roof overhang tips
+    setCell(19, 85 + pitchAt(19), YARN_CREAM);
+    setCell(42, 85 + pitchAt(42), YARN_CREAM);
+
+    // Subtle deck railing posts at stern deck (cols 17..19) & foredeck (cols 42..48)
+    for (var rc = 17; rc <= 19; rc++) {
+      setCell(rc, 91, YARN_LINEN);
+      if (rc === 18) { setCell(rc, 92, YARN_LINEN); setCell(rc, 93, YARN_LINEN); }
+    }
+    for (var fc2 = 42; fc2 <= 47; fc2++) {
+      var fdy = pitchAt(fc2);
+      setCell(fc2, 91 + fdy, YARN_LINEN);
+      if (fc2 === 44 || fc2 === 47) {
+        setCell(fc2, 92 + fdy, YARN_LINEN);
+        setCell(fc2, 93 + fdy, YARN_LINEN);
+      }
+    }
+
+    // 3. THREE SIGNATURE CABIN WINDOWS ("船窗只亮三格，靠岸后依次熄灭")
+    //    Window 1 (stern): cols 22..24, rows 88..91 (3x4 -> 3x3 lit pane inside dark frame)
+    //    Window 2 (mid):   cols 28..30, rows 88..91
+    //    Window 3 (bow):   cols 34..36, rows 88..91
+    var winCols = [22, 28, 34];
+    var winOffBeats = [49, 51, 53]; // Extinguish sequentially: stern -> mid -> bow!
+    var litWindows = [];
+
+    for (var wi = 0; wi < 3; wi++) {
+      var wc0 = winCols[wi];
+      var isLit = beat < winOffBeats[wi];
+      litWindows.push(isLit);
+
+      for (var wc = wc0; wc <= wc0 + 2; wc++) {
+        var wdy = pitchAt(wc);
+        for (var wr = 88; wr <= 90; wr++) {
+          if (isLit) {
+            setCell(wc, wr + wdy, YARN_GOLD);
+          } else {
+            // Bare dark rust-red woven cloth cutout when window turns off!
+            setCell(wc, wr + wdy, 0);
+          }
+        }
+        // Subtle 1-row bare cloth sill shadow right beneath window
+        setCell(wc, 91 + wdy, 0);
+      }
+    }
+
+    // Small cabin rear door cutout on col 39..40
+    for (var dr = 88; dr <= 93; dr++) {
+      setCell(39, dr + pitchAt(39), 0);
+    }
+
+    // 4. Upper Wheelhouse / Pilot Bridge (cols 32..40, rows 78..84)
+    for (var bc = 32; bc <= 40; bc++) {
+      var bdy = pitchAt(bc);
+      // Bridge roof cap
+      setCell(bc, 78 + bdy, YARN_CREAM);
+      for (var br = 79; br <= 84; br++) {
+        // Raked front bridge glass cutout (cols 37..39, rows 80..82)
+        var isBridgeGlass = br >= 80 && br <= 82 && bc >= 37 && bc <= 39;
+        if (isBridgeGlass) {
+          // Bridge glass softly lit during voyage, dark once docked (beat >= 48)
+          setCell(bc, br + bdy, beat < 48 ? YARN_HONEY : 0);
+        } else {
+          setCell(bc, br + bdy, YARN_CREAM);
+        }
+      }
+    }
+    setCell(41, 78 + pitchAt(41), YARN_CREAM); // Bridge visor overhang
+
+    // Navigation mast on bridge roof (col 35, rows 71..77)
+    var mdy = pitchAt(35);
+    for (var mr2 = 72; mr2 <= 77; mr2++) {
+      setCell(35, mr2 + mdy, YARN_CREAM);
+    }
+    setCell(34, 74 + mdy, YARN_LINEN);
+    setCell(36, 74 + mdy, YARN_LINEN);
+    // Warm masthead navigation lamp (dims at beat 54)
+    setCell(35, 71 + mdy, beat < 54 ? YARN_GOLD : YARN_LINEN);
+
+    // 5. Classic Sloped Ferry Funnel / Smokestack (cols 24..28, rows 75..84 — solidly connected!)
+    for (var fr = 75; fr <= 84; fr++) {
+      var rake = fr < 80 ? -1 : 0;
+      var fLeft = 25 + rake;
+      var fRight = 28 + rake;
+      for (var fc3 = fLeft; fc3 <= fRight; fc3++) {
+        // Classic horizontal dark funnel band at row 78, keeping outer walls stitched so funnel stays solid!
+        if (fr === 78 && fc3 > fLeft && fc3 < fRight) continue;
+        setCell(fc3, fr, YARN_CREAM);
+      }
+    }
+    // Funnel cap lip
+    fillRect(24, 75, 27, 75, YARN_CREAM);
+
+    // 6. Funnel Smoke Puffs (stepped cross-stitch puffs drifting left & up; cease on docking!)
+    if (beat < 48) {
+      var puffCount = beat < 36 ? 5 : Math.max(1, Math.round((48 - beat) / 2.5));
+      for (var pi = 0; pi < puffCount; pi++) {
+        // Each puff ages in discrete beats
+        var age = ((beat + pi * 3) % 15);
+        if (beat >= 38 && age < (beat - 38)) continue; // Stop emitting new puffs near dock
+        var sx = 24 - Math.round(age * (beat < 36 ? 1.55 : 0.95));
+        var sy = 72 - Math.round(age * 0.72) + ((age & 2) ? -1 : 0);
+        if (sx < 1 || sy < 52) continue;
+
+        if (age < 4) {
+          fillRect(sx - 1, sy, sx + 1, sy + 1, YARN_LINEN);
+        } else if (age < 9) {
+          setCell(sx - 1, sy, YARN_LINEN);
+          setCell(sx, sy, YARN_LINEN);
+          setCell(sx + 1, sy - 1, YARN_LINEN);
+          setCell(sx, sy + 1, YARN_HALF);
+        } else {
+          setCell(sx, sy, YARN_HALF);
+          if ((age & 1) === 0) setCell(sx - 2, sy - 1, YARN_HALF);
+        }
+      }
+    }
+
+    // 7. Bow Flagstaff & Fluttering Pennant (col 49, rows 85..92)
+    var bdy2 = pitchAt(49);
+    for (var flr = 85; flr <= 92; flr++) {
+      setCell(49, flr + bdy2, YARN_CREAM);
+    }
+    // Pennant streams briskly left during crossing, hangs limp once docked
+    if (beat < 44) {
+      var waveTail = (beat % 2 === 0) ? 0 : 1;
+      setCell(48, 85 + bdy2, YARN_CREAM);
+      setCell(47, 85 + bdy2 + waveTail, YARN_CREAM);
+      setCell(46, 86 + bdy2, YARN_LINEN);
+      setCell(45, 86 + bdy2 - waveTail, YARN_HALF);
+    } else {
+      // Limp docked pennant
+      setCell(48, 86 + bdy2, YARN_LINEN);
+      setCell(48, 87 + bdy2, YARN_HALF);
+    }
+
+    // 8. Bow Spray & Wake Foam (energetic during crossing, fades out as ferry brakes)
+    if (beat < 40) {
+      var sprayPhase = beat % 3;
+      setCell(53, 100 + bdy2, YARN_CREAM);
+      setCell(54, 101 + bdy2, YARN_CREAM);
+      if (sprayPhase === 0) {
+        setCell(54, 99 + bdy2, YARN_LINEN);
+        setCell(55, 100 + bdy2, YARN_HALF);
+      } else if (sprayPhase === 1) {
+        setCell(55, 98 + bdy2, YARN_LINEN);
+        setCell(56, 101 + bdy2, YARN_CREAM);
+      } else {
+        setCell(53, 98 + bdy2, YARN_LINEN);
+        setCell(55, 102 + bdy2, YARN_LINEN);
+      }
+      // Stern propeller churn
+      setCell(12, 102, YARN_CREAM);
+      setCell(11, 102 + (beat & 1), YARN_LINEN);
+      setCell(9 + (beat & 1), 103, YARN_LINEN);
+    }
+
+    // 9. Mooring Line thrown & secured to pier bollard (beats 42..63)
+    var bollardCol = 55 + pierOffset[beat] + 1;
+    if (beat >= 46) {
+      // Taut diagonal stitched mooring rope from bow cleat (51,93) to pier bollard (56,92)
+      drawLine(51, 93, bollardCol, 92, YARN_HALF);
+      setCell(53, 93, YARN_LINEN);
+    } else if (beat >= 42) {
+      // Arcing mooring line being cast toward bollard
+      var midRopeC = Math.round((51 + bollardCol) * 0.5);
+      drawLine(51, 93, midRopeC, 91, YARN_HALF);
+      drawLine(midRopeC, 91, bollardCol, 92, YARN_HALF);
+    }
+
+    return litWindows;
+  }
+
+  // 6D. PARALLAX STITCHED WATER WAVES
+  //     Echoing r1.jpg's iconic irregular horizontal stitch bars & thick bottom speed bands!
+  //     At docking (beat 46+), pier stops first, then ONE final wave slips under the keel (beats 46..57)
+  //     before leaving serene dark woven rust water.
+  var WAVE_TIERS = [
+    // Tier 1: far ripples (rows 105..114, slow)
+    { row: 106, tier: 1, segs: [[0, 9], [22, 34], [52, 60], [74, 86]], period: 96, thick: 1, yarn: YARN_LINEN },
+    { row: 110, tier: 1, segs: [[6, 20], [38, 46], [62, 78]], period: 96, thick: 1, yarn: YARN_LINEN },
+    { row: 114, tier: 1, segs: [[14, 24], [48, 66], [80, 88]], period: 96, thick: 1, yarn: YARN_CREAM },
+    // Tier 2: mid water streaks (rows 118..129, medium)
+    { row: 119, tier: 2, segs: [[2, 18], [32, 42], [58, 78]], period: 104, thick: 1, yarn: YARN_CREAM },
+    { row: 124, tier: 2, segs: [[12, 34], [52, 64], [82, 96]], period: 104, thick: 1, yarn: YARN_LINEN },
+    { row: 129, tier: 2, segs: [[0, 14], [28, 50], [70, 84]], period: 104, thick: 1, yarn: YARN_CREAM },
+    // Tier 3: near racing waves (rows 134..143, fast 4 cols/beat!)
+    { row: 135, tier: 3, segs: [[4, 28], [46, 62], [78, 102]], period: 112, thick: 1, yarn: YARN_CREAM },
+    { row: 140, tier: 3, segs: [[18, 46], [66, 92]], period: 112, thick: 2, yarn: YARN_CREAM },
+    // Tier 4: heavy foreground stitched bands (rows 146..155, fastest 5 cols/beat, echoes r1.jpg bottom bars!)
+    { row: 147, tier: 4, segs: [[0, 32], [54, 94]], period: 120, thick: 2, yarn: YARN_CREAM },
+    { row: 153, tier: 4, segs: [[16, 56], [76, 108]], period: 120, thick: 3, yarn: YARN_CREAM }
+  ];
+
+  function drawWater(beat, litWindows) {
+    // 1. Warm golden stitch reflections directly under each LIT ferry window (disappear as windows turn off!)
+    var winCols = [22, 28, 34];
+    for (var wi = 0; wi < 3; wi++) {
+      if (!litWindows[wi]) continue;
+      var wc = winCols[wi];
+      var jitter = ((beat + wi) % 2 === 0) ? 0 : 1;
+      // 3 descending shimmer rows beneath each lit window
+      setCell(wc + jitter, 105, YARN_GOLD);
+      setCell(wc + 1 + jitter, 105, YARN_GOLD);
+      setCell(wc + 1 - jitter, 108, YARN_HONEY);
+      setCell(wc + 2 - jitter, 108, YARN_HONEY);
+      if ((beat + wi) % 3 !== 0) {
+        setCell(wc + 1, 112, YARN_HONEY);
+      }
+    }
+
+    // 2. Parallax moving wave streaks (active beats 0..45, progressively thinning & clearing during braking 38..45)
+    if (beat < 46) {
+      var phases = [0, waterPhase1[beat], waterPhase2[beat], waterPhase3[beat], waterPhase4[beat]];
+      // During braking (beats 38..45), let foreground waves slide off smoothly without abrupt cut
+      var brakeTrim = beat >= 38 ? (beat - 37) * 9 : 0;
+
+      for (var ti = 0; ti < WAVE_TIERS.length; ti++) {
+        var wt = WAVE_TIERS[ti];
+        // Heavy bottom bars clear out slightly earlier as ferry enters sheltered harbor basin
+        if (beat >= 42 && wt.tier === 4) continue;
+        if (beat >= 44 && wt.tier === 3) continue;
+
+        var shift = Math.round(phases[wt.tier]);
+        var period = wt.period;
+
+        for (var si = 0; si < wt.segs.length; si++) {
+          var s0 = wt.segs[si][0];
+          var s1 = wt.segs[si][1];
+          // Repeat twice to cover full width seamlessly
+          for (var rep = -1; rep <= 1; rep++) {
+            var x0 = s0 + rep * period - (shift % period);
+            var x1 = s1 + rep * period - (shift % period);
+            // Shrink wave lengths gently during braking
+            if (brakeTrim > 0) {
+              var shrink = Math.min(Math.floor((x1 - x0) * 0.45), Math.floor(brakeTrim * 0.35));
+              x0 += shrink;
+              x1 -= shrink;
+            }
+            if (x1 < 0 || x0 >= COLS || x1 < x0) continue;
+
+            for (var rOff = 0; rOff < wt.thick; rOff++) {
+              // Stepped tapered end on thick foreground bars (directly echoes r1.jpg's beveled bottom stripes!)
+              var bevelL = wt.thick >= 2 ? (wt.thick - 1 - rOff) : 0;
+              var bevelR = wt.thick >= 2 ? rOff * 2 : 0;
+              var cStart = Math.max(0, x0 + bevelL);
+              var cEnd = Math.min(COLS - 1, x1 - bevelR);
+              for (var c = cStart; c <= cEnd; c++) {
+                // Keep immediate space right behind pier pilings uncluttered
+                if (wt.row <= 108 && c >= 55 + pierOffset[beat]) continue;
+                setCell(c, wt.row + rOff, wt.yarn);
+              }
+            }
+          }
+        }
+      }
+
+      // Extra stern wake chevron foam behind ferry during fast crossing
+      if (beat < 38) {
+        var wakeShift = beat % 4;
+        for (var wk = 0; wk < 12; wk++) {
+          var wc2 = 12 - wk;
+          if ((wk + wakeShift) % 3 !== 2) {
+            setCell(wc2, 103 + Math.floor(wk / 5), YARN_CREAM);
+          }
+        }
+      }
+    } else {
+      // 3. DOCKED PHASE (beats 46..63):
+      //    Dock has already stopped! Now ONE last lone wave ribbon glides smoothly from right to left
+      //    right underneath the ferry keel ("再让最后一道波纹从船底溜走"), slipping out past stern at beat 57!
+      var slipStep = beat - 46; // 0..17
+      var lastWaveRight = 54 - slipStep * 3.5;
+      var lastWaveLeft = lastWaveRight - 15;
+      if (lastWaveRight >= 0) {
+        for (var lwc = Math.max(0, Math.round(lastWaveLeft)); lwc <= Math.min(COLS - 1, Math.round(lastWaveRight)); lwc++) {
+          setCell(lwc, 104, YARN_CREAM);
+          if (lwc > lastWaveLeft + 2 && lwc < lastWaveRight - 2) {
+            setCell(lwc, 105, YARN_LINEN);
+          }
+        }
+      }
+
+      // Serene calm harbor basin ripples (vast quiet rust twill cloth with a few gentle night ticks)
+      var calmTicks = [
+        { c: 18, r: 118, len: 6 },
+        { c: 44, r: 125, len: 8 },
+        { c: 68, r: 116, len: 5 },
+        { c: 28, r: 138, len: 10 },
+        { c: 60, r: 142, len: 7 },
+        { c: 38, r: 151, len: 11 }
+      ];
+      for (var ci = 0; ci < calmTicks.length; ci++) {
+        var ct = calmTicks[ci];
+        var drift = ((Math.floor(beat / 3) + ci) % 2 === 0) ? 0 : -1;
+        for (var cl = 0; cl < ct.len; cl++) {
+          if ((cl + ci) % 4 === 3) continue;
+          setCell(ct.c + cl + drift, ct.r, YARN_LINEN);
+        }
+      }
+    }
+  }
+
+  // 6E. STEPPED-SERIF CROSS-STITCH PLACARD ("收 班 / LAST FERRY / PIER 04 · 23:40")
+  //     Stitches itself in progressively from beat 48 to beat 56 (echoing r6.jpg's partial-to-complete stitch-in!)
+  function drawClosingPlacard(beat) {
+    if (beat < 48) return;
+
+    // Progress 0..1 over beats 48..56 (100% finished by beat 56 so t=7.2s / beat 57 is razor-sharp complete!)
+    var p = Math.min(1.0, (beat - 47) / 9.0);
+
+    // Line 1: "收 班" centered across cols 28..61, rows 15..27
+    var zhGap = 6;
+    var zhTotalW = GLYPH_SHOU[0].length + zhGap + GLYPH_BAN[0].length; // 13 + 6 + 15 = 34
+    var zhX0 = Math.floor((COLS - zhTotalW) * 0.5); // 28
+    var zhY0 = 15;
+
+    // Progressive stitch-in threshold per column (just like machine embroidery sweeping left-to-right per line in r6.jpg!)
+    var line1Cut = zhX0 + Math.floor(zhTotalW * Math.min(1.0, p * 1.45));
+    stampBitmap(GLYPH_SHOU, zhX0, zhY0, YARN_CREAM, function (gc) {
+      return gc <= line1Cut;
+    });
+    stampBitmap(GLYPH_BAN, zhX0 + GLYPH_SHOU[0].length + zhGap, zhY0, YARN_CREAM, function (gc) {
+      return gc <= line1Cut;
+    });
+
+    // Subtle stitched decorative flanking dashes beside "收 班" once line 1 finishes
+    if (p >= 0.72) {
+      for (var fl = 0; fl < 5; fl++) {
+        setCell(zhX0 - 7 + fl, zhY0 + 6, YARN_LINEN);
+        setCell(zhX0 + zhTotalW + 2 + fl, zhY0 + 6, YARN_LINEN);
+      }
+    }
+
+    // Line 2: "LAST FERRY" (stepped-serif uppercase, rows 32..40)
+    var line2 = 'LAST FERRY';
+    var l2W = measureText(line2, SERIF_BIG, 1);
+    var l2X0 = Math.floor((COLS - l2W) * 0.5);
+    var l2Y0 = 32;
+    var p2 = Math.max(0, Math.min(1, (p - 0.14) / 0.72));
+    var line2Cut = l2X0 + Math.floor(l2W * p2);
+    if (p2 > 0) {
+      stampText(line2, SERIF_BIG, 1, l2X0, l2Y0, YARN_CREAM, function (gc) {
+        return gc <= line2Cut;
+      });
+    }
+
+    // Line 3: "PIER 04 · 23:40" (compact stepped-serif numerals, rows 44..50)
+    var line3 = 'PIER 04 · 23:40';
+    var l3W = measureText(line3, SERIF_SMALL, 1);
+    var l3X0 = Math.floor((COLS - l3W) * 0.5);
+    var l3Y0 = 44;
+    var p3 = Math.max(0, Math.min(1, (p - 0.34) / 0.62));
+    var line3Cut = l3X0 + Math.floor(l3W * p3);
+    if (p3 > 0) {
+      stampText(line3, SERIF_SMALL, 1, l3X0, l3Y0, YARN_LINEN, function (gc) {
+        return gc <= line3Cut;
+      });
+    }
+  }
+
+  // =========================================================================
+  // 7. RENDER PIPELINE
+  // =========================================================================
+  var fabric = buildFabricCanvas();
+  var atlas = buildStitchAtlas();
+
+  function renderBeat(beat) {
+    clearGrid();
+
+    // Compose scene onto the exact 90x160 embroidery stitch grid
+    drawSky(beat);
+    drawHarborAndHorizon(beat);
+    var litWindows = drawNightFerry(beat);
+    drawWater(beat, litWindows);
+    drawClosingPlacard(beat);
+
+    // Per-beat subtle physical cloth rostrum micro-registration shift (±1.2px)
+    // Simulates individually embroidered cloth frames photographed under an overhead camera
+    var clothDx = (rand01(beat, 3, 101) - 0.5) * 2.4;
+    var clothDy = (rand01(beat, 7, 103) - 0.5) * 1.8;
+
+    // 1. Blit woven rust-red diagonal twill fabric ground
+    ctx.drawImage(
+      fabric.canvas,
+      fabric.pad + clothDx,
+      fabric.pad + clothDy,
+      W,
+      H,
+      0,
+      0,
+      W,
+      H
+    );
+
+    // 2. Subtle cloth tension / pucker shadow & warm thread bounce under dense stitch clusters
+    ctx.save();
+    for (var r = 0; r < ROWS; r++) {
+      var rBase = r * COLS;
+      for (var c = 0; c < COLS; c++) {
+        var v = grid[rBase + c];
+        if (v === 0) continue;
+
+        // Count immediate neighbors to detect dense stitch clusters
+        var neigh = 0;
+        if (c > 0 && grid[rBase + c - 1]) neigh++;
+        if (c < COLS - 1 && grid[rBase + c + 1]) neigh++;
+        if (r > 0 && grid[rBase - COLS + c]) neigh++;
+        if (r < ROWS - 1 && grid[rBase + COLS + c]) neigh++;
+
+        var px = c * CELL;
+        var py = r * CELL;
+
+        if (v === YARN_GOLD && neigh >= 2) {
+          // Soft organic radial warm sheen onto adjacent twill weave (only for clustered cabin windows / lantern)
+          var rg2 = ctx.createRadialGradient(
+            px + CELL * 0.5, py + CELL * 0.5, 1,
+            px + CELL * 0.5, py + CELL * 0.5, CELL * 1.35
+          );
+          rg2.addColorStop(0, 'rgba(255, 208, 104, 0.16)');
+          rg2.addColorStop(1, 'rgba(255, 180, 70, 0)');
+          ctx.fillStyle = rg2;
+          ctx.fillRect(px - CELL, py - CELL, CELL * 3, CELL * 3);
+        } else if (neigh >= 2) {
+          // Slight physical fabric pull shadow + warm optical cloth edge halo
+          ctx.fillStyle = 'rgba(28, 6, 4, 0.17)';
+          ctx.fillRect(px + 2, py + 3, CELL, CELL);
+          ctx.fillStyle = 'rgba(248, 228, 204, 0.04)';
+          ctx.fillRect(px - 2, py - 2, CELL + 4, CELL + 4);
+        }
+      }
+    }
+    ctx.restore();
+
+    // 3. Stamp individual volumetric 3D cross-stitches onto the cloth
+    for (var ry = 0; ry < ROWS; ry++) {
+      var rowIdx = ry * COLS;
+      var dstY = ry * CELL - SPRITE_PAD;
+      for (var cx = 0; cx < COLS; cx++) {
+        var yarn = grid[rowIdx + cx];
+        if (yarn === 0) continue;
+
+        // Pick deterministic variant per (col, row, beat) so each frame feels freshly embroidered!
+        // Keep variant mostly coherent on calm hold beats (57..63) with gentle rostrum boil
+        var boilBeat = beat >= 57 ? (57 + ((beat - 57) >> 1)) : beat;
+        var variant = hash3(cx, ry, boilBeat * 11 + yarn) % NUM_VARIANTS;
+
+        // Micro physical cloth stretch displacement (tiny sub-pixel organic tension)
+        var pullX = (rand01(cx, ry, boilBeat * 7 + 5) - 0.5) * 0.65;
+        var pullY = (rand01(cx, ry, boilBeat * 7 + 9) - 0.5) * 0.65;
+
+        ctx.drawImage(
+          atlas[yarn][variant],
+          cx * CELL - SPRITE_PAD + pullX,
+          dstY + pullY
+        );
+      }
+    }
+
+    // 4. Subtle overhead macro camera vignette & warm textile highlight uniformity
+    var vig = ctx.createRadialGradient(
+      W * 0.48, H * 0.44, W * 0.25,
+      W * 0.50, H * 0.50, H * 0.70
+    );
+    vig.addColorStop(0.0, 'rgba(255, 240, 220, 0.02)');
+    vig.addColorStop(0.72, 'rgba(0, 0, 0, 0.0)');
+    vig.addColorStop(1.0, 'rgba(24, 5, 3, 0.24)');
+    ctx.fillStyle = vig;
+    ctx.fillRect(0, 0, W, H);
+  }
+
+  // =========================================================================
+  // 8. ANIMATION LOOP (requestAnimationFrame / performance.now driven)
+  // =========================================================================
+  var startTs = null;
+  var lastBeat = -1;
+
+  function frame(ts) {
+    var now = typeof ts === 'number' ? ts : performance.now();
+    if (startTs === null) {
+      // Under seek.js / motion.js virtual clock, first ts starts at <= 100ms from 0
+      startTs = now < 100 ? 0 : now;
+    }
+    var elapsedSec = ((now - startTs) / 1000) % DURATION;
+    if (elapsedSec < 0) elapsedSec += DURATION;
+
+    var beat = Math.floor((elapsedSec / DURATION) * TOTAL_BEATS) % TOTAL_BEATS;
+    if (beat !== lastBeat) {
+      lastBeat = beat;
+      renderBeat(beat);
+    }
+    window.requestAnimationFrame(frame);
+  }
+
+  // Initial draw so first paint is never blank
+  renderBeat(0);
+  window.requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>

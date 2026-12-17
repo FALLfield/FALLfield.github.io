@@ -1,0 +1,1989 @@
+<!doctype html>
+<html lang="zh-CN" data-reduced-motion-t="7.2">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>今天剪了多少刀 · FA-115</title>
+  <style>
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html,
+body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #0d0d0f;
+}
+
+.stage {
+  width: 100vw;
+  height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #0d0d0f;
+}
+
+#canvas {
+  display: block;
+  width: min(100vw, 56.25vh);
+  height: min(100vh, 177.7778vw);
+  max-width: 100vw;
+  max-height: 100vh;
+  background: #ecebe8;
+  image-rendering: auto;
+}
+</style>
+  <script>
+/* FallArt 约定：URL 参数 ?t=<秒> 跳到该时间点并暂停；?t= 不带值或没有该参数时正常播放。
+   做法：接管 performance.now 与 requestAnimationFrame，用虚拟时钟从 0 快进到 t（不改 demo 自身逻辑）。 */
+(function () {
+  var q = new URLSearchParams(location.search);
+  if (!q.has('t')) return;
+  var raw = (q.get('t') || '').trim();
+  if (raw === '') return;
+  var target = parseFloat(raw);
+  if (!isFinite(target) || target < 0) return;
+  var STEP = 1000 / 30, targetMs = target * 1000;
+  var vnow = 0, frozen = false, cbs = new Map(), nextId = 1;
+  var nativeRAF = window.requestAnimationFrame.bind(window);
+  performance.now = function () { return vnow; };
+  if (window.Date) { var base = Date.now(); Date.now = function () { return base + vnow; }; }
+  window.requestAnimationFrame = function (cb) { var id = nextId++; cbs.set(id, cb); return id; };
+  window.cancelAnimationFrame = function (id) { cbs.delete(id); };
+  function runFrame() { var list = Array.from(cbs.values()); cbs.clear(); list.forEach(function (cb) { try { cb(vnow); } catch (e) { console.error(e); } }); }
+  function advance() {
+    if (vnow >= targetMs) { frozen = true; runFrame(); return; }
+    vnow = Math.min(targetMs, vnow + STEP);
+    runFrame();
+    setTimeout(advance, 0);
+  }
+  function start() { setTimeout(advance, 0); }
+  if (document.readyState === 'complete') start(); else window.addEventListener('load', start);
+})();
+</script>
+  <script>
+/* FallArt 约定：响应 prefers-reduced-motion。
+   系统开启「减弱动效」时：demo 停在代表帧（data-reduced-motion-t，默认 6 秒）并暂停；未开启时不改变 demo 行为。
+   做法与 seek.js 相同：接管 performance.now / requestAnimationFrame，用虚拟时钟从 0 快进到代表帧后冻结。
+   若 URL 带 ?t=<秒>（seek.js 接管），本脚本不介入。 */
+(function () {
+  var q = new URLSearchParams(location.search);
+  if (q.has('t') && (q.get('t') || '').trim() !== '') return;
+  var mq = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+  if (!mq || !mq.matches) return;
+  var attr = document.documentElement.getAttribute('data-reduced-motion-t');
+  var target = parseFloat(attr);
+  if (!isFinite(target) || target < 0) target = 6;
+  var STEP = 1000 / 30, targetMs = target * 1000;
+  var vnow = 0, cbs = new Map(), nextId = 1;
+  performance.now = function () { return vnow; };
+  window.requestAnimationFrame = function (cb) { var id = nextId++; cbs.set(id, cb); return id; };
+  window.cancelAnimationFrame = function (id) { cbs.delete(id); };
+  function runFrame() { var list = Array.from(cbs.values()); cbs.clear(); list.forEach(function (cb) { try { cb(vnow); } catch (e) { console.error(e); } }); }
+  function markPausedUI() {
+    // 统一把播放控件显示成暂停态（各 demo 的控件写法不同，这里按常见约定逐一设置）
+    try {
+      document.body.classList.add('paused');
+      var btns = document.querySelectorAll('#play, #playback, .play-toggle');
+      btns.forEach(function (b) {
+        b.classList.add('paused');
+        b.setAttribute('data-paused', 'true');
+        var zh = /[\u4e00-\u9fff]/.test(b.getAttribute('aria-label') || '');
+        var lab = zh ? '继续播放' : 'Play';
+        b.setAttribute('aria-label', lab); b.title = lab;
+      });
+      document.querySelectorAll('#status, .status, #live-label, #play-label').forEach(function (el) {
+        el.setAttribute('data-paused', '');
+        var leaf = el.children.length ? el.lastElementChild : el;
+        var t = (leaf.textContent || '').trim();
+        if (/^(Playing|Live|PLAYING)$/i.test(t)) leaf.textContent = 'Paused';
+        else if (/^(Pause|PAUSE)$/.test(t)) leaf.textContent = 'Still';
+      });
+    } catch (e) { console.error(e); }
+  }
+  function advance() {
+    if (vnow >= targetMs) { runFrame(); document.documentElement.setAttribute('data-reduced-motion', 'frozen'); markPausedUI(); return; }
+    vnow = Math.min(targetMs, vnow + STEP);
+    runFrame();
+    setTimeout(advance, 0);
+  }
+  function start() { setTimeout(advance, 0); }
+  if (document.readyState === 'complete') start(); else window.addEventListener('load', start);
+})();
+</script>
+</head>
+<body>
+  <main class="stage">
+    <canvas id="canvas" width="1080" height="1920" aria-label="今天剪了多少刀。持续向内推镜，从黑白晾衣夹之间的空隙穿入老派一像素剪辑时间线与波形轨，再推成带编号的日历填字格，最后以珊瑚红手绘大字收工与金黄薄荷网点收束。"></canvas>
+  </main>
+  <script>
+(function () {
+  'use strict';
+
+  const canvas = document.getElementById('canvas');
+  const ctx = canvas.getContext('2d', { alpha: false });
+
+  const W = 1080;
+  const H = 1920;
+  const CX = W * 0.5;
+  const CY = H * 0.5;
+
+  const DURATION_SEC = 8.0;
+  const DURATION_MS = DURATION_SEC * 1000;
+  const ZOOM_RATIO = 4.5;
+  const PORTAL_W = W / ZOOM_RATIO; // 240
+  const PORTAL_H = H / ZOOM_RATIO; // 426.6667
+  const PORTAL_X = CX - PORTAL_W * 0.5; // 420
+  const PORTAL_Y = CY - PORTAL_H * 0.5; // 746.6667
+
+  const COL = {
+    ink: '#0D0D0F',
+    paper: '#ECEBE8',
+    paperDark: '#DCDBD5',
+    blue: '#053CE4',
+    gold: '#E7B932',
+    mint: '#17C881',
+    purple: '#9656BC',
+    coral: '#EE3B2B',
+    coralDark: '#C82618'
+  };
+
+  // Deterministic PRNG (Mulberry32)
+  function mulberry32(seed) {
+    let a = seed >>> 0;
+    return function () {
+      a |= 0;
+      a = (a + 0x6D2B79F5) | 0;
+      let t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  function clamp(v, lo, hi) {
+    return v < lo ? lo : v > hi ? hi : v;
+  }
+
+  function lerp(a, b, t) {
+    return a + (b - a) * t;
+  }
+
+  function smoothstep(e0, e1, x) {
+    const t = clamp((x - e0) / (e1 - e0), 0, 1);
+    return t * t * (3 - 2 * t);
+  }
+
+  function easeOutCubic(x) {
+    const t = clamp(x, 0, 1);
+    return 1 - Math.pow(1 - t, 3);
+  }
+
+  function easeOutBack(x) {
+    const t = clamp(x, 0, 1);
+    const c1 = 1.45;
+    const c3 = c1 + 1;
+    return 1 + c3 * Math.pow(t - 1, 3) + c1 * Math.pow(t - 1, 2);
+  }
+
+  // Monotone cubic Hermite spline (Fritsch-Carlson) for Z(t)
+  const Z_KEYS = [
+    [0.00, 0.00],
+    [0.40, 0.035],
+    [1.15, 0.14],
+    [2.55, 0.74],
+    [3.45, 0.97],
+    [4.00, 1.02],
+    [4.65, 1.13],
+    [5.60, 1.84],
+    [6.10, 1.985],
+    [7.20, 2.035],
+    [7.55, 2.11],
+    [8.00, 3.00]
+  ];
+
+  const Z_SLOPES = (function computeMonotoneSlopes(keys) {
+    const n = keys.length;
+    const d = new Array(n - 1);
+    const m = new Array(n);
+    for (let i = 0; i < n - 1; i++) {
+      d[i] = (keys[i + 1][1] - keys[i][1]) / (keys[i + 1][0] - keys[i][0]);
+    }
+    m[0] = d[0];
+    m[n - 1] = d[n - 2];
+    for (let i = 1; i < n - 1; i++) {
+      m[i] = (d[i - 1] + d[i]) * 0.5;
+    }
+    for (let i = 0; i < n - 1; i++) {
+      if (d[i] === 0) {
+        m[i] = 0;
+        m[i + 1] = 0;
+      } else {
+        const a = m[i] / d[i];
+        const b = m[i + 1] / d[i];
+        const s = Math.hypot(a, b);
+        if (s > 3) {
+          const k = 3 / s;
+          m[i] = k * a * d[i];
+          m[i + 1] = k * b * d[i];
+        }
+      }
+    }
+    return m;
+  })(Z_KEYS);
+
+  function evalZ(tSec) {
+    const t = ((tSec % DURATION_SEC) + DURATION_SEC) % DURATION_SEC;
+    let i = 0;
+    while (i < Z_KEYS.length - 2 && t > Z_KEYS[i + 1][0]) i++;
+    const x0 = Z_KEYS[i][0];
+    const x1 = Z_KEYS[i + 1][0];
+    const y0 = Z_KEYS[i][1];
+    const y1 = Z_KEYS[i + 1][1];
+    const h = x1 - x0;
+    const s = (t - x0) / h;
+    const s2 = s * s;
+    const s3 = s2 * s;
+    const h00 = 2 * s3 - 3 * s2 + 1;
+    const h10 = s3 - 2 * s2 + s;
+    const h01 = -2 * s3 + 3 * s2;
+    const h11 = s3 - s2;
+    return h00 * y0 + h10 * h * Z_SLOPES[i] + h01 * y1 + h11 * h * Z_SLOPES[i + 1];
+  }
+
+  // ---------------------------------------------------------------------------
+  // Pre-baked procedural textures & patterns (seed 115)
+  // ---------------------------------------------------------------------------
+  function makeCanvas(w, h) {
+    const c = document.createElement('canvas');
+    c.width = w;
+    c.height = h;
+    return c;
+  }
+
+  // 1. Photocopy paper grain tile
+  const paperGrainCanvas = (function () {
+    const c = makeCanvas(256, 256);
+    const g = c.getContext('2d');
+    const img = g.createImageData(256, 256);
+    const d = img.data;
+    const rnd = mulberry32(11501);
+    for (let i = 0; i < 256 * 256; i++) {
+      const n = rnd();
+      const idx = i * 4;
+      if (n < 0.11) {
+        d[idx] = 18;
+        d[idx + 1] = 18;
+        d[idx + 2] = 20;
+        d[idx + 3] = Math.floor(18 + rnd() * 34);
+      } else if (n > 0.92) {
+        d[idx] = 250;
+        d[idx + 1] = 249;
+        d[idx + 2] = 245;
+        d[idx + 3] = Math.floor(20 + rnd() * 28);
+      } else {
+        d[idx] = 120;
+        d[idx + 1] = 118;
+        d[idx + 2] = 112;
+        d[idx + 3] = Math.floor(rnd() * 10);
+      }
+    }
+    g.putImageData(img, 0, 0);
+    // Subtle paper fiber scratches
+    g.strokeStyle = 'rgba(13,13,15,0.06)';
+    g.lineWidth = 1;
+    for (let k = 0; k < 28; k++) {
+      const x = rnd() * 256;
+      const y = rnd() * 256;
+      const len = 8 + rnd() * 26;
+      const ang = (rnd() - 0.5) * 0.45;
+      g.beginPath();
+      g.moveTo(x, y);
+      g.lineTo(x + Math.cos(ang) * len, y + Math.sin(ang) * len);
+      g.stroke();
+    }
+    return c;
+  })();
+
+  // 2. Risograph ink tooth texture (light specks on dark ink so blacks feel printed)
+  const inkToothCanvas = (function () {
+    const c = makeCanvas(192, 192);
+    const g = c.getContext('2d');
+    const img = g.createImageData(192, 192);
+    const d = img.data;
+    const rnd = mulberry32(11502);
+    for (let i = 0; i < 192 * 192; i++) {
+      const n = rnd();
+      const idx = i * 4;
+      if (n > 0.78) {
+        d[idx] = 236;
+        d[idx + 1] = 235;
+        d[idx + 2] = 232;
+        d[idx + 3] = Math.floor((n - 0.78) * 165);
+      }
+    }
+    g.putImageData(img, 0, 0);
+    return c;
+  })();
+  const inkToothPat = ctx.createPattern(inkToothCanvas, 'repeat');
+
+  // 3. Halftone / Bayer pixel-dot patterns (inspired by r2 & r4)
+  function makeDotPattern(bg, fg, step, dotSize, stagger) {
+    const size = step * 2;
+    const c = makeCanvas(size, size);
+    const g = c.getContext('2d');
+    g.fillStyle = bg;
+    g.fillRect(0, 0, size, size);
+    g.fillStyle = fg;
+    for (let y = 0; y < size; y += step) {
+      const row = Math.floor(y / step);
+      const ox = stagger && (row % 2 === 1) ? Math.floor(step * 0.5) : 0;
+      for (let x = 0; x < size; x += step) {
+        g.fillRect((x + ox) % size, y, dotSize, dotSize);
+      }
+    }
+    return ctx.createPattern(c, 'repeat');
+  }
+
+  function makeBayerPattern(bg, fg, density) {
+    const M = [
+      [0, 8, 2, 10],
+      [12, 4, 14, 6],
+      [3, 11, 1, 9],
+      [15, 7, 13, 5]
+    ];
+    const scale = 3;
+    const c = makeCanvas(4 * scale, 4 * scale);
+    const g = c.getContext('2d');
+    g.fillStyle = bg;
+    g.fillRect(0, 0, c.width, c.height);
+    g.fillStyle = fg;
+    for (let y = 0; y < 4; y++) {
+      for (let x = 0; x < 4; x++) {
+        if ((M[y][x] + 0.5) / 16 < density) {
+          g.fillRect(x * scale, y * scale, scale, scale);
+        }
+      }
+    }
+    return ctx.createPattern(c, 'repeat');
+  }
+
+  const PAT = {
+    goldDense: makeDotPattern(COL.gold, COL.ink, 10, 6, true),
+    goldMed: makeDotPattern(COL.gold, COL.ink, 10, 5, true),
+    goldLight: makeDotPattern(COL.gold, COL.ink, 12, 4, true),
+    blackGoldDots: makeDotPattern(COL.ink, COL.gold, 12, 4, true),
+    blackWhiteDots: makeDotPattern(COL.ink, COL.paper, 10, 4, true),
+    paperBlackDots: makeDotPattern(COL.paper, COL.ink, 10, 5, true),
+    bayer25: makeBayerPattern(COL.paper, COL.ink, 0.25),
+    bayer50: makeBayerPattern(COL.paper, COL.ink, 0.50),
+    bayer75: makeBayerPattern(COL.paper, COL.ink, 0.75),
+    blueDither: makeBayerPattern(COL.paper, COL.blue, 0.38)
+  };
+
+  // 4. Dynamic 1-bit Bayer dither monitor buffer (for Layer 1 top-left window)
+  const BAYER4 = [
+    [0, 8, 2, 10],
+    [12, 4, 14, 6],
+    [3, 11, 1, 9],
+    [15, 7, 13, 5]
+  ];
+  const ditherBuf = makeCanvas(96, 72);
+  const ditherCtx = ditherBuf.getContext('2d');
+  const ditherImg = ditherCtx.createImageData(96, 72);
+  let lastDitherBucket = -1;
+
+  function updateDitherMonitor(tSec) {
+    const bucket = Math.floor(tSec * 12);
+    if (bucket === lastDitherBucket) return;
+    lastDitherBucket = bucket;
+    const ph = bucket * 0.14;
+    const data = ditherImg.data;
+    const cx1 = 62 + Math.sin(ph) * 5;
+    const cy1 = 36 + Math.cos(ph * 0.7) * 4;
+    for (let y = 0; y < 72; y++) {
+      for (let x = 0; x < 96; x++) {
+        // Bold chiaroscuro dithered sphere/aperture directly echoing r2.jpg central window
+        const dx = (x - cx1) / 36;
+        const dy = (y - cy1) / 34;
+        const dist = Math.hypot(dx, dy);
+        const wave = Math.sin(y * 0.15 + ph) * 0.12 + Math.cos(x * 0.08 - ph * 0.6) * 0.08;
+        let lum = (x / 96) * 1.15 - 0.12 + wave;
+        // Luminous white right hemisphere fading through crisp Bayer dots into deep black left
+        const sphere = 1.0 - smoothstep(0.15, 1.05, dist);
+        lum += sphere * 0.68 - smoothstep(0.0, 0.55, Math.hypot((x - 18) / 28, (y - 36) / 34)) * 0.48;
+        // Crisp curved aperture rim vignette
+        const edge = Math.hypot((x - 48) / 51, (y - 36) / 39);
+        if (edge > 0.96) lum -= (edge - 0.96) * 4.2;
+
+        const thresh = (BAYER4[y & 3][x & 3] + 0.5) / 16;
+        const isLight = lum > thresh;
+        const idx = (y * 96 + x) * 4;
+        if (isLight) {
+          data[idx] = 236;
+          data[idx + 1] = 235;
+          data[idx + 2] = 232;
+          data[idx + 3] = 255;
+        } else {
+          data[idx] = 13;
+          data[idx + 1] = 13;
+          data[idx + 2] = 15;
+          data[idx + 3] = 255;
+        }
+      }
+    }
+    ditherCtx.putImageData(ditherImg, 0, 0);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Pre-baked Hand-Cut / Risograph Coral-Red Title Buffer: 「收工」
+  // ---------------------------------------------------------------------------
+  const titleBuf = (function buildTitleStamp() {
+    const c = makeCanvas(1080, 680);
+    const g = c.getContext('2d');
+    const rnd = mulberry32(11599);
+
+    function drawOrganicPoly(pts) {
+      g.beginPath();
+      g.moveTo(pts[0][0], pts[0][1]);
+      for (let i = 1; i < pts.length; i++) {
+        const p0 = pts[i - 1];
+        const p1 = pts[i];
+        const mx = (p0[0] + p1[0]) * 0.5 + (rnd() - 0.5) * 6.5;
+        const my = (p0[1] + p1[1]) * 0.5 + (rnd() - 0.5) * 6.5;
+        g.quadraticCurveTo(mx, my, p1[0], p1[1]);
+      }
+      g.closePath();
+      g.fill();
+    }
+
+    g.save();
+    g.translate(540, 340);
+    g.rotate(-0.026); // lively -1.5 deg hand-stamped slant
+    g.translate(-540, -340);
+
+    // Base rich coral-red ink
+    g.fillStyle = COL.coral;
+
+    // ======== CHARACTER 1: 「收」 (x: 64..504, y: 54..616) ========
+    // 1) Left radical short vertical + bold upward hook (丩 left)
+    drawOrganicPoly([
+      [78, 134], [154, 128], [150, 362], [216, 322], [226, 392], [104, 466], [72, 418]
+    ]);
+    // 2) Left radical tall stout vertical pillar (丩 right)
+    drawOrganicPoly([
+      [180, 64], [260, 60], [256, 598], [176, 604]
+    ]);
+    // 3) Right radical (攵) top-left slanted stroke (短撇)
+    drawOrganicPoly([
+      [304, 56], [386, 66], [336, 274], [266, 256]
+    ]);
+    // 4) Right radical (攵) bold upper cross-bar (横) cleanly linked to shoulder
+    drawOrganicPoly([
+      [294, 148], [494, 132], [500, 212], [290, 228]
+    ]);
+    // 5) Right radical (攵) sweeping down-left curve (长撇)
+    drawOrganicPoly([
+      [402, 196], [480, 212], [430, 424], [308, 606], [242, 564], [358, 390]
+    ]);
+    // 6) Right radical (攵) bold down-right flaring brush foot (捺)
+    drawOrganicPoly([
+      [282, 268], [352, 248], [438, 444], [512, 548], [460, 614], [372, 494]
+    ]);
+
+    // ======== CHARACTER 2: 「工」 (x: 592..1020, y: 92..584) ========
+    // Leaves crisp vertical window gap x=504..592 over cell (col 4, row 7-8) for date "31"!
+    // 1) Monumental top horizontal beam
+    drawOrganicPoly([
+      [618, 98], [982, 82], [988, 186], [612, 200]
+    ]);
+    // 2) Stout central vertical pillar (cleanly revealing golden/mint cells on both sides!)
+    drawOrganicPoly([
+      [756, 172], [848, 168], [844, 490], [752, 494]
+    ]);
+    // 3) Massive grounded bottom horizontal beam
+    drawOrganicPoly([
+      [584, 472], [1020, 456], [1026, 568], [576, 582]
+    ]);
+
+    // Subtle hand-brushed dry-ink splatter dots around stroke terminals
+    for (let k = 0; k < 28; k++) {
+      const sx = (k < 14 ? 70 + rnd() * 445 : 580 + rnd() * 450);
+      const sy = 75 + rnd() * 520;
+      const rr = 2 + rnd() * 5.5;
+      g.beginPath();
+      g.arc(sx, sy, rr, 0, Math.PI * 2);
+      g.fill();
+    }
+
+    // Dry-brush bristle cutouts at stroke ends & subtle risograph ink tooth
+    g.globalCompositeOperation = 'destination-out';
+    g.strokeStyle = 'rgba(0,0,0,0.48)';
+    for (let k = 0; k < 34; k++) {
+      g.lineWidth = 2 + rnd() * 5.5;
+      const sx = 72 + rnd() * 930;
+      const sy = 78 + rnd() * 490;
+      const len = 18 + rnd() * 62;
+      const ang = (rnd() - 0.5) * 0.22;
+      g.beginPath();
+      g.moveTo(sx, sy);
+      g.lineTo(sx + Math.cos(ang) * len, sy + Math.sin(ang) * len);
+      g.stroke();
+    }
+    // Fine photocopy halftone grain speckles carved into the ink
+    for (let k = 0; k < 1800; k++) {
+      const gx = 60 + rnd() * 968;
+      const gy = 52 + rnd() * 565;
+      const r = 0.9 + rnd() * 2.3;
+      g.fillStyle = `rgba(0,0,0,${0.14 + rnd() * 0.30})`;
+      g.fillRect(gx, gy, r, r);
+    }
+
+    // Subtle darker vermilion inner ink pooling (riso print richness)
+    g.globalCompositeOperation = 'source-atop';
+    g.fillStyle = 'rgba(165, 22, 12, 0.18)';
+    for (let k = 0; k < 480; k++) {
+      const gx = 60 + rnd() * 968;
+      const gy = 52 + rnd() * 565;
+      g.fillRect(gx, gy, 3 + rnd() * 10, 2 + rnd() * 5);
+    }
+
+    g.restore();
+    return c;
+  })();
+
+  // ---------------------------------------------------------------------------
+  // LAYER 0: Monochrome Balcony Clothespins & Inked Apartment Windows (r1 DNA)
+  // ---------------------------------------------------------------------------
+  const BUILDINGS = (function buildArchitectureData() {
+    const rnd = mulberry32(11510);
+    // Upper skyline buildings rising behind the clothesline (y: 0..746)
+    const upper = [
+      { x: -10, y: 120, w: 195, h: 650, cols: 4, rows: 14, slant: -12, style: 'grid' },
+      { x: 165, y: 38, w: 230, h: 730, cols: 6, rows: 18, slant: 6, style: 'dense' },
+      { x: 370, y: 175, w: 185, h: 590, cols: 5, rows: 12, slant: -8, style: 'slits' },
+      { x: 525, y: 72, w: 235, h: 695, cols: 7, rows: 16, slant: 10, style: 'dense' },
+      { x: 735, y: 145, w: 195, h: 625, cols: 4, rows: 13, slant: -5, style: 'grid' },
+      { x: 905, y: 48, w: 190, h: 720, cols: 5, rows: 17, slant: 8, style: 'slits' }
+    ];
+    // Lower apartment blocks below balcony rail (y: 1173..1920)
+    const lower = [
+      { x: -12, y: 1170, w: 245, h: 770, cols: 5, rows: 14, slant: 8, style: 'dense' },
+      { x: 210, y: 1250, w: 225, h: 690, cols: 6, rows: 12, slant: -10, style: 'grid' },
+      { x: 408, y: 1210, w: 264, h: 730, cols: 7, rows: 14, slant: 4, style: 'dense' },
+      { x: 650, y: 1265, w: 215, h: 675, cols: 5, rows: 11, slant: -7, style: 'slits' },
+      { x: 840, y: 1175, w: 255, h: 765, cols: 6, rows: 15, slant: 9, style: 'grid' }
+    ];
+    // Pre-generate subtle per-window skip/variation masks
+    [...upper, ...lower].forEach((b) => {
+      b.mask = [];
+      for (let i = 0; i < b.cols * b.rows; i++) {
+        b.mask.push(rnd() > 0.16);
+      }
+      b.litBlockRow = Math.floor(rnd() * Math.max(2, b.rows - 4));
+    });
+    return { upper, lower };
+  })();
+
+  function drawInkedBuilding(g, b, isUpper) {
+    // Stark black ink building body with slight hand-drawn perspective top
+    g.fillStyle = COL.ink;
+    g.beginPath();
+    if (isUpper) {
+      g.moveTo(b.x, b.y + Math.max(0, b.slant));
+      g.lineTo(b.x + b.w, b.y + Math.max(0, -b.slant));
+      g.lineTo(b.x + b.w, b.y + b.h);
+      g.lineTo(b.x, b.y + b.h);
+    } else {
+      g.moveTo(b.x, b.y + Math.max(0, b.slant));
+      g.lineTo(b.x + b.w, b.y + Math.max(0, -b.slant));
+      g.lineTo(b.x + b.w, b.y + b.h);
+      g.lineTo(b.x, b.y + b.h);
+    }
+    g.closePath();
+    g.fill();
+
+    // Hand-inked crisp white window grid block (r1.jpg architectural ink language)
+    const padX = 18;
+    const padY = 26;
+    const innerW = b.w - padX * 2;
+    const innerH = b.h - padY * 2;
+    const cw = innerW / b.cols;
+    const ch = innerH / b.rows;
+
+    // Bright white architectural facade slab on select buildings (r1 contrast!)
+    if (b.style === 'dense') {
+      g.fillStyle = COL.paper;
+      const slabX = b.x + padX - 4;
+      const slabY = b.y + padY + 12;
+      const slabW = innerW + 8;
+      const slabH = innerH * 0.66;
+      g.fillRect(slabX, slabY, slabW, slabH);
+
+      // Carve crisp dark mullions through the bright slab
+      g.strokeStyle = COL.ink;
+      g.lineWidth = 4;
+      for (let c = 0; c <= b.cols; c++) {
+        const vx = slabX + (c / b.cols) * slabW;
+        g.beginPath();
+        g.moveTo(vx, slabY);
+        g.lineTo(vx, slabY + slabH);
+        g.stroke();
+      }
+      const slabRows = Math.floor(b.rows * 0.66);
+      for (let r = 0; r <= slabRows; r++) {
+        const hy = slabY + (r / slabRows) * slabH;
+        g.beginPath();
+        g.moveTo(slabX, hy);
+        g.lineTo(slabX + slabW, hy);
+        g.stroke();
+      }
+      // Dramatic dark ink arch/shadow cut across lower part (homage to r1 center tower!)
+      g.fillStyle = COL.ink;
+      g.beginPath();
+      g.arc(slabX + slabW * 0.5, slabY + slabH, slabW * 0.34, Math.PI, 0);
+      g.fill();
+    } else {
+      g.fillStyle = COL.paper;
+      for (let r = 0; r < b.rows; r++) {
+        for (let c = 0; c < b.cols; c++) {
+          if (!b.mask[r * b.cols + c]) continue;
+          const wx = b.x + padX + c * cw + 3;
+          const wy = b.y + padY + r * ch + 4;
+          const ww = b.style === 'slits' ? Math.max(6, cw * 0.42) : cw - 7;
+          const wh = ch - 9;
+          if (ww > 2 && wh > 2) {
+            g.fillRect(wx, wy, ww, wh);
+          }
+        }
+      }
+    }
+
+    // Rooftop ink outline & tiny antenna spire
+    g.strokeStyle = COL.paper;
+    g.lineWidth = 3;
+    g.beginPath();
+    g.moveTo(b.x + 12, b.y + Math.max(0, b.slant) + 6);
+    g.lineTo(b.x + b.w - 12, b.y + Math.max(0, -b.slant) + 6);
+    g.stroke();
+  }
+
+  function drawClothespin(g, cx, topY, height, width, tiltRad, isHeroLeft, isHeroRight) {
+    g.save();
+    g.translate(cx, topY + height * 0.36);
+    g.rotate(tiltRad);
+    g.translate(-cx, -(topY + height * 0.36));
+
+    const hw = width * 0.5;
+    const jawTop = topY;
+    const jawBot = topY + height;
+    const springY = topY + height * 0.36;
+    const notchY = topY + height * 0.18;
+
+    // Classic spring clothespin silhouette with ergonomic thumb-pinch indents at top handles
+    // and clean vertical clamping jaw edges for the two hero portal pins!
+    const leftTop = cx - hw * 0.72;
+    const rightTop = cx + hw * 0.72;
+    const leftNotch = cx - hw * 0.58;
+    const rightNotch = cx + hw * 0.58;
+    const leftMid = isHeroRight ? cx - hw : cx - hw * 0.96;
+    const rightMid = isHeroLeft ? cx + hw : cx + hw * 0.96;
+    const leftBot = isHeroRight ? cx - hw : cx - hw * 0.82;
+    const rightBot = isHeroLeft ? cx + hw : cx + hw * 0.82;
+
+    g.fillStyle = COL.ink;
+    g.beginPath();
+    g.moveTo(leftTop, jawTop + 10);
+    g.quadraticCurveTo(cx, jawTop - 6, rightTop, jawTop + 10);
+    // Right thumb-pinch concave indent
+    g.lineTo(rightNotch, notchY);
+    g.lineTo(rightMid, springY - 12);
+    g.lineTo(rightMid, springY + 18);
+    g.lineTo(rightBot, jawBot);
+    g.lineTo(leftBot, jawBot);
+    g.lineTo(leftMid, springY + 18);
+    g.lineTo(leftMid, springY - 12);
+    // Left thumb-pinch concave indent
+    g.lineTo(leftNotch, notchY);
+    g.closePath();
+    g.fill();
+
+    // Crisp white paper outline so clothespins separate dramatically from dark ink skyline
+    g.strokeStyle = COL.paper;
+    g.lineWidth = 4.5;
+    g.stroke();
+
+    // Central split gap between the two wooden prongs
+    g.fillStyle = COL.paper;
+    const slitW = Math.max(8, width * 0.11);
+    g.fillRect(cx - slitW * 0.5, jawTop + 8, slitW, height * 0.28);
+
+    // Classic notched gripping teeth & diamond wire-hole inside the jaws
+    g.beginPath();
+    g.moveTo(cx, springY + height * 0.08);
+    g.lineTo(cx + width * 0.16, springY + height * 0.21);
+    g.lineTo(cx, springY + height * 0.34);
+    g.lineTo(cx - width * 0.16, springY + height * 0.21);
+    g.closePath();
+    g.fill();
+    g.fillRect(cx - slitW * 0.32, springY + height * 0.32, slitW * 0.64, height * 0.29);
+
+    // Distinctive coiled metal wire spring eye at fulcrum + gripping wire arms
+    const springR = width * 0.23;
+    g.fillStyle = COL.paper;
+    g.beginPath();
+    g.arc(cx, springY, springR, 0, Math.PI * 2);
+    g.fill();
+    g.fillStyle = COL.ink;
+    g.beginPath();
+    g.arc(cx, springY, springR * 0.52, 0, Math.PI * 2);
+    g.fill();
+    // Wire arms extending horizontally across the waist and hooking down
+    g.strokeStyle = COL.paper;
+    g.lineWidth = 4.5;
+    g.beginPath();
+    g.moveTo(leftMid + 3, springY - 2);
+    g.lineTo(rightMid - 3, springY - 2);
+    g.moveTo(leftMid + 8, springY - 2);
+    g.lineTo(leftMid + 8, springY + 34);
+    g.moveTo(rightMid - 8, springY - 2);
+    g.lineTo(rightMid - 8, springY + 34);
+    g.stroke();
+
+    // Crisp woodcut finger-grip horizontal ribs on upper handles
+    g.strokeStyle = COL.paper;
+    g.lineWidth = 3;
+    for (let r = 0; r < 3; r++) {
+      const gy = jawTop + 34 + r * 18;
+      g.beginPath();
+      g.moveTo(cx - hw * 0.54, gy);
+      g.lineTo(cx - slitW * 0.85, gy);
+      g.moveTo(cx + slitW * 0.85, gy);
+      g.lineTo(cx + hw * 0.54, gy);
+      g.stroke();
+    }
+
+    g.restore();
+  }
+
+  function drawLayer0(g, tSec, scale0, renderInnerPortalFn) {
+    g.save();
+    g.translate(CX, CY);
+    g.scale(scale0, scale0);
+    g.translate(-CX, -CY);
+
+    // Dramatic dark ink sky backdrop echoing r1.jpg's velvety black architectural negative space!
+    g.fillStyle = COL.ink;
+    g.fillRect(0, 0, W, H);
+
+    // Bright graphic paper horizon wedge behind upper skyline for figure-ground punch
+    g.fillStyle = COL.paper;
+    g.beginPath();
+    g.moveTo(0, 0);
+    g.lineTo(W, 0);
+    g.lineTo(W, 195);
+    g.lineTo(0, 265);
+    g.closePath();
+    g.fill();
+
+    // Upper architectural ink buildings (r1.jpg figure-ground monochrome drama)
+    for (let i = 0; i < BUILDINGS.upper.length; i++) {
+      drawInkedBuilding(g, BUILDINGS.upper[i], true);
+    }
+
+    // Lower architectural ink buildings below balcony rail
+    for (let i = 0; i < BUILDINGS.lower.length; i++) {
+      drawInkedBuilding(g, BUILDINGS.lower[i], false);
+    }
+
+    // Mid-band balcony corridor: hanging grid-woven laundry sheets flanking the center gap
+    g.fillStyle = COL.paper;
+    g.fillRect(0, PORTAL_Y, PORTAL_X, PORTAL_H);
+    g.fillRect(PORTAL_X + PORTAL_W, PORTAL_Y, W - (PORTAL_X + PORTAL_W), PORTAL_H);
+
+    // Bold black-and-white grid/striped laundry patterns flanking the center gap
+    g.fillStyle = COL.ink;
+    for (let x = 18; x < PORTAL_X - 18; x += 38) {
+      g.fillRect(x, PORTAL_Y, 15, PORTAL_H);
+    }
+    for (let y = PORTAL_Y + 46; y < PORTAL_Y + PORTAL_H - 18; y += 54) {
+      g.fillRect(0, y, PORTAL_X, 9);
+    }
+    g.fillStyle = PAT.bayer50;
+    g.fillRect(198, PORTAL_Y, 76, PORTAL_H);
+
+    g.fillStyle = COL.ink;
+    for (let x = PORTAL_X + PORTAL_W + 24; x < W; x += 38) {
+      g.fillRect(x, PORTAL_Y, 15, PORTAL_H);
+    }
+    for (let y = PORTAL_Y + 46; y < PORTAL_Y + PORTAL_H - 18; y += 54) {
+      g.fillRect(PORTAL_X + PORTAL_W, y, W - (PORTAL_X + PORTAL_W), 9);
+    }
+    g.fillStyle = PAT.bayer50;
+    g.fillRect(PORTAL_X + PORTAL_W + 146, PORTAL_Y, 76, PORTAL_H);
+
+    // Solid dark architectural clothesline & balcony rail framing the corridor
+    g.fillStyle = COL.ink;
+    g.fillRect(0, PORTAL_Y - 14, W, 16);
+    g.fillRect(0, PORTAL_Y + PORTAL_H - 2, W, 18);
+
+    // Upper taut clothesline wire & lower balcony railing bars
+    g.strokeStyle = COL.paper;
+    g.lineWidth = 3.5;
+    g.beginPath();
+    g.moveTo(0, PORTAL_Y - 6);
+    g.lineTo(W, PORTAL_Y - 6);
+    g.moveTo(0, PORTAL_Y + PORTAL_H + 6);
+    g.lineTo(W, PORTAL_Y + PORTAL_H + 6);
+    g.stroke();
+
+    // Inner portal cutout (exact 240 x 426.67 doorway between the two hero clothespins!)
+    g.save();
+    g.beginPath();
+    g.rect(PORTAL_X, PORTAL_Y, PORTAL_W, PORTAL_H);
+    g.clip();
+    if (renderInnerPortalFn) {
+      renderInnerPortalFn();
+    } else {
+      g.fillStyle = COL.paper;
+      g.fillRect(PORTAL_X, PORTAL_Y, PORTAL_W, PORTAL_H);
+    }
+    g.restore();
+
+    // Crisp ink frame sealing the portal aperture cleanly
+    g.strokeStyle = COL.ink;
+    g.lineWidth = 4;
+    g.strokeRect(PORTAL_X, PORTAL_Y, PORTAL_W, PORTAL_H);
+
+    // Full symmetric row of 6 bold hand-inked balcony clothespins!
+    const sway = Math.sin(tSec * 2.1) * 0.036;
+    const pinTop = PORTAL_Y - 154;
+    const pinH = 568;
+
+    // 4 flanking clothespins (2 left, 2 right, gentle breeze sway!)
+    drawClothespin(g, 74, pinTop + 26, pinH - 42, 92, sway * 1.15, false, false);
+    drawClothespin(g, 214, pinTop + 14, pinH - 22, 98, -sway * 0.85, false, false);
+    drawClothespin(g, 866, pinTop + 14, pinH - 22, 98, sway * 0.90, false, false);
+    drawClothespin(g, 1006, pinTop + 26, pinH - 42, 92, -sway * 1.10, false, false);
+
+    // Two HERO central clothespins whose crisp vertical inner faces lock onto PORTAL_X (420) & PORTAL_X+PORTAL_W (660)!
+    const heroW = 122;
+    drawClothespin(g, PORTAL_X - heroW * 0.5, pinTop, pinH + 12, heroW, 0, true, false);
+    drawClothespin(g, PORTAL_X + PORTAL_W + heroW * 0.5, pinTop, pinH + 12, heroW, 0, false, true);
+
+    // Subtle monochrome architectural micro-label (top-left, editorial print tag)
+    g.fillStyle = COL.paper;
+    g.fillRect(42, 42, 336, 56);
+    g.strokeStyle = COL.ink;
+    g.lineWidth = 3.5;
+    g.strokeRect(42, 42, 336, 56);
+    g.fillStyle = COL.ink;
+    g.font = '700 26px "PingFang SC", "Hiragino Sans GB", "Noto Sans CJK SC", sans-serif';
+    g.textBaseline = 'middle';
+    g.fillText('今天剪了多少刀 · 01', 62, 71);
+
+    // Risograph ink-tooth overlay on dark areas for tactile woodcut print feel
+    g.save();
+    g.globalAlpha = 0.24;
+    g.fillStyle = inkToothPat;
+    g.fillRect(0, 0, W, H);
+    g.restore();
+
+    g.restore();
+  }
+
+  // ---------------------------------------------------------------------------
+  // LAYER 1: Retro 1px Editing Timeline & Dithered Waveform Desktop (r2 DNA)
+  // ---------------------------------------------------------------------------
+  function drawRetroWindow(g, x, y, w, h, title, isActive) {
+    // Hard retro 1-bit drop shadow
+    g.fillStyle = COL.ink;
+    g.fillRect(x + 7, y + 7, w, h);
+
+    // Crisp paper window body
+    g.fillStyle = COL.paper;
+    g.fillRect(x, y, w, h);
+    g.strokeStyle = COL.ink;
+    g.lineWidth = 3;
+    g.strokeRect(x, y, w, h);
+
+    // Classic title bar (38px tall)
+    const tbH = 42;
+    g.fillStyle = COL.paper;
+    g.fillRect(x, y, w, tbH);
+    g.beginPath();
+    g.moveTo(x, y + tbH);
+    g.lineTo(x + w, y + tbH);
+    g.stroke();
+
+    // Classic horizontal Mac-OS pinstripe bars in title bar
+    g.strokeStyle = isActive ? COL.ink : 'rgba(13,13,15,0.65)';
+    g.lineWidth = 2;
+    for (let ly = y + 9; ly <= y + tbH - 9; ly += 6) {
+      g.beginPath();
+      g.moveTo(x + 12, ly);
+      g.lineTo(x + w - 54, ly);
+      g.stroke();
+    }
+
+    // Title pill cutout
+    if (title) {
+      g.font = '700 20px "SF Mono", "Menlo", "Consolas", monospace';
+      const tw = g.measureText(title).width + 24;
+      const tx = x + Math.min(w - tw - 62, Math.max(24, (w - 44 - tw) * 0.5));
+      g.fillStyle = COL.paper;
+      g.fillRect(tx, y + 6, tw, tbH - 12);
+      g.fillStyle = COL.ink;
+      g.textBaseline = 'middle';
+      g.fillText(title, tx + 12, y + tbH * 0.5 + 1);
+    }
+
+    // Top-right close box [x] (r2.jpg iconic corner detail!)
+    const bx = x + w - tbH + 4;
+    const by = y + 4;
+    const bs = tbH - 8;
+    g.fillStyle = COL.paper;
+    g.fillRect(bx, by, bs, bs);
+    g.strokeStyle = COL.ink;
+    g.lineWidth = 2.5;
+    g.strokeRect(bx, by, bs, bs);
+    g.beginPath();
+    g.moveTo(bx + 7, by + 7);
+    g.lineTo(bx + bs - 7, by + bs - 7);
+    g.moveTo(bx + bs - 7, by + 7);
+    g.lineTo(bx + 7, by + bs - 7);
+    g.stroke();
+  }
+
+  function drawPixelDocIcon(g, x, y, s) {
+    g.fillStyle = COL.paper;
+    g.fillRect(x, y, s * 0.78, s);
+    g.strokeStyle = COL.ink;
+    g.lineWidth = 2.5;
+    g.beginPath();
+    g.moveTo(x, y);
+    g.lineTo(x + s * 0.56, y);
+    g.lineTo(x + s * 0.78, y + s * 0.22);
+    g.lineTo(x + s * 0.78, y + s);
+    g.lineTo(x, y + s);
+    g.closePath();
+    g.stroke();
+    g.beginPath();
+    g.moveTo(x + s * 0.56, y);
+    g.lineTo(x + s * 0.56, y + s * 0.22);
+    g.lineTo(x + s * 0.78, y + s * 0.22);
+    g.stroke();
+    // Text lines
+    for (let i = 0; i < 4; i++) {
+      const ly = y + s * (0.38 + i * 0.14);
+      g.beginPath();
+      g.moveTo(x + s * 0.14, ly);
+      g.lineTo(x + s * 0.64, ly);
+      g.stroke();
+    }
+  }
+
+  function drawPixelTrashIcon(g, x, y, s) {
+    g.fillStyle = COL.paper;
+    g.strokeStyle = COL.ink;
+    g.lineWidth = 2.5;
+    // Lid
+    g.fillRect(x + s * 0.22, y, s * 0.34, s * 0.11);
+    g.strokeRect(x + s * 0.22, y, s * 0.34, s * 0.11);
+    g.fillRect(x + s * 0.04, y + s * 0.11, s * 0.70, s * 0.11);
+    g.strokeRect(x + s * 0.04, y + s * 0.11, s * 0.70, s * 0.11);
+    // Body
+    g.fillRect(x + s * 0.10, y + s * 0.22, s * 0.58, s * 0.76);
+    g.strokeRect(x + s * 0.10, y + s * 0.22, s * 0.58, s * 0.76);
+    // Vertical slats
+    for (let i = 1; i <= 3; i++) {
+      const lx = x + s * (0.10 + i * 0.145);
+      g.beginPath();
+      g.moveTo(lx, y + s * 0.34);
+      g.lineTo(lx, y + s * 0.86);
+      g.stroke();
+    }
+  }
+
+  function drawPixelClockIcon(g, x, y, s, tSec) {
+    g.fillStyle = COL.paper;
+    g.fillRect(x, y, s, s);
+    g.strokeStyle = COL.ink;
+    g.lineWidth = 3;
+    g.strokeRect(x, y, s, s);
+    g.strokeRect(x + 7, y + 7, s - 14, s - 14);
+    const cx = x + s * 0.5;
+    const cy = y + s * 0.5;
+    const ang = tSec * 1.4 - Math.PI * 0.5;
+    g.beginPath();
+    g.moveTo(cx, cy);
+    g.lineTo(cx + Math.cos(ang) * s * 0.28, cy + Math.sin(ang) * s * 0.28);
+    g.moveTo(cx, cy);
+    g.lineTo(cx + Math.cos(ang * 0.25 + 1.2) * s * 0.18, cy + Math.sin(ang * 0.25 + 1.2) * s * 0.18);
+    g.stroke();
+  }
+
+  function drawPixelCursor(g, x, y, s) {
+    g.save();
+    g.translate(x, y);
+    g.beginPath();
+    g.moveTo(0, 0);
+    g.lineTo(0, s * 1.05);
+    g.lineTo(s * 0.28, s * 0.80);
+    g.lineTo(s * 0.48, s * 1.18);
+    g.lineTo(s * 0.64, s * 1.10);
+    g.lineTo(s * 0.44, s * 0.72);
+    g.lineTo(s * 0.78, s * 0.72);
+    g.closePath();
+    g.fillStyle = COL.paper;
+    g.fill();
+    g.strokeStyle = COL.ink;
+    g.lineWidth = 3;
+    g.stroke();
+    g.restore();
+  }
+
+  // Precomputed waveform heights for deterministic lively audio tracks
+  const WAVE_BARS_A1 = (function () {
+    const rnd = mulberry32(11521);
+    const arr = [];
+    for (let i = 0; i < 120; i++) {
+      const beat = Math.abs(Math.sin(i * 0.42)) * 0.55 + Math.abs(Math.cos(i * 1.15)) * 0.35;
+      arr.push(clamp(0.18 + beat * 0.65 + (rnd() - 0.5) * 0.28, 0.12, 0.96));
+    }
+    return arr;
+  })();
+
+  const WAVE_BARS_A2 = (function () {
+    const rnd = mulberry32(11522);
+    const arr = [];
+    for (let i = 0; i < 120; i++) {
+      const pulse = (i % 6 === 0 || i % 9 === 0) ? 0.88 : 0.34;
+      arr.push(clamp(pulse + (rnd() - 0.5) * 0.34, 0.10, 0.94));
+    }
+    return arr;
+  })();
+
+  function drawLayer1(g, tSec, scale1, zVal, renderInnerPortalFn) {
+    g.save();
+    g.translate(CX, CY);
+    g.scale(scale1, scale1);
+    g.translate(-CX, -CY);
+
+    // Copy-paper background with crisp architectural tiled desktop grid (r2.jpg!)
+    g.fillStyle = COL.paper;
+    g.fillRect(0, 0, W, H);
+
+    g.strokeStyle = 'rgba(13,13,15,0.68)';
+    g.lineWidth = 1.6;
+    const deskStep = 135;
+    for (let x = 0; x <= W; x += deskStep) {
+      g.beginPath();
+      g.moveTo(x, 0);
+      g.lineTo(x, H);
+      g.stroke();
+    }
+    for (let y = 0; y <= H; y += deskStep) {
+      g.beginPath();
+      g.moveTo(0, y);
+      g.lineTo(W, y);
+      g.stroke();
+    }
+
+    // Color awakening ramp during Act 2 (monochrome early, selective ultramarine/gold by t=4.0s!)
+    const colorWake = smoothstep(2.9, 4.1, tSec);
+
+    // Scattered 1-bit desktop icons (r2.jpg signatures)
+    drawPixelDocIcon(g, 56, 66, 68);
+    drawPixelDocIcon(g, 138, 86, 68);
+    drawPixelClockIcon(g, 922, 68, 84, tSec);
+    drawPixelTrashIcon(g, 66, 1748, 82);
+    drawPixelDocIcon(g, 932, 1744, 72);
+
+    // -------------------------------------------------------------------------
+    // Window 1 (Upper-Left): 1-bit Bayer-Dithered Preview Monitor (r2 center homage)
+    // -------------------------------------------------------------------------
+    const w1x = 46, w1y = 186, w1w = 460, w1h = 398;
+    drawRetroWindow(g, w1x, w1y, w1w, w1h, 'PREVIEW · 1-BIT', false);
+    updateDitherMonitor(tSec);
+    g.save();
+    g.imageSmoothingEnabled = false;
+    g.drawImage(ditherBuf, w1x + 12, w1y + 52, w1w - 24, w1h - 64);
+    g.restore();
+    g.strokeStyle = COL.ink;
+    g.lineWidth = 2;
+    g.strokeRect(w1x + 12, w1y + 52, w1w - 24, w1h - 64);
+
+    // -------------------------------------------------------------------------
+    // Window 2 (Upper-Right): Pixel-Grid Splice Matrix (r2 top-right homage)
+    // -------------------------------------------------------------------------
+    const w2x = 544, w2y = 148, w2w = 490, w2h = 448;
+    drawRetroWindow(g, w2x, w2y, w2w, w2h, 'SPLICE MATRIX', false);
+    const gx0 = w2x + 16;
+    const gy0 = w2y + 54;
+    const gw = w2w - 32;
+    const gh = w2h - 70;
+    const mCols = 11;
+    const mRows = 9;
+    const mcw = gw / mCols;
+    const mch = gh / mRows;
+    // Draw bold stepped pixel figure inside grid (r2 top-right window echo)
+    const activeBlocks = [
+      [2, 1], [3, 1], [4, 1],
+      [2, 2], [3, 2], [4, 2],
+      [2, 3], [3, 3],
+      [2, 4], [3, 4], [4, 4], [5, 4],
+      [3, 5], [4, 5], [5, 5],
+      [4, 6], [5, 6], [6, 6], [7, 6],
+      [6, 7], [7, 7], [8, 7]
+    ];
+    for (let r = 0; r < mRows; r++) {
+      for (let c = 0; c < mCols; c++) {
+        g.strokeStyle = COL.ink;
+        g.lineWidth = 1.5;
+        g.strokeRect(gx0 + c * mcw, gy0 + r * mch, mcw, mch);
+      }
+    }
+    const pulseIdx = Math.floor(tSec * 6) % activeBlocks.length;
+    for (let i = 0; i < activeBlocks.length; i++) {
+      const [c, r] = activeBlocks[i];
+      if (i === pulseIdx && colorWake > 0.2) {
+        g.fillStyle = COL.blue;
+      } else if (i === (pulseIdx + 7) % activeBlocks.length && colorWake > 0.5) {
+        g.fillStyle = COL.gold;
+      } else {
+        g.fillStyle = COL.ink;
+      }
+      g.fillRect(gx0 + c * mcw + 1, gy0 + r * mch + 1, mcw - 2, mch - 2);
+    }
+
+    // -------------------------------------------------------------------------
+    // Window 3 (Bottom-Left): Optical Checkerboard Burst (r2 bottom-left homage)
+    // -------------------------------------------------------------------------
+    const w3x = 46, w3y = 1352, w3w = 382, w3h = 342;
+    drawRetroWindow(g, w3x, w3y, w3w, w3h, 'CHECKER · OPTIC', false);
+    const vx0 = w3x + 10, vy0 = w3y + 50, vw = w3w - 20, vh = w3h - 60;
+    const vc = 8, vr = 6;
+    const vcw = vw / vc, vch = vh / vr;
+    g.save();
+    g.beginPath();
+    g.rect(vx0, vy0, vw, vh);
+    g.clip();
+    for (let r = 0; r < vr; r++) {
+      for (let c = 0; c < vc; c++) {
+        const isBlk = (r + c) % 2 === 0;
+        g.fillStyle = isBlk ? COL.ink : COL.paper;
+        g.fillRect(vx0 + c * vcw, vy0 + r * vch, vcw, vch);
+        g.strokeStyle = COL.ink;
+        g.lineWidth = 1.5;
+        g.strokeRect(vx0 + c * vcw, vy0 + r * vch, vcw, vch);
+      }
+    }
+    // Dynamic starburst wedges radiating from center (exact r2 bottom-left optical energy!)
+    const vcx = vx0 + vw * 0.5;
+    const vcy = vy0 + vh * 0.5;
+    g.fillStyle = COL.paper;
+    for (let k = 0; k < 12; k++) {
+      const a0 = (k / 12) * Math.PI * 2 + tSec * 0.35;
+      const a1 = a0 + 0.14;
+      g.beginPath();
+      g.moveTo(vcx, vcy);
+      g.lineTo(vcx + Math.cos(a0) * 230, vcy + Math.sin(a0) * 230);
+      g.lineTo(vcx + Math.cos(a1) * 230, vcy + Math.sin(a1) * 230);
+      g.closePath();
+      g.fill();
+    }
+    g.restore();
+    g.strokeStyle = COL.ink;
+    g.lineWidth = 2;
+    g.strokeRect(vx0, vy0, vw, vh);
+
+    // -------------------------------------------------------------------------
+    // Window 4 (Bottom-Right): Retro Render / Cut Counter Progress Bar (r2 bottom-right!)
+    // -------------------------------------------------------------------------
+    const w4x = 468, w4y = 1424, w4w = 566, w4h = 248;
+    const cutCount = Math.min(37, Math.max(12, Math.floor(14 + tSec * 5.8)));
+    drawRetroWindow(g, w4x, w4y, w4w, w4h, `RENDER · ${cutCount} CUTS`, false);
+    const px = w4x + 28, py = w4y + 92, pw = w4w - 56, ph = 64;
+    g.fillStyle = COL.paper;
+    g.fillRect(px, py, pw, ph);
+    g.strokeStyle = COL.ink;
+    g.lineWidth = 3;
+    g.strokeRect(px, py, pw, ph);
+
+    const totalSegs = 16;
+    const filledSegs = Math.min(totalSegs, Math.max(3, Math.floor(smoothstep(1.5, 5.2, tSec) * totalSegs)));
+    const segGap = 6;
+    const segW = (pw - 14 - segGap * (totalSegs - 1)) / totalSegs;
+    for (let s = 0; s < filledSegs; s++) {
+      const sx = px + 7 + s * (segW + segGap);
+      g.fillStyle = (s === filledSegs - 1 && colorWake > 0.3) ? COL.blue : COL.ink;
+      g.fillRect(sx, py + 7, segW, ph - 14);
+    }
+    g.fillStyle = COL.ink;
+    g.font = '700 22px "SF Mono", "Menlo", monospace';
+    g.textBaseline = 'top';
+    const tcFrames = Math.round(tSec * 24);
+    const tcSec = Math.floor(tcFrames / 24);
+    const tcFf = tcFrames % 24;
+    g.fillText(`TIMECODE 00:0${tcSec}:${String(tcFf).padStart(2, '0')} · JAZZ SYNC`, px, py + ph + 24);
+
+    // -------------------------------------------------------------------------
+    // HERO CENTER WINDOW: NLE Editing Timeline & Waveform Tracks
+    // Aligned mathematically so the selected slice (420..660, 746.67..1173.33)
+    // is the EXACT 240 x 426.67 portal into Layer 2!
+    // -------------------------------------------------------------------------
+    const tlX = 36;
+    const tlY = 636;
+    const tlW = 1008;
+    const tlH = 654;
+    drawRetroWindow(g, tlX, tlY, tlW, tlH, 'TIMELINE · 今天剪了多少刀', true);
+
+    // Timecode ruler (y: 678..746.67)
+    const rulerY = tlY + 42;
+    const rulerH = PORTAL_Y - rulerY; // ~68.67
+    g.fillStyle = COL.paper;
+    g.fillRect(tlX + 2, rulerY, tlW - 4, rulerH);
+    g.strokeStyle = COL.ink;
+    g.lineWidth = 2;
+    g.beginPath();
+    g.moveTo(tlX, PORTAL_Y);
+    g.lineTo(tlX + tlW, PORTAL_Y);
+    g.stroke();
+
+    // Ruler ticks spaced at EXACT 26.6667px (= PORTAL_W / 9) so portal ticks align 1:1 with Layer 2 columns!
+    const colStep = PORTAL_W / 9; // 26.6667
+    g.font = '700 17px "SF Mono", "Menlo", monospace';
+    g.textBaseline = 'top';
+    for (let k = -11; k <= 21; k++) {
+      const tx = PORTAL_X + k * colStep;
+      if (tx < tlX + 94 || tx > tlX + tlW - 14) continue;
+      const major = (k % 3 === 0);
+      g.strokeStyle = COL.ink;
+      g.lineWidth = major ? 2.5 : 1.5;
+      g.beginPath();
+      g.moveTo(tx, PORTAL_Y);
+      g.lineTo(tx, PORTAL_Y - (major ? 26 : 14));
+      g.stroke();
+      if (major && k >= -9 && k <= 18) {
+        g.fillStyle = COL.ink;
+        const secLabel = String(k + 12).padStart(2, '0');
+        g.fillText(`00:${secLabel}`, tx + 4, rulerY + 12);
+      }
+    }
+
+    // Track left header gutter (x: 36..126, y: 746.67..1173.33)
+    const gutterW = 88;
+    const trackH = PORTAL_H / 4; // 106.6667 (each track = 4 calendar rows!)
+    const trackNames = ['V1', 'V2', 'A1', 'A2'];
+
+    for (let tr = 0; tr < 4; tr++) {
+      const ty = PORTAL_Y + tr * trackH;
+      // Track horizontal lane divider
+      g.fillStyle = tr % 2 === 0 ? COL.paper : '#E4E3DD';
+      g.fillRect(tlX + 2, ty, tlW - 4, trackH);
+
+      // Gutter cell
+      g.fillStyle = COL.ink;
+      g.fillRect(tlX + 2, ty, gutterW, trackH);
+      g.fillStyle = COL.paper;
+      g.font = '700 28px "SF Mono", "Menlo", monospace';
+      g.textBaseline = 'middle';
+      g.fillText(trackNames[tr], tlX + 24, ty + trackH * 0.5);
+
+      // Horizontal track rule
+      g.strokeStyle = COL.ink;
+      g.lineWidth = 2.5;
+      g.beginPath();
+      g.moveTo(tlX, ty + trackH);
+      g.lineTo(tlX + tlW, ty + trackH);
+      g.stroke();
+    }
+
+    // Draw editing clips on V1, V2, A1, A2 across the full timeline (left & right of portal + inside)
+    const clipX0 = tlX + gutterW + 4;
+    const clipX1 = tlX + tlW - 10;
+
+    function drawVideoClips(trIdx, clips) {
+      const ty = PORTAL_Y + trIdx * trackH + 10;
+      const th = trackH - 20;
+      for (let i = 0; i < clips.length; i++) {
+        const c = clips[i];
+        if (c.x + c.w < clipX0 || c.x > clipX1) continue;
+        const rx = Math.max(clipX0, c.x);
+        const rw = Math.min(clipX1, c.x + c.w) - rx;
+        if (rw <= 4) continue;
+        g.fillStyle = c.fill === 'ink' ? COL.ink
+          : c.fill === 'b50' ? PAT.bayer50
+          : c.fill === 'b25' ? PAT.bayer25
+          : c.fill === 'blue' ? (colorWake > 0.25 ? COL.blue : COL.ink)
+          : COL.paper;
+        g.fillRect(rx, ty, rw, th);
+        g.strokeStyle = COL.ink;
+        g.lineWidth = 2.5;
+        g.strokeRect(rx, ty, rw, th);
+        // Film sprocket / cut notches along top edge of video clips
+        g.fillStyle = c.fill === 'ink' ? COL.paper : COL.ink;
+        for (let sx = rx + 10; sx < rx + rw - 10; sx += 26.6667) {
+          g.fillRect(sx, ty + 6, 8, 6);
+        }
+        // Small gold/mint cue diamond markers on clips once color wakes
+        if (c.cue && colorWake > 0.35) {
+          g.fillStyle = c.cue === 'gold' ? COL.gold : COL.mint;
+          const cxm = rx + 18;
+          const cym = ty + th - 18;
+          g.beginPath();
+          g.moveTo(cxm, cym - 9);
+          g.lineTo(cxm + 9, cym);
+          g.lineTo(cxm, cym + 9);
+          g.lineTo(cxm - 9, cym);
+          g.closePath();
+          g.fill();
+          g.strokeStyle = COL.ink;
+          g.lineWidth = 1.5;
+          g.stroke();
+        }
+      }
+    }
+
+    drawVideoClips(0, [
+      { x: 132, w: 130, fill: 'ink', cue: null },
+      { x: 268, w: 146, fill: 'b50', cue: 'gold' },
+      { x: 420, w: 120, fill: 'b25', cue: 'mint' },
+      { x: 540, w: 120, fill: 'blue', cue: 'gold' },
+      { x: 668, w: 162, fill: 'paper', cue: null },
+      { x: 836, w: 188, fill: 'ink', cue: 'gold' }
+    ]);
+    drawVideoClips(1, [
+      { x: 132, w: 84, fill: 'paper', cue: null },
+      { x: 222, w: 192, fill: 'b25', cue: null },
+      { x: 420, w: 240, fill: 'paper', cue: 'gold' },
+      { x: 668, w: 108, fill: 'ink', cue: 'mint' },
+      { x: 782, w: 242, fill: 'b50', cue: null }
+    ]);
+
+    // Draw dense vertical audio waveform bars on A1 & A2 (aligned to sub-grid!)
+    function drawAudioWaveform(trIdx, bars, speed, isMirror) {
+      const ty = PORTAL_Y + trIdx * trackH;
+      const midY = ty + trackH * 0.5;
+      const maxAmp = trackH * 0.40;
+      const barStep = colStep * 0.5; // 13.333px (exact half-column of calendar grid!)
+
+      // Baseline
+      g.strokeStyle = 'rgba(13,13,15,0.4)';
+      g.lineWidth = 1.5;
+      g.beginPath();
+      g.moveTo(clipX0, midY);
+      g.lineTo(clipX1, midY);
+      g.stroke();
+
+      for (let bx = clipX0 + 4, idx = 0; bx < clipX1 - 4; bx += barStep, idx++) {
+        const baseH = bars[idx % bars.length];
+        const anim = 0.72 + 0.28 * Math.sin(tSec * speed + idx * 0.65);
+        const h = baseH * anim * maxAmp;
+        const inPortal = bx >= PORTAL_X && bx <= PORTAL_X + PORTAL_W;
+        g.fillStyle = (inPortal && colorWake > 0.35 && idx % 4 === 0) ? COL.blue : COL.ink;
+        if (isMirror) {
+          g.fillRect(bx, midY - h, 5.5, h * 2);
+        } else {
+          g.fillRect(bx, midY - h, 6, h * 1.45);
+          // 1-bit dither echo dots below baseline
+          g.fillRect(bx + 1, midY + h * 0.55, 4, 4);
+        }
+      }
+      // Clip segment vertical splice dividers
+      const cuts = [264, 420, 660, 816];
+      g.strokeStyle = COL.ink;
+      g.lineWidth = 2.5;
+      for (let i = 0; i < cuts.length; i++) {
+        g.beginPath();
+        g.moveTo(cuts[i], ty + 4);
+        g.lineTo(cuts[i], ty + trackH - 4);
+        g.stroke();
+      }
+    }
+
+    drawAudioWaveform(2, WAVE_BARS_A1, 5.4, true);
+    drawAudioWaveform(3, WAVE_BARS_A2, 7.2, false);
+
+    // -------------------------------------------------------------------------
+    // SEAMLESS PORTAL MORPH INSIDE SELECTED CLIP (420..660, 746.67..1173.33)
+    // At t=4.0s (Z=1.02), morphAlpha is ~0.12 so you see the crisp timeline
+    // waveforms with subtle grid alignment; as Z pushes 1.15 -> 1.85, Layer 2's
+    // crossword/calendar grid emerges cleanly from the exact vertical waveform lines!
+    // -------------------------------------------------------------------------
+    const morphAlpha = smoothstep(1.06, 1.56, zVal);
+    if (morphAlpha > 0.005 && renderInnerPortalFn) {
+      g.save();
+      g.beginPath();
+      g.rect(PORTAL_X, PORTAL_Y, PORTAL_W, PORTAL_H);
+      g.clip();
+      g.globalAlpha = morphAlpha;
+      renderInnerPortalFn();
+      g.restore();
+    }
+
+    // Crisp vertical waveform-to-grid morphing guide lines inside portal during transition
+    if (zVal > 0.92 && zVal < 1.88) {
+      const gridGuideAlpha = smoothstep(0.92, 1.15, zVal) * (1 - smoothstep(1.55, 1.88, zVal));
+      g.save();
+      g.strokeStyle = COL.ink;
+      g.globalAlpha = gridGuideAlpha * 0.55;
+      g.lineWidth = 1.5;
+      for (let c = 1; c < 9; c++) {
+        const vx = PORTAL_X + c * (PORTAL_W / 9);
+        g.beginPath();
+        g.moveTo(vx, PORTAL_Y);
+        g.lineTo(vx, PORTAL_Y + PORTAL_H);
+        g.stroke();
+      }
+      for (let r = 1; r < 16; r++) {
+        const hy = PORTAL_Y + r * (PORTAL_H / 16);
+        g.beginPath();
+        g.moveTo(PORTAL_X, hy);
+        g.lineTo(PORTAL_X + PORTAL_W, hy);
+        g.stroke();
+      }
+      g.restore();
+    }
+
+    // Electric Ultramarine Selection Frame around the Selected Clip Portal!
+    const selColor = colorWake > 0.15 ? COL.blue : COL.ink;
+    g.strokeStyle = selColor;
+    g.lineWidth = 5;
+    g.strokeRect(PORTAL_X - 2, PORTAL_Y - 2, PORTAL_W + 4, PORTAL_H + 4);
+
+    // Bold corner selection handles & IN/OUT razor cut badges
+    const hs = 14;
+    g.fillStyle = selColor;
+    g.fillRect(PORTAL_X - hs * 0.5, PORTAL_Y - hs * 0.5, hs, hs);
+    g.fillRect(PORTAL_X + PORTAL_W - hs * 0.5, PORTAL_Y - hs * 0.5, hs, hs);
+    g.fillRect(PORTAL_X - hs * 0.5, PORTAL_Y + PORTAL_H - hs * 0.5, hs, hs);
+    g.fillRect(PORTAL_X + PORTAL_W - hs * 0.5, PORTAL_Y + PORTAL_H - hs * 0.5, hs, hs);
+
+    // Selection top tag badge (tucked cleanly on left of selection frame so playhead & cursor never collide!)
+    g.fillStyle = selColor;
+    g.fillRect(PORTAL_X, PORTAL_Y - 30, 142, 28);
+    g.fillStyle = COL.paper;
+    g.font = '700 17px "SF Mono", "Menlo", monospace';
+    g.textBaseline = 'middle';
+    g.fillText('CUT #37 [IN]', PORTAL_X + 10, PORTAL_Y - 15);
+
+    // Sweeping live playhead line + top handle + pixel arrow cursor
+    const playX = lerp(240, 626, smoothstep(2.4, 4.7, tSec));
+    g.strokeStyle = colorWake > 0.25 ? COL.coral : COL.ink;
+    g.lineWidth = 3.5;
+    g.beginPath();
+    g.moveTo(playX, rulerY + 14);
+    g.lineTo(playX, PORTAL_Y + PORTAL_H + 30);
+    g.stroke();
+    // Playhead inverted triangle cap
+    g.fillStyle = colorWake > 0.25 ? COL.coral : COL.ink;
+    g.beginPath();
+    g.moveTo(playX - 13, rulerY + 6);
+    g.lineTo(playX + 13, rulerY + 6);
+    g.lineTo(playX, rulerY + 26);
+    g.closePath();
+    g.fill();
+
+    // Footer status strip inside Timeline Window
+    const footY = PORTAL_Y + PORTAL_H + 22;
+    g.fillStyle = COL.ink;
+    g.font = '700 20px "SF Mono", "Menlo", monospace';
+    g.textBaseline = 'top';
+    g.fillText('GRID SNAP: ON   |   48kHz 1-BIT WAVEFORM   |   ZOOM TO CALENDAR →', tlX + 26, footY + 22);
+
+    // Crisp 1-bit pixel arrow cursor hovering cleanly in the open active clip zone!
+    drawPixelCursor(g, playX + 16, PORTAL_Y + 38 + Math.sin(tSec * 4) * 4, 34);
+
+    g.restore();
+  }
+
+  // ---------------------------------------------------------------------------
+  // LAYER 2: Calendar / Crossword Grid + Halftone Dot-Matrix + Coral 「收工」
+  // (r3 + r4 + r5 DNA)
+  // ---------------------------------------------------------------------------
+  const GRID_COLS = 9;
+  const GRID_ROWS = 16;
+  const CELL = 120; // 9*120 = 1080, 16*120 = 1920!
+
+  // Curated 9x16 Crossword & Calendar Grid Blueprint
+  // Legend:
+  // 'K' = Charcoal black crossword block (forms continuous connected black paths!)
+  // 'W' = Clean copy-paper cell with tiny top-left date/clue number
+  // 'G' = Golden yellow #E7B932 dense halftone dot-matrix cell (r4)
+  // 'g' = Golden yellow #E7B932 medium halftone dot-matrix cell (r4)
+  // 'D' = Black cell punched with white/gold pixel dots (r4 mosaic transition)
+  // 'B' = Ultramarine blue #053CE4 jewel accent cell
+  // 'M' = Mint green #17C881 jewel accent cell
+  // 'P' = Lavender purple #9656BC jewel accent cell
+  // 'H' = Hero highlighted final date cell "31" gleaming through the gap of 「收工」!
+  const GRID_MAP = [
+    'K W G K W W g K W', // row 0
+    'W K G g K B W K g', // row 1
+    'g K K W K W G K W', // row 2
+    'W D K G W K G D K', // row 3
+    'K W K g M K W G K', // row 4
+    'K G W K W D K g W', // row 5
+    'W g K W G K W K P', // row 6  <-- top of 「收工」
+    'K W D W H g K M W', // row 7  <-- 「收」 & 「工」 upper bay (H at col 4 = 31 glow!)
+    'W G K W H G W g K', // row 8  <-- 「收」 & 「工」 lower bay (H at col 4 = 31 card!)
+    'K W G K W K D W G', // row 9  <-- bottom of 「收工」
+    'W K K D W G K P W', // row 10
+    'G K W W K G g K B', // row 11
+    'g D K M K W G K W', // row 12
+    'K W G K D K W G g', // row 13
+    'W K g W K B G K W', // row 14
+    'K W W K P W K D G'  // row 15
+  ].map((row) => row.split(' '));
+
+  // Deterministic reveal order and cell clue/calendar numbers
+  const CELL_META = (function buildCellMeta() {
+    const rnd = mulberry32(11530);
+    const meta = [];
+    let dateNum = 1;
+    const clueNums = [51, 57, 60, 66, 74, 84, 92, 108, 115, 123, 138, 141, 162, 174, 180, 186, 192];
+    let clueIdx = 0;
+    const iconTypes = ['scissors', 'floppy', 'doc', 'dot', 'circle'];
+    let iconIdx = 0;
+
+    for (let r = 0; r < GRID_ROWS; r++) {
+      const rowArr = [];
+      for (let c = 0; c < GRID_COLS; c++) {
+        const type = GRID_MAP[r][c];
+        let num = '';
+        if (type === 'W') {
+          if (dateNum <= 30 && (r >= 2 && r <= 13)) {
+            num = String(dateNum++).padStart(2, '0');
+          } else {
+            num = String(clueNums[clueIdx++ % clueNums.length]);
+          }
+        }
+        // Staggered jazz reveal delay for color cells (0..1)
+        const distFromCenter = Math.hypot(c - 4, r - 7.5) / 8.5;
+        const delay = clamp(distFromCenter * 0.65 + rnd() * 0.35, 0, 0.95);
+        // Assign tiny retro 1px icon to select colored jewel cells (r4 homage!)
+        let icon = null;
+        if ((type === 'M' || type === 'P' || type === 'B') && rnd() > 0.25) {
+          icon = iconTypes[iconIdx++ % iconTypes.length];
+        }
+        rowArr.push({ type, num, delay, icon, altDot: rnd() > 0.5 });
+      }
+      meta.push(rowArr);
+    }
+    return meta;
+  })();
+
+  function drawTinyGridIcon(g, cx, cy, kind, lightBg) {
+    g.save();
+    g.strokeStyle = lightBg ? COL.ink : COL.paper;
+    g.fillStyle = lightBg ? COL.ink : COL.paper;
+    g.lineWidth = 2.5;
+    if (kind === 'dot') {
+      g.beginPath();
+      g.arc(cx, cy, 18, 0, Math.PI * 2);
+      g.fill();
+    } else if (kind === 'circle') {
+      g.fillStyle = COL.paper;
+      g.beginPath();
+      g.arc(cx, cy, 20, 0, Math.PI * 2);
+      g.fill();
+      g.strokeStyle = COL.ink;
+      g.stroke();
+    } else if (kind === 'floppy') {
+      g.strokeRect(cx - 20, cy - 20, 40, 40);
+      g.strokeRect(cx - 12, cy - 20, 24, 14);
+      g.fillRect(cx - 10, cy + 4, 20, 14);
+    } else if (kind === 'doc') {
+      g.strokeRect(cx - 17, cy - 22, 34, 44);
+      for (let i = -1; i <= 1; i++) {
+        g.beginPath();
+        g.moveTo(cx - 10, cy + i * 10);
+        g.lineTo(cx + 10, cy + i * 10);
+        g.stroke();
+      }
+    } else if (kind === 'scissors') {
+      g.beginPath();
+      g.arc(cx - 12, cy + 12, 8, 0, Math.PI * 2);
+      g.arc(cx + 12, cy + 12, 8, 0, Math.PI * 2);
+      g.stroke();
+      g.beginPath();
+      g.moveTo(cx - 8, cy + 5);
+      g.lineTo(cx + 14, cy - 18);
+      g.moveTo(cx + 8, cy + 5);
+      g.lineTo(cx - 14, cy - 18);
+      g.stroke();
+    }
+    g.restore();
+  }
+
+  // Expressive hand-drawn felt-tip scribble strokes with organic loops & speed variation (r3.jpg!)
+  const BLUE_SCRIBBLE_PTS = [
+    [515, 622], [534, 542], [588, 504], [612, 540], [568, 594],
+    [642, 488], [712, 476], [648, 578], [764, 492], [798, 532],
+    [716, 618], [842, 514], [912, 526], [826, 608], [948, 546],
+    [986, 594], [918, 636], [1024, 580]
+  ];
+
+  const CORAL_SCRIBBLE_PTS = [
+    [64, 1304], [186, 1248], [242, 1272], [148, 1334], [326, 1254],
+    [392, 1296], [286, 1344], [488, 1256], [546, 1308], [452, 1348],
+    [658, 1252], [748, 1286], [616, 1346], [842, 1244], [928, 1288],
+    [796, 1338], [1006, 1246]
+  ];
+
+  function drawProgressiveScribble(g, pts, progress, color, baseWidth, boilFrame) {
+    if (progress <= 0.005) return;
+    const totalSegs = pts.length - 1;
+    const exact = clamp(progress, 0, 1) * totalSegs;
+    const full = Math.floor(exact);
+    const frac = exact - full;
+    const rnd = mulberry32(11580 + boilFrame * 13);
+
+    g.save();
+    g.strokeStyle = color;
+    g.lineCap = 'round';
+    g.lineJoin = 'round';
+
+    // Draw segment-by-segment with natural calligraphic chisel-marker width modulation!
+    for (let i = 0; i <= full && i < totalSegs; i++) {
+      const p0 = pts[i];
+      const p1 = pts[i + 1];
+      const segT = (i < full) ? 1.0 : frac;
+      if (segT <= 0.001) continue;
+      const ex = lerp(p0[0], p1[0], segT);
+      const ey = lerp(p0[1], p1[1], segT);
+      const cx = (p0[0] + ex) * 0.5 + (rnd() - 0.5) * 26;
+      const cy = (p0[1] + ey) * 0.5 + (rnd() - 0.5) * 24;
+      const dx = p1[0] - p0[0];
+      const dy = p1[1] - p0[1];
+      // Thicker on sweeping down/horizontal strokes, leaner on rapid return flicks
+      const pressure = 0.62 + 0.58 * Math.abs(Math.sin(Math.atan2(dy, dx) + 0.55));
+      g.lineWidth = baseWidth * pressure;
+      g.beginPath();
+      g.moveTo(p0[0] + (rnd() - 0.5) * 3.5, p0[1] + (rnd() - 0.5) * 3.5);
+      g.quadraticCurveTo(cx, cy, ex + (rnd() - 0.5) * 3.5, ey + (rnd() - 0.5) * 3.5);
+      g.stroke();
+    }
+    g.restore();
+  }
+
+  function drawLayer2(g, tSec, scale2, zVal, renderLoopPortalFn) {
+    g.save();
+    g.translate(CX, CY);
+    g.scale(scale2, scale2);
+    g.translate(-CX, -CY);
+
+    // Base photocopy paper
+    g.fillStyle = COL.paper;
+    g.fillRect(0, 0, W, H);
+
+    // Color eruption progress (begins as we arrive at Layer 2 around t=5.55s, full by t=6.85s)
+    const colorPhase = smoothstep(5.45, 6.75, tSec);
+    const boilFrame = Math.floor(tSec * 12);
+
+    // 1. Draw all 9x16 Crossword / Calendar / Halftone Cells
+    for (let r = 0; r < GRID_ROWS; r++) {
+      for (let c = 0; c < GRID_COLS; c++) {
+        const x = c * CELL;
+        const y = r * CELL;
+        const m = CELL_META[r][c];
+        const cellLit = colorPhase > m.delay;
+
+        if (m.type === 'K') {
+          g.fillStyle = COL.ink;
+          g.fillRect(x, y, CELL, CELL);
+          // Risograph ink-tooth grain over black crossword cells (r3 tactile black!)
+          g.save();
+          g.globalAlpha = 0.28;
+          g.fillStyle = inkToothPat;
+          g.fillRect(x, y, CELL, CELL);
+          g.restore();
+        } else if (m.type === 'G' || m.type === 'g') {
+          if (cellLit) {
+            g.fillStyle = m.type === 'G' ? PAT.goldDense : PAT.goldMed;
+            g.fillRect(x, y, CELL, CELL);
+          } else {
+            g.fillStyle = COL.paper;
+            g.fillRect(x, y, CELL, CELL);
+          }
+        } else if (m.type === 'D') {
+          if (cellLit) {
+            g.fillStyle = m.altDot ? PAT.blackGoldDots : PAT.blackWhiteDots;
+            g.fillRect(x, y, CELL, CELL);
+          } else {
+            g.fillStyle = COL.ink;
+            g.fillRect(x, y, CELL, CELL);
+          }
+        } else if (m.type === 'B') {
+          g.fillStyle = cellLit ? COL.blue : COL.ink;
+          g.fillRect(x, y, CELL, CELL);
+          if (cellLit && m.icon) drawTinyGridIcon(g, x + CELL * 0.5, y + CELL * 0.5, m.icon, false);
+        } else if (m.type === 'M') {
+          g.fillStyle = cellLit ? COL.mint : COL.paper;
+          g.fillRect(x, y, CELL, CELL);
+          if (cellLit && m.icon) drawTinyGridIcon(g, x + CELL * 0.5, y + CELL * 0.5, m.icon, true);
+        } else if (m.type === 'P') {
+          g.fillStyle = cellLit ? COL.purple : COL.paper;
+          g.fillRect(x, y, CELL, CELL);
+          if (cellLit && m.icon) drawTinyGridIcon(g, x + CELL * 0.5, y + CELL * 0.5, m.icon, true);
+        } else if (m.type === 'H') {
+          // Highlighted hero date slot behind the gap between 「收」 and 「工」
+          g.fillStyle = r === 7 ? PAT.goldLight : COL.paper;
+          g.fillRect(x, y, CELL, CELL);
+        } else {
+          // Clean paper calendar/crossword cell with crisp top-left clue/date number!
+          g.fillStyle = COL.paper;
+          g.fillRect(x, y, CELL, CELL);
+          if (m.num) {
+            g.fillStyle = COL.ink;
+            g.font = '600 25px "Helvetica Neue", "Arial", sans-serif';
+            g.textBaseline = 'top';
+            g.fillText(m.num, x + 11, y + 10);
+          }
+        }
+      }
+    }
+
+    // 2. Crisp Crossword Gridlines (2.5px ink)
+    g.strokeStyle = COL.ink;
+    g.lineWidth = 2.6;
+    for (let c = 0; c <= GRID_COLS; c++) {
+      g.beginPath();
+      g.moveTo(c * CELL, 0);
+      g.lineTo(c * CELL, H);
+      g.stroke();
+    }
+    for (let r = 0; r <= GRID_ROWS; r++) {
+      g.beginPath();
+      g.moveTo(0, r * CELL);
+      g.lineTo(W, r * CELL);
+      g.stroke();
+    }
+
+    // Clean editorial header & footer tags tucked well inside safe margins (even at 1.05x drift)
+    g.fillStyle = COL.paper;
+    g.fillRect(CELL * 1 + 8, CELL * 1 + 36, 224, 48);
+    g.strokeStyle = COL.ink;
+    g.lineWidth = 3;
+    g.strokeRect(CELL * 1 + 8, CELL * 1 + 36, 224, 48);
+    g.fillStyle = COL.ink;
+    g.font = '700 24px "PingFang SC", "Hiragino Sans GB", sans-serif';
+    g.textBaseline = 'middle';
+    g.fillText('今天剪了多少刀', CELL * 1 + 26, CELL * 1 + 61);
+
+    g.fillStyle = COL.paper;
+    g.fillRect(CELL * 6 + 6, CELL * 14 + 38, 108, 44);
+    g.strokeStyle = COL.ink;
+    g.lineWidth = 2.5;
+    g.strokeRect(CELL * 6 + 6, CELL * 14 + 38, 108, 44);
+    g.fillStyle = COL.ink;
+    g.font = '700 20px "SF Mono", "Menlo", monospace';
+    g.textBaseline = 'middle';
+    g.fillText('37 CUTS', CELL * 6 + 15, CELL * 14 + 61);
+
+    // 3. Frantic Hand-Drawn Ultramarine Scribble behind/above 「收工」 (r3.jpg!)
+    const blueScribP = easeOutCubic(clamp((tSec - 6.00) / 0.58, 0, 1));
+    drawProgressiveScribble(g, BLUE_SCRIBBLE_PTS, blueScribP, COL.blue, 14, boilFrame);
+
+    // 4. Urgent Coral-Red Dry-Brush Slash below 「收工」
+    const coralScribP = easeOutCubic(clamp((tSec - 6.22) / 0.56, 0, 1));
+    drawProgressiveScribble(g, CORAL_SCRIBBLE_PTS, coralScribP, COL.coral, 16, boilFrame + 3);
+
+    // 5. Monumental Chunky Coral-Red Hand-Painted 「收工」 (last 2 seconds climax!)
+    const titleT = clamp((tSec - 6.18) / 0.55, 0, 1);
+    if (titleT > 0.005) {
+      const slamScale = lerp(1.22, 1.0, easeOutBack(titleT));
+      const slideX = lerp(-120, 0, easeOutCubic(titleT));
+      const jitterX = Math.sin(boilFrame * 1.9) * 1.6;
+      const jitterY = Math.cos(boilFrame * 2.3) * 1.4;
+
+      g.save();
+      g.translate(CX + slideX + jitterX, CY - 24 + jitterY);
+      g.scale(slamScale, slamScale);
+      g.translate(-540, -340);
+
+      // Slight risograph translucency so black crossword blocks faintly telegraph through (r3.jpg!)
+      g.globalAlpha = clamp(titleT * 1.6, 0, 0.94);
+      g.drawImage(titleBuf, 0, 0);
+
+      // Subtle multiply overprint pass for genuine printed ink depth
+      g.globalCompositeOperation = 'multiply';
+      g.globalAlpha = clamp(titleT * 0.42, 0, 0.24);
+      g.drawImage(titleBuf, 2, 2);
+      g.restore();
+    }
+
+    // 6. Highlighted Final Date Cell "31" & Golden/Mint Halftone Glow peeking cleanly
+    //    RIGHT THROUGH the letterform gap between 「收」 and 「工」!
+    const datePop = easeOutBack(clamp((tSec - 6.50) / 0.45, 0, 1));
+    if (datePop > 0.01) {
+      // Cell (col=4, row=8): x=480..600, y=960..1080 sits cleanly in the central gap!
+      const hx = 4 * CELL;
+      const hy = 8 * CELL;
+      g.save();
+      g.translate(hx + CELL * 0.5, hy + CELL * 0.5);
+      g.scale(0.85 + 0.15 * datePop, 0.85 + 0.15 * datePop);
+      g.translate(-CELL * 0.5, -CELL * 0.5);
+
+      // Crisp illuminated paper card + ultramarine double border
+      g.fillStyle = COL.paper;
+      g.fillRect(3, 3, CELL - 6, CELL - 6);
+      g.strokeStyle = COL.blue;
+      g.lineWidth = 6;
+      g.strokeRect(4, 4, CELL - 8, CELL - 8);
+
+      // Mint green corner highlight tab
+      g.fillStyle = COL.mint;
+      g.fillRect(CELL - 34, 7, 27, 24);
+      // Golden dot bar along bottom
+      g.fillStyle = COL.gold;
+      g.fillRect(8, CELL - 20, CELL - 16, 12);
+
+      // Tiny top-left month marker
+      g.fillStyle = COL.blue;
+      g.font = '700 18px "SF Mono", "Menlo", monospace';
+      g.textBaseline = 'top';
+      g.fillText('DEC', 13, 12);
+
+      // Crisp bold final date "31" shining straight through the gap!
+      g.fillStyle = COL.ink;
+      g.font = '900 58px "Helvetica Neue", "Arial Black", sans-serif';
+      g.textBaseline = 'middle';
+      g.fillText('31', 24, 62);
+
+      g.restore();
+
+      // Companion illuminated golden/mint halftone badge right above in (col=4, row=7)
+      const hx2 = 4 * CELL;
+      const hy2 = 7 * CELL;
+      g.save();
+      g.fillStyle = PAT.goldMed;
+      g.fillRect(hx2 + 4, hy2 + 4, CELL - 8, CELL - 8);
+      g.strokeStyle = COL.ink;
+      g.lineWidth = 3;
+      g.strokeRect(hx2 + 4, hy2 + 4, CELL - 8, CELL - 8);
+      // Small mint square dot accent inside golden halftone
+      g.fillStyle = COL.mint;
+      g.fillRect(hx2 + 72, hy2 + 16, 32, 32);
+      g.strokeRect(hx2 + 72, hy2 + 16, 32, 32);
+      g.restore();
+    }
+
+    // 7. Seamless loop-reset portal opening ONLY in the final 0.42s (Z > 2.15)
+    //    so t=7.2s (Z=2.035) stays 100% pure poster, while t=8.0s (Z=3.0) lands pixel-identical to t=0.0s!
+    const loopOpen = smoothstep(2.14, 2.55, zVal);
+    if (loopOpen > 0.005 && renderLoopPortalFn) {
+      g.save();
+      g.beginPath();
+      g.rect(PORTAL_X, PORTAL_Y, PORTAL_W, PORTAL_H);
+      g.clip();
+      g.globalAlpha = loopOpen;
+      renderLoopPortalFn();
+      g.restore();
+
+      // Clean dark ink doorway border guiding the final plunge back to Balcony Clothespins
+      g.save();
+      g.globalAlpha = loopOpen;
+      g.strokeStyle = COL.ink;
+      g.lineWidth = 5;
+      g.strokeRect(PORTAL_X, PORTAL_Y, PORTAL_W, PORTAL_H);
+      g.restore();
+    }
+
+    g.restore();
+  }
+
+  // ---------------------------------------------------------------------------
+  // Master Frame Render (Continuous Exponential 3-Layer Nested Zoom-Through)
+  // ---------------------------------------------------------------------------
+  function render(tSec) {
+    const t = ((tSec % DURATION_SEC) + DURATION_SEC) % DURATION_SEC;
+    const z = evalZ(t);
+
+    // Clear with charcoal ink
+    ctx.fillStyle = COL.ink;
+    ctx.fillRect(0, 0, W, H);
+
+    if (z < 1.0) {
+      // Act 1 -> Act 2: Balcony Clothespins zooming seamlessly into Retro Timeline Desktop
+      const scale0 = Math.pow(ZOOM_RATIO, z);
+      const scale1 = scale0 / ZOOM_RATIO;
+      drawLayer0(ctx, t, scale0, function () {
+        // Transform cancels Layer 0's transform so Layer 1 renders at exact scale1 in screen space!
+        ctx.save();
+        ctx.translate(CX, CY);
+        ctx.scale(1 / ZOOM_RATIO, 1 / ZOOM_RATIO);
+        ctx.translate(-CX, -CY);
+        drawLayer1(ctx, t, 1.0, z, null);
+        ctx.restore();
+      });
+    } else if (z < 2.0) {
+      // Act 2 -> Act 3: Retro Timeline & Waveforms zooming seamlessly into Crossword/Calendar Grid
+      const scale1 = Math.pow(ZOOM_RATIO, z - 1.0);
+      drawLayer1(ctx, t, scale1, z, function () {
+        ctx.save();
+        ctx.translate(CX, CY);
+        ctx.scale(1 / ZOOM_RATIO, 1 / ZOOM_RATIO);
+        ctx.translate(-CX, -CY);
+        drawLayer2(ctx, t, 1.0, z, null);
+        ctx.restore();
+      });
+    } else {
+      // Act 3 -> Seamless Loop Reset back to Act 1
+      const scale2 = Math.pow(ZOOM_RATIO, z - 2.0);
+      drawLayer2(ctx, t, scale2, z, function () {
+        ctx.save();
+        ctx.translate(CX, CY);
+        ctx.scale(1 / ZOOM_RATIO, 1 / ZOOM_RATIO);
+        ctx.translate(-CX, -CY);
+        drawLayer0(ctx, 0.0, 1.0, function () {
+          ctx.save();
+          ctx.translate(CX, CY);
+          ctx.scale(1 / ZOOM_RATIO, 1 / ZOOM_RATIO);
+          ctx.translate(-CX, -CY);
+          drawLayer1(ctx, 0.0, 1.0, 0.0, null);
+          ctx.restore();
+        });
+        ctx.restore();
+      });
+    }
+
+    // Subtle full-frame photocopy paper grain & 12fps print boil unifying all three layers
+    const boilIdx = Math.floor(t * 12);
+    const gx = (boilIdx * 53) % 256;
+    const gy = (boilIdx * 97) % 256;
+    ctx.save();
+    ctx.globalAlpha = 0.42;
+    for (let y = -gy; y < H; y += 256) {
+      for (let x = -gx; x < W; x += 256) {
+        ctx.drawImage(paperGrainCanvas, x, y);
+      }
+    }
+    ctx.restore();
+  }
+
+  // ---------------------------------------------------------------------------
+  // RAF Loop (driven purely by requestAnimationFrame timestamp / performance.now)
+  // ---------------------------------------------------------------------------
+  let startTs = null;
+
+  function frame(ts) {
+    if (startTs === null) startTs = ts < 100 ? 0 : ts;
+    const elapsedMs = Math.max(0, ts - startTs);
+    const tSec = (elapsedMs % DURATION_MS) / 1000;
+    render(tSec);
+    window.requestAnimationFrame(frame);
+  }
+
+  // Render initial frame immediately and launch RAF loop
+  render(0);
+  window.requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>

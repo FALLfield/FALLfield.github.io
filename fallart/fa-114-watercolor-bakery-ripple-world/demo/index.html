@@ -1,0 +1,2073 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-reduced-motion-t="10.8">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>雨后洗衣店 · 水彩倒影习作</title>
+  <style>
+*, *::before, *::after {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html, body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #ede6d6;
+  font-family: "Songti SC", "STSong", "Noto Serif CJK SC", "Source Han Serif SC", "SimSun", Georgia, serif;
+  color: #553d30;
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+}
+
+.viewport {
+  width: 100vw;
+  height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: radial-gradient(circle at 50% 42%, #f7f2e5 0%, #e6decc 100%);
+}
+
+.stage {
+  position: relative;
+  aspect-ratio: 9 / 16;
+  height: min(100vh, calc(100vw * 16 / 9));
+  width: min(100vw, calc(100vh * 9 / 16));
+  overflow: hidden;
+  background: #f5eedb;
+  box-shadow: 0 24px 64px rgba(72, 52, 38, 0.18);
+}
+
+#scene {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+#scene.interactive-hover {
+  cursor: pointer;
+}
+
+.hud {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  padding: 2.5% 4.2%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  pointer-events: none;
+  z-index: 4;
+}
+
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.42em;
+  color: rgba(84, 58, 44, 0.78);
+  letter-spacing: 0.14em;
+  font-size: clamp(11px, 2.5vh, 17px);
+  font-weight: 500;
+  text-shadow: 0 1px 0 rgba(255, 250, 238, 0.7);
+}
+
+.brand-icon {
+  width: 1.05em;
+  height: 1.05em;
+  opacity: 0.85;
+  flex-shrink: 0;
+}
+
+.brand-title {
+  line-height: 1;
+}
+
+.controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45em;
+  pointer-events: auto;
+}
+
+.icon-btn {
+  width: clamp(24px, 3.3vh, 32px);
+  height: clamp(24px, 3.3vh, 32px);
+  border-radius: 50%;
+  border: 1px solid rgba(88, 62, 46, 0.32);
+  background: rgba(255, 250, 238, 0.34);
+  color: rgba(84, 58, 44, 0.78);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0;
+  outline: none;
+}
+
+.icon-btn:hover {
+  background: rgba(255, 250, 238, 0.62);
+  border-color: rgba(88, 62, 46, 0.56);
+}
+
+.icon-btn:focus-visible {
+  box-shadow: 0 0 0 2px rgba(40, 74, 152, 0.45);
+}
+
+.icon-btn svg {
+  width: 54%;
+  height: 54%;
+  display: block;
+}
+
+#sound[aria-pressed="true"] .mute-slash {
+  display: none;
+}
+
+#play .icon-play {
+  display: none;
+}
+
+#play.paused .icon-pause,
+body.paused #play .icon-pause {
+  display: none;
+}
+
+#play.paused .icon-play,
+body.paused #play .icon-play {
+  display: block;
+}
+</style>
+</head>
+<body>
+  <main class="viewport">
+    <div class="stage" id="stage" aria-label="雨后洗衣店水彩动画舞台">
+      <canvas id="scene" width="1080" height="1920"></canvas>
+
+      <header class="hud" aria-label="画面抬头与控制">
+        <div class="brand" aria-label="习作标题">
+          <svg class="brand-icon" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+            <path d="M12 2.4C12 2.4 5.8 10.1 5.8 14.8C5.8 18.4 8.6 21.2 12 21.2C15.4 21.2 18.2 18.4 18.2 14.8C18.2 10.1 12 2.4 12 2.4ZM9.7 15.6C9.5 14.1 10.3 12.1 11.4 10.3C10.9 12.4 10.7 14.3 11.2 15.8C11.4 16.5 10.9 17.1 10.3 16.8C9.9 16.6 9.8 16.1 9.7 15.6Z" fill="currentColor"/>
+          </svg>
+          <span class="brand-title">雨后洗衣店</span>
+        </div>
+
+        <div class="controls">
+          <button id="sound" class="icon-btn" type="button" aria-label="开启声音" title="声音开关" aria-pressed="false">
+            <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
+              <path d="M14.5 4.2v10.1a3.1 3.1 0 1 1-1.6-2.7V6.6l-5.8 1.4v8.2a3.1 3.1 0 1 1-1.6-2.7V6.4l9-2.2z" fill="currentColor"/>
+              <line class="mute-slash" x1="4" y1="4" x2="20" y2="20" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+            </svg>
+          </button>
+          <button id="play" class="icon-btn play-toggle" type="button" aria-label="暂停动画" title="暂停" data-paused="false">
+            <svg class="icon-pause" viewBox="0 0 24 24" width="15" height="15" aria-hidden="true">
+              <rect x="6.5" y="5.5" width="3.6" height="13" rx="1.4" fill="currentColor"/>
+              <rect x="13.9" y="5.5" width="3.6" height="13" rx="1.4" fill="currentColor"/>
+            </svg>
+            <svg class="icon-play" viewBox="0 0 24 24" width="15" height="15" aria-hidden="true">
+              <path d="M8 5.6L18.5 12L8 18.4Z" fill="currentColor"/>
+            </svg>
+          </button>
+        </div>
+      </header>
+    </div>
+  </main>
+
+  <script>
+/* FallArt 约定：URL 参数 ?t=<秒> 跳到该时间点并暂停；?t= 不带值或没有该参数时正常播放。
+   做法：接管 performance.now 与 requestAnimationFrame，用虚拟时钟从 0 快进到 t（不改 demo 自身逻辑）。 */
+(function () {
+  var q = new URLSearchParams(location.search);
+  if (!q.has('t')) return;
+  var raw = (q.get('t') || '').trim();
+  if (raw === '') return;
+  var target = parseFloat(raw);
+  if (!isFinite(target) || target < 0) return;
+  var STEP = 1000 / 30, targetMs = target * 1000;
+  var vnow = 0, frozen = false, cbs = new Map(), nextId = 1;
+  var nativeRAF = window.requestAnimationFrame.bind(window);
+  performance.now = function () { return vnow; };
+  if (window.Date) { var base = Date.now(); Date.now = function () { return base + vnow; }; }
+  window.requestAnimationFrame = function (cb) { var id = nextId++; cbs.set(id, cb); return id; };
+  window.cancelAnimationFrame = function (id) { cbs.delete(id); };
+  function runFrame() { var list = Array.from(cbs.values()); cbs.clear(); list.forEach(function (cb) { try { cb(vnow); } catch (e) { console.error(e); } }); }
+  function advance() {
+    if (vnow >= targetMs) { frozen = true; runFrame(); return; }
+    vnow = Math.min(targetMs, vnow + STEP);
+    runFrame();
+    setTimeout(advance, 0);
+  }
+  function start() { setTimeout(advance, 0); }
+  if (document.readyState === 'complete') start(); else window.addEventListener('load', start);
+})();
+</script>
+  <script>
+/* FallArt 约定：响应 prefers-reduced-motion。
+   系统开启「减弱动效」时：demo 停在代表帧（data-reduced-motion-t，默认 6 秒）并暂停；未开启时不改变 demo 行为。
+   做法与 seek.js 相同：接管 performance.now / requestAnimationFrame，用虚拟时钟从 0 快进到代表帧后冻结。
+   若 URL 带 ?t=<秒>（seek.js 接管），本脚本不介入。 */
+(function () {
+  var q = new URLSearchParams(location.search);
+  if (q.has('t') && (q.get('t') || '').trim() !== '') return;
+  var mq = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+  if (!mq || !mq.matches) return;
+  var attr = document.documentElement.getAttribute('data-reduced-motion-t');
+  var target = parseFloat(attr);
+  if (!isFinite(target) || target < 0) target = 6;
+  var STEP = 1000 / 30, targetMs = target * 1000;
+  var vnow = 0, cbs = new Map(), nextId = 1;
+  performance.now = function () { return vnow; };
+  window.requestAnimationFrame = function (cb) { var id = nextId++; cbs.set(id, cb); return id; };
+  window.cancelAnimationFrame = function (id) { cbs.delete(id); };
+  function runFrame() { var list = Array.from(cbs.values()); cbs.clear(); list.forEach(function (cb) { try { cb(vnow); } catch (e) { console.error(e); } }); }
+  function markPausedUI() {
+    // 统一把播放控件显示成暂停态（各 demo 的控件写法不同，这里按常见约定逐一设置）
+    try {
+      document.body.classList.add('paused');
+      var btns = document.querySelectorAll('#play, #playback, .play-toggle');
+      btns.forEach(function (b) {
+        b.classList.add('paused');
+        b.setAttribute('data-paused', 'true');
+        var zh = /[\u4e00-\u9fff]/.test(b.getAttribute('aria-label') || '');
+        var lab = zh ? '继续播放' : 'Play';
+        b.setAttribute('aria-label', lab); b.title = lab;
+      });
+      document.querySelectorAll('#status, .status, #live-label, #play-label').forEach(function (el) {
+        el.setAttribute('data-paused', '');
+        var leaf = el.children.length ? el.lastElementChild : el;
+        var t = (leaf.textContent || '').trim();
+        if (/^(Playing|Live|PLAYING)$/i.test(t)) leaf.textContent = 'Paused';
+        else if (/^(Pause|PAUSE)$/.test(t)) leaf.textContent = 'Still';
+      });
+    } catch (e) { console.error(e); }
+  }
+  function advance() {
+    if (vnow >= targetMs) { runFrame(); document.documentElement.setAttribute('data-reduced-motion', 'frozen'); markPausedUI(); return; }
+    vnow = Math.min(targetMs, vnow + STEP);
+    runFrame();
+    setTimeout(advance, 0);
+  }
+  function start() { setTimeout(advance, 0); }
+  if (document.readyState === 'complete') start(); else window.addEventListener('load', start);
+})();
+</script>
+  <script>
+/* FA-114 《雨后洗衣店》 — 纯代码 Kuwahara 水彩质感与倒影染靛交互演示
+   9:16 竖屏舞台，12 秒循环：静水白衣完整倒影 → 靛蓝墨滴落水漾波 → 岸白水蓝的水彩反差奇观 */
+(function () {
+  'use strict';
+
+  var canvas = document.getElementById('scene');
+  var ctx = canvas.getContext('2d', { alpha: false });
+  var playBtn = document.getElementById('play');
+  var soundBtn = document.getElementById('sound');
+
+  // Logical coordinate space (540 x 960) rendered to 1080 x 1920
+  var LW = 540;
+  var LH = 960;
+  var OUT_W = 1080;
+  var OUT_H = 1920;
+
+  // Higher-resolution painterly buffer (360 x 640) for smooth Kuwahara watercolor patches
+  var PW = 360;
+  var PH = 640;
+  var PS = PW / LW; // 2/3
+
+  var paintCanvas = document.createElement('canvas');
+  paintCanvas.width = PW;
+  paintCanvas.height = PH;
+  var pctx = paintCanvas.getContext('2d', { willReadFrequently: true });
+
+  var kuwCanvas = document.createElement('canvas');
+  kuwCanvas.width = PW;
+  kuwCanvas.height = PH;
+  var kctx = kuwCanvas.getContext('2d');
+
+  // Offscreen reflection canvas (PW x PH)
+  var reflCanvas = document.createElement('canvas');
+  reflCanvas.width = PW;
+  reflCanvas.height = PH;
+  var rctx = reflCanvas.getContext('2d');
+
+  // Offscreen mask canvas for dyeing ONLY the underwater reflected shirt
+  var shirtMaskCanvas = document.createElement('canvas');
+  shirtMaskCanvas.width = PW;
+  shirtMaskCanvas.height = PH;
+  var smctx = shirtMaskCanvas.getContext('2d');
+
+  // Pre-baked cold-press watercolor paper grain + delicate paper edge vignette
+  var paperCanvas = document.createElement('canvas');
+  paperCanvas.width = LW;
+  paperCanvas.height = LH;
+
+  var vignetteCanvas = document.createElement('canvas');
+  vignetteCanvas.width = LW;
+  vignetteCanvas.height = LH;
+
+  // Preallocated Summed-Area-Table buffers for O(1) Kuwahara filter (zero GC per frame)
+  var STRIDE = PW + 1;
+  var SAT_LEN = (PW + 1) * (PH + 1);
+  var satR = new Int32Array(SAT_LEN);
+  var satG = new Int32Array(SAT_LEN);
+  var satB = new Int32Array(SAT_LEN);
+  var satL = new Int32Array(SAT_LEN);
+  var satL2 = new Float64Array(SAT_LEN);
+  var kuwOut = kctx.createImageData(PW, PH);
+
+  // Timeline constants (12s seamless loop)
+  var DURATION = 12.0;
+  var WATERLINE_Y = 548;
+
+  // Carefully choreographed drop & watercolor dye moments:
+  // t = 0.6s (5%): calm post-rain reflection, pure white shirt both above & below
+  // t = 6.0s (50%): primary drop hit at 5.05s -> vivid indigo-rimmed concentric ripple rings
+  //                 + half-bloomed indigo watercolor in torso/right sleeve, while secondary
+  //                 indigo droplet is falling mid-air in the clean mint gap right above the ripples!
+  // t = 10.8s (90%): shore shirt pure snow-white, underwater reflected shirt fully deep Prussian indigo!
+  var T_SWELL_START = 3.2;
+  var T_DROP1_START = 4.42;
+  var T_DROP1_HIT = 5.10;
+  var T_DROP2_START = 5.26;
+  var T_DROP2_HIT = 6.12;
+  var T_WASH_START = 11.20;
+
+  // Interactive clothespin hit area (logical 540x960)
+  var PIN_HIT = { x: 356, y: 382, r: 68 };
+
+  var paused = false;
+  var soundEnabled = false;
+  var audioCtx = null;
+  var lastPerf = null;
+  var simTime = 0;
+  var lastCycleIndex = -1;
+  var drop1SoundPlayed = false;
+  var drop2SoundPlayed = false;
+  var hoverPin = false;
+
+  function clamp(v, lo, hi) {
+    return v < lo ? lo : (v > hi ? hi : v);
+  }
+
+  function lerp(a, b, t) {
+    return a + (b - a) * t;
+  }
+
+  function smoothstep(e0, e1, x) {
+    var t = clamp((x - e0) / (e1 - e0), 0, 1);
+    return t * t * (3 - 2 * t);
+  }
+
+  function easeOutCubic(t) {
+    var u = 1 - clamp(t, 0, 1);
+    return 1 - u * u * u;
+  }
+
+  function easeInQuad(t) {
+    var u = clamp(t, 0, 1);
+    return u * u;
+  }
+
+  function hash2(ix, iy) {
+    var n = (ix * 374761393 + iy * 668265263) ^ 0x5bf03635;
+    n = Math.imul(n ^ (n >>> 13), 1274126177);
+    return ((n ^ (n >>> 16)) >>> 0) / 4294967296;
+  }
+
+  function valueNoise2D(x, y) {
+    var ix = Math.floor(x);
+    var iy = Math.floor(y);
+    var fx = x - ix;
+    var fy = y - iy;
+    var ux = fx * fx * (3 - 2 * fx);
+    var uy = fy * fy * (3 - 2 * fy);
+    var a = hash2(ix, iy);
+    var b = hash2(ix + 1, iy);
+    var c = hash2(ix, iy + 1);
+    var d = hash2(ix + 1, iy + 1);
+    return lerp(lerp(a, b, ux), lerp(c, d, ux), uy);
+  }
+
+  // Pre-bake cold-press cotton watercolor paper grain + thin delicate paper border
+  function buildPaperTextures() {
+    var pCtx = paperCanvas.getContext('2d');
+    var img = pCtx.createImageData(LW, LH);
+    var d = img.data;
+    for (var y = 0; y < LH; y++) {
+      for (var x = 0; x < LW; x++) {
+        var n1 = valueNoise2D(x * 0.20, y * 0.20);
+        var n2 = valueNoise2D(x * 0.62 + 31.7, y * 0.62 + 12.3);
+        var n3 = valueNoise2D(x * 1.55 + 7.1, y * 0.36 + 48.9);
+        var n4 = valueNoise2D(x * 0.34 + 91.2, y * 1.48 + 23.4);
+        var tooth = n1 * 0.36 + n2 * 0.32 + n3 * 0.16 + n4 * 0.16;
+        var v = clamp(Math.round(238 + (tooth - 0.5) * 30), 212, 255);
+        var idx = (y * LW + x) * 4;
+        d[idx] = clamp(v + 3, 0, 255);
+        d[idx + 1] = clamp(v + 1, 0, 255);
+        d[idx + 2] = clamp(v - 4, 0, 255);
+        d[idx + 3] = 255;
+      }
+    }
+    pCtx.putImageData(img, 0, 0);
+
+    // Delicate thin warm cotton-paper border frame (matching reference edges cleanly)
+    var vCtx = vignetteCanvas.getContext('2d');
+    vCtx.clearRect(0, 0, LW, LH);
+    var vImg = vCtx.createImageData(LW, LH);
+    var vd = vImg.data;
+    for (var vy = 0; vy < LH; vy++) {
+      for (var vx = 0; vx < LW; vx++) {
+        var edgeDist = Math.min(vx, LW - 1 - vx, vy, LH - 1 - vy);
+        var warp = (valueNoise2D(vx * 0.06, vy * 0.06) - 0.5) * 7.5 +
+                   (valueNoise2D(vx * 0.22 + 19, vy * 0.22 + 5) - 0.5) * 2.8;
+        var dEdge = edgeDist + warp;
+        var borderA = dEdge < 10 ? smoothstep(10, 0, dEdge) * 0.34 : 0;
+        var cornerX = Math.min(vx, LW - 1 - vx) / 48;
+        var cornerY = Math.min(vy, LH - 1 - vy) / 48;
+        var cornerFactor = Math.max(0, 1 - Math.hypot(Math.min(cornerX, 1), Math.min(cornerY, 1)));
+        var totalA = clamp(borderA + cornerFactor * 0.10, 0, 0.42);
+        var vidx = (vy * LW + vx) * 4;
+        vd[vidx] = 122;
+        vd[vidx + 1] = 108;
+        vd[vidx + 2] = 92;
+        vd[vidx + 3] = Math.round(totalA * 255);
+      }
+    }
+    vCtx.putImageData(vImg, 0, 0);
+  }
+
+  // Synthesized Web Audio: hollow wooden tub knock ("盆底先响一声") + soft liquid indigo plop
+  function ensureAudio() {
+    if (!audioCtx) {
+      var AC = window.AudioContext || window.webkitAudioContext;
+      if (AC) audioCtx = new AC();
+    }
+    if (audioCtx && audioCtx.state === 'suspended') {
+      audioCtx.resume().catch(function () {});
+    }
+  }
+
+  function playDropSound(isSecondary) {
+    if (!soundEnabled) return;
+    ensureAudio();
+    if (!audioCtx) return;
+    var now = audioCtx.currentTime;
+
+    var woodOsc = audioCtx.createOscillator();
+    var woodGain = audioCtx.createGain();
+    woodOsc.type = 'triangle';
+    var baseFreq = isSecondary ? 215 : 182;
+    woodOsc.frequency.setValueAtTime(baseFreq * 1.18, now);
+    woodOsc.frequency.exponentialRampToValueAtTime(baseFreq * 0.72, now + 0.14);
+    woodGain.gain.setValueAtTime(0.0001, now);
+    woodGain.gain.linearRampToValueAtTime(isSecondary ? 0.08 : 0.14, now + 0.01);
+    woodGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.22);
+    woodOsc.connect(woodGain);
+    woodGain.connect(audioCtx.destination);
+    woodOsc.start(now);
+    woodOsc.stop(now + 0.24);
+
+    var dropOsc = audioCtx.createOscillator();
+    var dropGain = audioCtx.createGain();
+    dropOsc.type = 'sine';
+    var tPlop = now + 0.055;
+    dropOsc.frequency.setValueAtTime(isSecondary ? 520 : 410, tPlop);
+    dropOsc.frequency.exponentialRampToValueAtTime(isSecondary ? 1020 : 870, tPlop + 0.11);
+    dropGain.gain.setValueAtTime(0.0001, tPlop);
+    dropGain.gain.linearRampToValueAtTime(isSecondary ? 0.07 : 0.11, tPlop + 0.012);
+    dropGain.gain.exponentialRampToValueAtTime(0.0001, tPlop + 0.16);
+    dropOsc.connect(dropGain);
+    dropGain.connect(audioCtx.destination);
+    dropOsc.start(tPlop);
+    dropOsc.stop(tPlop + 0.18);
+  }
+
+  function drawBlob(c, cx, cy, rx, ry, seed, lobes, irregularity) {
+    var steps = 32;
+    c.beginPath();
+    for (var i = 0; i <= steps; i++) {
+      var ang = (i / steps) * Math.PI * 2;
+      var wobble = 1 +
+        Math.sin(ang * lobes + seed) * irregularity +
+        Math.cos(ang * (lobes + 2) - seed * 1.7) * (irregularity * 0.52);
+      var px = cx + Math.cos(ang) * rx * wobble;
+      var py = cy + Math.sin(ang) * ry * wobble;
+      if (i === 0) c.moveTo(px, py);
+      else c.lineTo(px, py);
+    }
+    c.closePath();
+  }
+
+  // Soft curved painterly water ribbon stroke
+  function drawCurvedRibbon(c, x, y, w, h, bend, col) {
+    c.save();
+    c.fillStyle = col;
+    c.beginPath();
+    c.moveTo(x - w * 0.5, y);
+    c.quadraticCurveTo(x, y - h - bend, x + w * 0.5, y);
+    c.quadraticCurveTo(x, y + h - bend * 0.4, x - w * 0.5, y);
+    c.closePath();
+    c.fill();
+    c.restore();
+  }
+
+  var CLOUDS = [
+    { x: 92, y: 122, rx: 118, ry: 26, speed: 5.2, alpha: 0.44, seed: 1.2 },
+    { x: 382, y: 158, rx: 146, ry: 32, speed: 4.0, alpha: 0.48, seed: 3.1 },
+    { x: 248, y: 232, rx: 168, ry: 36, speed: 3.0, alpha: 0.36, seed: 5.4 },
+    { x: 486, y: 262, rx: 120, ry: 28, speed: 4.6, alpha: 0.40, seed: 2.3 }
+  ];
+
+  // Taller, layered organic pine canopy echoing the cozy reference silhouette
+  var TREE_PUFFS = [
+    { x: 34, y: 278, rx: 52, ry: 48, col: '#20553F', seed: 1.1 },
+    { x: 84, y: 242, rx: 46, ry: 44, col: '#27664C', seed: 2.4 },
+    { x: 64, y: 196, rx: 38, ry: 38, col: '#317656', seed: 3.8 },
+    { x: 56, y: 168, rx: 28, ry: 26, col: '#438F62', seed: 6.7 },
+    { x: 108, y: 274, rx: 40, ry: 34, col: '#2C6F51', seed: 4.5 },
+    { x: 38, y: 324, rx: 48, ry: 34, col: '#1F513C', seed: 5.2 },
+    { x: 78, y: 214, rx: 30, ry: 24, col: '#4E9B67', seed: 6.1 },
+    { x: 118, y: 310, rx: 28, ry: 22, col: '#3D895E', seed: 7.3 },
+    { x: 24, y: 252, rx: 32, ry: 26, col: '#469060', seed: 8.2 },
+    { x: 64, y: 264, rx: 34, ry: 26, col: '#58A86C', seed: 9.0 }
+  ];
+
+  var SHORE_STONES = [
+    { x: 20, y: 540, rx: 24, ry: 12, col: '#4E5F69', hi: '#7B8E97' },
+    { x: 52, y: 548, rx: 19, ry: 10, col: '#44535D', hi: '#6C7E88' },
+    { x: 92, y: 554, rx: 16, ry: 9, col: '#566771', hi: '#8396A0' },
+    { x: 128, y: 546, rx: 21, ry: 10, col: '#4A5A64', hi: '#748791' },
+    { x: 162, y: 552, rx: 14, ry: 8, col: '#5B6C76', hi: '#8597A0' },
+    // Foreground right pebbles
+    { x: 454, y: 868, rx: 21, ry: 11, col: '#4C5D68', hi: '#788B95' },
+    { x: 488, y: 884, rx: 14, ry: 8, col: '#42525C', hi: '#6D808A' }
+  ];
+
+  var GRASS_TUFTS = [
+    { x: 16, y: 532, h: 28, n: 5, col: '#378051', tip: '#74BF61' },
+    { x: 44, y: 540, h: 34, n: 6, col: '#D69D3A', tip: '#F5CE63' },
+    { x: 76, y: 544, h: 27, n: 5, col: '#2D724A', tip: '#64B45C' },
+    { x: 112, y: 539, h: 35, n: 7, col: '#DA9F3A', tip: '#F6D16C' },
+    { x: 146, y: 543, h: 25, n: 5, col: '#2A6B47', tip: '#5CAB59' },
+    // Water reeds near shore & foreground corners
+    { x: 184, y: 558, h: 28, n: 4, col: '#29684A', tip: '#59A662' },
+    { x: 482, y: 562, h: 32, n: 5, col: '#27664C', tip: '#55A060' },
+    { x: 516, y: 570, h: 26, n: 4, col: '#2B6C4E', tip: '#63B065' },
+    { x: 418, y: 896, h: 52, n: 6, col: '#235C45', tip: '#4E9A5E' },
+    { x: 468, y: 928, h: 66, n: 7, col: '#27664C', tip: '#5EAE66' },
+    { x: 512, y: 908, h: 56, n: 6, col: '#1F543F', tip: '#4B955B' },
+    { x: 18, y: 894, h: 48, n: 5, col: '#245F47', tip: '#529C60' }
+  ];
+
+  // Broad sweeping luminous watercolor ripple ribbons across the bright mint pool
+  var WATER_RIBBONS = [
+    { x: 98, y: 582, w: 108, h: 8, bend: 6, ph: 0.4, spd: 0.9, type: 'light' },
+    { x: 268, y: 594, w: 96, h: 7, bend: -5, ph: 1.9, spd: 1.1, type: 'dark' },
+    { x: 422, y: 586, w: 112, h: 8, bend: 5, ph: 3.1, spd: 0.85, type: 'light' },
+    { x: 142, y: 632, w: 116, h: 9, bend: 7, ph: 2.2, spd: 1.0, type: 'light' },
+    { x: 462, y: 648, w: 104, h: 8, bend: -6, ph: 4.5, spd: 0.95, type: 'dark' },
+    { x: 104, y: 684, w: 124, h: 10, bend: 8, ph: 0.9, spd: 1.15, type: 'light' },
+    { x: 446, y: 742, w: 126, h: 10, bend: 7, ph: 2.7, spd: 1.05, type: 'light' },
+    { x: 332, y: 792, w: 158, h: 12, bend: -9, ph: 1.4, spd: 0.92, type: 'light' },
+    { x: 222, y: 882, w: 176, h: 14, bend: 10, ph: 3.8, spd: 0.8, type: 'light' },
+    { x: 378, y: 862, w: 138, h: 11, bend: -8, ph: 0.2, spd: 0.98, type: 'dark' },
+    { x: 274, y: 928, w: 196, h: 15, bend: 9, ph: 4.9, spd: 0.78, type: 'light' }
+  ];
+
+  // Five short horizontal watercolor patches specifically offsetting the submerged shed stilts
+  var STILT_BREAKERS = [
+    { x: 112, y: 584, w: 82, h: 7, bend: 4, ph: 0.5, col: 'rgba(186, 255, 234, 0.66)' },
+    { x: 174, y: 616, w: 74, h: 7, bend: -4, ph: 2.1, col: 'rgba(104, 224, 194, 0.56)' },
+    { x: 96, y: 650, w: 88, h: 8, bend: 5, ph: 3.6, col: 'rgba(190, 255, 236, 0.62)' },
+    { x: 198, y: 682, w: 72, h: 7, bend: -4, ph: 1.4, col: 'rgba(114, 232, 202, 0.52)' },
+    { x: 146, y: 712, w: 92, h: 8, bend: 5, ph: 4.7, col: 'rgba(196, 255, 238, 0.58)' }
+  ];
+
+  function drawSkyAndHills(c, t) {
+    var skyGrad = c.createLinearGradient(0, 0, 0, 464);
+    skyGrad.addColorStop(0.0, '#D6F7ED');
+    skyGrad.addColorStop(0.28, '#ECFAE6');
+    skyGrad.addColorStop(0.56, '#FFE8B7');
+    skyGrad.addColorStop(0.84, '#FCCE95');
+    skyGrad.addColorStop(1.0, '#F5B57E');
+    c.fillStyle = skyGrad;
+    c.fillRect(0, 0, LW, 472);
+
+    var sunGrad = c.createRadialGradient(320, 315, 14, 320, 315, 245);
+    sunGrad.addColorStop(0, 'rgba(255, 249, 224, 0.60)');
+    sunGrad.addColorStop(0.55, 'rgba(255, 232, 183, 0.25)');
+    sunGrad.addColorStop(1, 'rgba(255, 232, 183, 0)');
+    c.fillStyle = sunGrad;
+    c.fillRect(0, 40, LW, 430);
+
+    for (var i = 0; i < CLOUDS.length; i++) {
+      var cl = CLOUDS[i];
+      var cx = ((cl.x + t * cl.speed) % (LW + 240)) - 120;
+      c.save();
+      c.fillStyle = 'rgba(255, 249, 230, ' + cl.alpha + ')';
+      drawBlob(c, cx, cl.y, cl.rx, cl.ry, cl.seed, 3, 0.16);
+      c.fill();
+      c.fillStyle = 'rgba(255, 233, 192, ' + (cl.alpha * 0.62) + ')';
+      drawBlob(c, cx + 22, cl.y + 8, cl.rx * 0.72, cl.ry * 0.64, cl.seed + 1.4, 4, 0.14);
+      c.fill();
+      c.restore();
+    }
+
+    // Soft misty distant hills along horizon
+    var hills = [
+      { x: 42, y: 462, rx: 118, ry: 74, col: '#D8B185', cap: '#F4D4A8' },
+      { x: 186, y: 464, rx: 102, ry: 54, col: '#C7AE88', cap: '#E8CCA0' },
+      { x: 356, y: 464, rx: 94, ry: 50, col: '#D6AF83', cap: '#F3CFA2' },
+      { x: 494, y: 460, rx: 114, ry: 78, col: '#B4B78A', cap: '#D9D7A8' },
+      { x: 432, y: 468, rx: 76, ry: 42, col: '#C3B588', cap: '#E2D3A4' }
+    ];
+    for (var h = 0; h < hills.length; h++) {
+      var hl = hills[h];
+      c.save();
+      c.beginPath();
+      c.rect(0, 340, LW, 122);
+      c.clip();
+      drawBlob(c, hl.x, hl.y, hl.rx, hl.ry, h * 2.1 + 0.7, 3, 0.12);
+      c.fillStyle = hl.col;
+      c.fill();
+      drawBlob(c, hl.x - hl.rx * 0.15, hl.y - hl.ry * 0.34, hl.rx * 0.66, hl.ry * 0.42, h * 1.3 + 2, 3, 0.1);
+      c.fillStyle = hl.cap;
+      c.globalAlpha = 0.52;
+      c.fill();
+      c.restore();
+    }
+
+    var haze = c.createLinearGradient(0, 422, 0, 476);
+    haze.addColorStop(0, 'rgba(255, 225, 178, 0)');
+    haze.addColorStop(0.55, 'rgba(246, 214, 166, 0.42)');
+    haze.addColorStop(1, 'rgba(176, 218, 172, 0.36)');
+    c.fillStyle = haze;
+    c.fillRect(0, 422, LW, 54);
+  }
+
+  function drawWaterBase(c, t) {
+    // Radiant luminous mint-turquoise water (#91F1D1)
+    var wGrad = c.createLinearGradient(0, 458, 0, LH);
+    wGrad.addColorStop(0.0, '#C2D9A5');
+    wGrad.addColorStop(0.09, '#9CE3BC');
+    wGrad.addColorStop(0.22, '#91F1D1');
+    wGrad.addColorStop(0.62, '#76EFC9');
+    wGrad.addColorStop(1.0, '#A8FBE2');
+    c.fillStyle = wGrad;
+    c.fillRect(0, 458, LW, LH - 458);
+
+    // Soft inverted distant hills on far water
+    c.save();
+    c.globalAlpha = 0.30;
+    var farRefls = [
+      { x: 42, y: 472, rx: 114, ry: 44, col: '#7CA887' },
+      { x: 356, y: 474, rx: 92, ry: 32, col: '#84B690' },
+      { x: 494, y: 472, rx: 112, ry: 48, col: '#6D9E83' }
+    ];
+    for (var i = 0; i < farRefls.length; i++) {
+      var fr = farRefls[i];
+      var drift = Math.sin(t * 0.9 + i * 1.7) * 4;
+      drawBlob(c, fr.x + drift, fr.y + fr.ry * 0.55, fr.rx, fr.ry * 0.65, i + 4.1, 3, 0.14);
+      c.fillStyle = fr.col;
+      c.fill();
+    }
+    c.restore();
+
+    // Sunlit shallow-water glow center-right
+    var poolGlow = c.createRadialGradient(345, 700, 24, 345, 700, 265);
+    poolGlow.addColorStop(0, 'rgba(212, 255, 243, 0.44)');
+    poolGlow.addColorStop(0.6, 'rgba(145, 241, 209, 0.16)');
+    poolGlow.addColorStop(1, 'rgba(145, 241, 209, 0)');
+    c.fillStyle = poolGlow;
+    c.fillRect(0, 460, LW, LH - 460);
+  }
+
+  function drawPineTree(c, t, isReflection) {
+    var sway = Math.sin(t * 1.05) * 3.5;
+
+    c.save();
+    c.strokeStyle = isReflection ? '#553328' : '#713B2C';
+    c.lineCap = 'round';
+    c.lineWidth = 13;
+    c.beginPath();
+    c.moveTo(62, 535);
+    c.quadraticCurveTo(56, 420, 62 + sway * 0.3, 290);
+    c.stroke();
+
+    if (!isReflection) {
+      c.strokeStyle = '#94563E';
+      c.lineWidth = 4;
+      c.beginPath();
+      c.moveTo(66, 532);
+      c.quadraticCurveTo(61, 420, 66 + sway * 0.3, 296);
+      c.stroke();
+    }
+
+    c.strokeStyle = isReflection ? '#553328' : '#713B2C';
+    c.lineWidth = 7;
+    c.beginPath();
+    c.moveTo(60, 405);
+    c.quadraticCurveTo(94, 372, 118 + sway * 0.5, 336);
+    c.moveTo(58, 362);
+    c.quadraticCurveTo(34, 336, 20 + sway * 0.4, 308);
+    c.stroke();
+
+    for (var i = 0; i < TREE_PUFFS.length; i++) {
+      var pf = TREE_PUFFS[i];
+      var dx = sway * (0.45 + (320 - pf.y) / 240);
+      var dy = Math.cos(t * 0.85 + pf.seed) * 1.4;
+      drawBlob(c, pf.x + dx, pf.y + dy, pf.rx, pf.ry, pf.seed, 4, 0.13);
+      c.fillStyle = pf.col;
+      c.fill();
+    }
+    c.restore();
+  }
+
+  // Cozy 3/4-perspective wooden stilt laundry shed (《雨后洗衣店》)
+  function drawLaundryShed(c, t, isReflection) {
+    c.save();
+
+    // 1. Timber stilts standing in shallow water
+    var stilts = [
+      { x: 74, w: 11, yTop: 468, yBot: 554 },
+      { x: 126, w: 12, yTop: 464, yBot: 560 },
+      { x: 194, w: 13, yTop: 458, yBot: 562 },
+      { x: 238, w: 11, yTop: 454, yBot: 552 }
+    ];
+
+    // Cross bracing under deck
+    c.strokeStyle = '#5B2E21';
+    c.lineWidth = 5.5;
+    c.beginPath();
+    c.moveTo(80, 514);
+    c.lineTo(130, 476);
+    c.moveTo(132, 524);
+    c.lineTo(198, 474);
+    c.moveTo(198, 512);
+    c.lineTo(242, 470);
+    c.stroke();
+
+    for (var s = 0; s < stilts.length; s++) {
+      var st = stilts[s];
+      c.fillStyle = '#6B3728';
+      c.fillRect(st.x, st.yTop, st.w, st.yBot - st.yTop);
+      c.fillStyle = '#8E523B';
+      c.fillRect(st.x + st.w - 3, st.yTop, 3, st.yBot - st.yTop);
+      c.fillStyle = '#472117';
+      c.fillRect(st.x, st.yBot - 13, st.w, 13);
+    }
+
+    // 2. Wooden stilt deck platform (subtle 3/4 angle)
+    c.fillStyle = '#7C4432';
+    c.beginPath();
+    c.moveTo(56, 468);
+    c.lineTo(130, 460);
+    c.lineTo(256, 452);
+    c.lineTo(254, 469);
+    c.lineTo(130, 477);
+    c.lineTo(58, 482);
+    c.closePath();
+    c.fill();
+    c.fillStyle = '#53281C';
+    c.fillRect(58, 474, 196, 5);
+
+    // 3. 3/4 perspective cream lime-plaster walls:
+    // Left shaded side wall
+    c.fillStyle = '#E8D5B4';
+    c.beginPath();
+    c.moveTo(74, 344);
+    c.lineTo(130, 336);
+    c.lineTo(130, 466);
+    c.lineTo(74, 470);
+    c.closePath();
+    c.fill();
+
+    // Right sunlit main laundry facade (#FFF5E2)
+    c.fillStyle = '#FFF5E2';
+    c.beginPath();
+    c.moveTo(130, 336);
+    c.lineTo(222, 330);
+    c.lineTo(222, 460);
+    c.lineTo(130, 466);
+    c.closePath();
+    c.fill();
+
+    // Soft terracotta plaster base skirt (warm architectural echo)
+    c.fillStyle = '#E1885B';
+    c.fillRect(130, 444, 92, 16);
+    c.fillStyle = '#C97048';
+    c.fillRect(74, 452, 56, 14);
+
+    // Creeping emerald ivy vines clinging to left plaster corner
+    c.fillStyle = '#3B8455';
+    drawBlob(c, 82, 422, 12, 16, 1.3, 3, 0.22); c.fill();
+    drawBlob(c, 92, 438, 11, 13, 2.7, 3, 0.20); c.fill();
+    c.fillStyle = '#5CA965';
+    drawBlob(c, 84, 412, 8, 10, 4.1, 3, 0.22); c.fill();
+
+    // Cozy open laundry service window & stacked folded linens
+    c.fillStyle = '#4B362F';
+    c.beginPath();
+    c.roundRect(142, 358, 66, 46, [6, 6, 2, 2]);
+    c.fill();
+    // Warm sunlit amber interior glow
+    c.fillStyle = '#C6855A';
+    c.fillRect(146, 362, 58, 38);
+    c.fillStyle = '#E7B17D';
+    c.fillRect(148, 364, 34, 22);
+    // Freshly folded snow-white sheets on the window counter
+    c.fillStyle = '#FFFDF7';
+    c.fillRect(150, 386, 21, 7);
+    c.fillStyle = '#EFE8DA';
+    c.fillRect(149, 393, 23, 6);
+    c.fillStyle = '#FFFBF0';
+    c.fillRect(178, 385, 19, 13);
+    // Timber window sill & mullion
+    c.fillStyle = '#6D3A2B';
+    c.fillRect(139, 402, 72, 6);
+    c.fillRect(174, 358, 4, 46);
+
+    // Timber wall framing posts + upper beam projecting right to hold the clothesline!
+    c.fillStyle = '#6B3728';
+    c.fillRect(72, 342, 10, 128);
+    c.fillRect(126, 334, 11, 132);
+    c.fillRect(216, 328, 12, 134);
+    c.fillStyle = '#713B2C';
+    c.beginPath();
+    c.moveTo(64, 346);
+    c.lineTo(248, 336);
+    c.lineTo(248, 349);
+    c.lineTo(64, 358);
+    c.closePath();
+    c.fill();
+
+    // Small wooden porch linen table on left side with folded cream cloths
+    c.fillStyle = '#894D38';
+    c.fillRect(84, 424, 40, 6);
+    c.fillRect(88, 430, 5, 36);
+    c.fillRect(116, 430, 5, 36);
+    c.fillStyle = '#FFFDF6';
+    c.beginPath();
+    c.roundRect(87, 412, 19, 12, 4);
+    c.fill();
+    c.fillStyle = '#EFE6D4';
+    c.beginPath();
+    c.roundRect(106, 415, 16, 9, 4);
+    c.fill();
+
+    // Round stone/cast-iron laundry steam boiler on porch + gentle rising white steam
+    c.fillStyle = '#66737A';
+    c.beginPath();
+    c.roundRect(156, 418, 34, 38, [12, 12, 4, 4]);
+    c.fill();
+    c.fillStyle = '#8C9AA1';
+    c.beginPath();
+    c.ellipse(173, 422, 13, 5, 0, 0, Math.PI * 2);
+    c.fill();
+
+    if (!isReflection) {
+      for (var w = 0; w < 3; w++) {
+        var ph = (t * 0.42 + w * 0.33) % 1;
+        var sy = 412 - ph * 148;
+        var sx = 172 + Math.sin(ph * Math.PI * 2.5 + w * 1.8) * 14 + ph * 11;
+        var sr = 10 + ph * 22;
+        var sa = Math.sin(ph * Math.PI) * 0.36;
+        c.fillStyle = 'rgba(255, 253, 246, ' + sa.toFixed(3) + ')';
+        drawBlob(c, sx, sy, sr * 0.72, sr * 1.15, w * 2.3, 3, 0.16);
+        c.fill();
+      }
+    }
+
+    // 4. Angled cozy terracotta canvas porch awning supported by a slim wooden post!
+    c.strokeStyle = '#6B3728';
+    c.lineWidth = 4.5;
+    c.beginPath();
+    c.moveTo(240, 384);
+    c.lineTo(240, 456);
+    c.stroke();
+    c.fillStyle = '#E87B42';
+    c.beginPath();
+    c.moveTo(192, 346);
+    c.lineTo(256, 376);
+    c.lineTo(244, 392);
+    c.lineTo(186, 368);
+    c.closePath();
+    c.fill();
+    c.fillStyle = '#C4582B';
+    c.beginPath();
+    c.moveTo(186, 368);
+    c.lineTo(244, 392);
+    c.lineTo(242, 398);
+    c.lineTo(184, 374);
+    c.closePath();
+    c.fill();
+
+    // 5. Lush hand-painted terracotta tiled sloped roof (#D96A40) with organic wavy eaves!
+    c.fillStyle = '#A84426';
+    c.beginPath();
+    c.moveTo(46, 348);
+    c.lineTo(148, 278);
+    c.lineTo(256, 332);
+    c.lineTo(246, 346);
+    c.lineTo(54, 356);
+    c.closePath();
+    c.fill();
+
+    c.fillStyle = '#D96A40';
+    c.beginPath();
+    c.moveTo(44, 342);
+    c.quadraticCurveTo(96, 304, 148, 268);
+    c.quadraticCurveTo(204, 298, 260, 326);
+    c.lineTo(248, 338);
+    c.quadraticCurveTo(150, 344, 52, 349);
+    c.closePath();
+    c.fill();
+
+    // Sunlit orange-terracotta crest & hand-painted scalloped tile ridge
+    c.fillStyle = '#EE824C';
+    c.beginPath();
+    c.moveTo(78, 318);
+    c.lineTo(148, 268);
+    c.lineTo(234, 312);
+    c.lineTo(212, 320);
+    c.lineTo(148, 286);
+    c.lineTo(94, 324);
+    c.closePath();
+    c.fill();
+
+    // Tile course lines
+    c.strokeStyle = '#B44B2A';
+    c.lineWidth = 2.4;
+    for (var row = 0; row < 4; row++) {
+      var frac = 0.26 + row * 0.20;
+      var rx1 = lerp(146, 52, frac);
+      var ry1 = lerp(274, 342, frac);
+      var rx2 = lerp(150, 248, frac);
+      var ry2 = lerp(274, 332, frac);
+      c.beginPath();
+      c.moveTo(rx1, ry1);
+      c.quadraticCurveTo((rx1 + rx2) * 0.5, (ry1 + ry2) * 0.5 - 3, rx2, ry2);
+      c.stroke();
+    }
+
+    // Small raised wooden steam vent lantern on roof crest
+    c.fillStyle = '#F6E8CC';
+    c.fillRect(116, 250, 44, 34);
+    c.fillStyle = '#6B3728';
+    c.fillRect(114, 248, 6, 36);
+    c.fillRect(156, 248, 6, 36);
+    c.fillStyle = '#53342A';
+    c.fillRect(126, 258, 24, 14);
+    c.fillStyle = '#D96A40';
+    c.beginPath();
+    c.moveTo(104, 252);
+    c.lineTo(138, 228);
+    c.lineTo(174, 250);
+    c.closePath();
+    c.fill();
+    c.fillStyle = '#EE824C';
+    c.beginPath();
+    c.moveTo(114, 246);
+    c.lineTo(138, 228);
+    c.lineTo(162, 244);
+    c.closePath();
+    c.fill();
+
+    c.restore();
+  }
+
+  function drawShoreBank(c, t, isReflection) {
+    c.save();
+    drawBlob(c, 72, 539, 102, 24, 2.2, 4, 0.14);
+    c.fillStyle = '#58AE53';
+    c.fill();
+    drawBlob(c, 56, 532, 76, 17, 4.1, 3, 0.12);
+    c.fillStyle = '#78C864';
+    c.fill();
+
+    for (var i = 0; i < 5; i++) {
+      var st = SHORE_STONES[i];
+      drawBlob(c, st.x, st.y, st.rx, st.ry, i * 1.7 + 1, 3, 0.11);
+      c.fillStyle = st.col;
+      c.fill();
+      if (!isReflection) {
+        drawBlob(c, st.x - 3, st.y - 3, st.rx * 0.56, st.ry * 0.45, i + 3, 3, 0.08);
+        c.fillStyle = st.hi;
+        c.fill();
+      }
+    }
+
+    for (var g = 0; g < 6; g++) {
+      drawGrassTuft(c, GRASS_TUFTS[g], t, 1);
+    }
+    c.restore();
+  }
+
+  function drawGrassTuft(c, tuft, t, scaleH) {
+    var sway = Math.sin(t * 1.55 + tuft.x * 0.05) * 3.0;
+    c.save();
+    for (var k = 0; k < tuft.n; k++) {
+      var frac = (k / Math.max(1, tuft.n - 1)) - 0.5;
+      var bx = tuft.x + frac * 14;
+      var by = tuft.y;
+      var h = tuft.h * scaleH * (0.78 + 0.34 * Math.sin(k * 2.1 + tuft.x));
+      var tipX = bx + frac * 16 + sway;
+      var tipY = by - h;
+      c.fillStyle = k % 2 === 0 ? tuft.col : tuft.tip;
+      c.beginPath();
+      c.moveTo(bx - 2.6, by + 2);
+      c.quadraticCurveTo(bx + frac * 6 + sway * 0.4, by - h * 0.55, tipX, tipY);
+      c.quadraticCurveTo(bx + frac * 8 + sway * 0.4 + 3, by - h * 0.5, bx + 2.6, by + 2);
+      c.closePath();
+      c.fill();
+    }
+    c.restore();
+  }
+
+  function drawRightPost(c) {
+    c.save();
+    c.fillStyle = '#6B3728';
+    c.beginPath();
+    c.moveTo(498, 354);
+    c.lineTo(510, 356);
+    c.lineTo(506, 558);
+    c.lineTo(492, 556);
+    c.closePath();
+    c.fill();
+    c.fillStyle = '#90543C';
+    c.beginPath();
+    c.moveTo(506, 356);
+    c.lineTo(510, 356);
+    c.lineTo(506, 558);
+    c.lineTo(502, 558);
+    c.closePath();
+    c.fill();
+    c.fillStyle = '#55281C';
+    c.fillRect(489, 366, 28, 6);
+    c.fillStyle = '#472117';
+    c.fillRect(492, 542, 14, 16);
+    c.restore();
+  }
+
+  function ropeY(x, t) {
+    var u = clamp((x - 244) / (498 - 244), 0, 1);
+    var baseLine = lerp(346, 369, u);
+    var sag = 34 * (4 * u * (1 - u));
+    var breeze = Math.sin(t * 1.45) * 1.8 * Math.sin(u * Math.PI);
+    return baseLine + sag + breeze;
+  }
+
+  // Draw clothesline, clothespins, small towel, and HERO SNOW-WHITE SHIRT
+  // mode: 'real' | 'refl-white' | 'mask'
+  function drawClotheslineAndShirt(c, t, mode) {
+    var isMask = (mode === 'mask');
+    var isRefl = (mode === 'refl-white');
+    var breeze = Math.sin(t * 1.35) * 4.8 + Math.sin(t * 2.4 + 0.8) * 1.6;
+
+    var snap1 = Math.exp(-Math.pow((t - T_DROP1_START) / 0.14, 2)) * 4.2;
+    var snap2 = Math.exp(-Math.pow((t - T_DROP2_START) / 0.12, 2)) * 2.6;
+    var pinBounce = snap1 + snap2;
+
+    c.save();
+
+    if (!isMask) {
+      c.strokeStyle = isRefl ? '#584437' : '#5E3829';
+      c.lineWidth = 2.6;
+      c.beginPath();
+      for (var rx = 244; rx <= 498; rx += 8) {
+        var ry = ropeY(rx, t);
+        if (rx === 244) c.moveTo(rx, ry);
+        else c.lineTo(rx, ry);
+      }
+      c.stroke();
+
+      // Small folded cream hand-towel further right
+      var tx = 456;
+      var ty = ropeY(tx, t);
+      var tSway = breeze * 0.55;
+      c.fillStyle = isRefl ? '#EFFCF8' : '#FCF7EA';
+      c.beginPath();
+      c.moveTo(tx - 16, ty + 2);
+      c.lineTo(tx + 16, ty + 3);
+      c.quadraticCurveTo(tx + 18 + tSway * 0.5, ty + 26, tx + 15 + tSway, ty + 48);
+      c.quadraticCurveTo(tx + tSway * 0.8, ty + 51, tx - 17 + tSway, ty + 47);
+      c.quadraticCurveTo(tx - 18 + tSway * 0.4, ty + 24, tx - 16, ty + 2);
+      c.closePath();
+      c.fill();
+      c.fillStyle = isRefl ? '#D6EFE9' : '#EAE0CE';
+      c.fillRect(tx - 15 + tSway * 0.7, ty + 38, 30, 4);
+      drawWoodenPin(c, tx, ty - 2, 0, isRefl);
+
+      // Spare wooden clothespins
+      drawWoodenPin(c, 276, ropeY(276, t) - 2, -0.08, isRefl);
+      drawWoodenPin(c, 412, ropeY(412, t) - 2, 0.12, isRefl);
+    }
+
+    // HERO SNOW-WHITE SHIRT (clearly articulated torso + collar + TWO DISTINCT SLEEVES!)
+    var sx = 348;
+    var leftPinX = 322;
+    var rightPinX = 374;
+    var leftPinY = ropeY(leftPinX, t);
+    var rightPinY = ropeY(rightPinX, t) - pinBounce;
+    var shoulderY = (leftPinY + rightPinY) * 0.5;
+
+    var hemSway = breeze * 1.1;
+    var sleeveLFlutter = breeze * 1.3 + Math.sin(t * 2.1) * 2.2;
+    var sleeveRFlutter = breeze * 1.2 + Math.cos(t * 1.9 + 0.5) * 2.2;
+
+    function traceShirtSilhouette() {
+      c.beginPath();
+      c.moveTo(sx - 12, shoulderY + 3);
+      c.lineTo(leftPinX - 6, leftPinY + 1);
+      // Left outstretched sleeve
+      c.quadraticCurveTo(sx - 58, shoulderY + 21, sx - 78 + sleeveLFlutter * 0.5, shoulderY + 62);
+      c.lineTo(sx - 55 + sleeveLFlutter * 0.65, shoulderY + 73);
+      c.quadraticCurveTo(sx - 41 + sleeveLFlutter * 0.25, shoulderY + 46, sx - 32 + hemSway * 0.3, shoulderY + 39);
+      // Left torso & curved hem
+      c.quadraticCurveTo(sx - 35 + hemSway * 0.65, shoulderY + 74, sx - 34 + hemSway, shoulderY + 109);
+      c.quadraticCurveTo(sx - 12 + hemSway * 1.05, shoulderY + 116, sx + 2 + hemSway * 0.95, shoulderY + 113);
+      c.quadraticCurveTo(sx + 18 + hemSway * 1.02, shoulderY + 116, sx + 35 + hemSway, shoulderY + 108);
+      // Right torso & outstretched sleeve
+      c.quadraticCurveTo(sx + 35 + hemSway * 0.55, shoulderY + 72, sx + 32 + hemSway * 0.25, shoulderY + 39);
+      c.quadraticCurveTo(sx + 43 + sleeveRFlutter * 0.3, shoulderY + 47, sx + 57 + sleeveRFlutter * 0.65, shoulderY + 73);
+      c.lineTo(sx + 80 + sleeveRFlutter * 0.5, shoulderY + 61);
+      c.quadraticCurveTo(sx + 58, shoulderY + 20, rightPinX + 6, rightPinY + 1);
+      c.lineTo(sx + 12, shoulderY + 3);
+      c.closePath();
+    }
+
+    if (isMask) {
+      traceShirtSilhouette();
+      c.fillStyle = '#FFFFFF';
+      c.fill();
+      c.restore();
+      return;
+    }
+
+    // Pure snow-white fabric (ALWAYS untouched crisp white on shore!)
+    traceShirtSilhouette();
+    c.fillStyle = isRefl ? '#F2FFFB' : '#FFFDF9';
+    c.fill();
+
+    c.save();
+    traceShirtSilhouette();
+    c.clip();
+
+    // Soft cool cloth drape shading
+    c.fillStyle = isRefl ? 'rgba(176, 224, 214, 0.38)' : 'rgba(222, 232, 238, 0.44)';
+    c.beginPath();
+    c.moveTo(sx - 35, shoulderY + 10);
+    c.quadraticCurveTo(sx - 16 + hemSway * 0.5, shoulderY + 58, sx - 20 + hemSway, shoulderY + 115);
+    c.lineTo(sx - 44 + hemSway, shoulderY + 115);
+    c.closePath();
+    c.fill();
+
+    c.fillStyle = isRefl ? 'rgba(190, 230, 222, 0.32)' : 'rgba(236, 228, 214, 0.46)';
+    c.beginPath();
+    c.moveTo(sx + 10, shoulderY + 14);
+    c.quadraticCurveTo(sx + 18 + hemSway * 0.6, shoulderY + 62, sx + 14 + hemSway, shoulderY + 114);
+    c.lineTo(sx + 28 + hemSway, shoulderY + 114);
+    c.quadraticCurveTo(sx + 26 + hemSway * 0.5, shoulderY + 58, sx + 22, shoulderY + 14);
+    c.closePath();
+    c.fill();
+
+    // Crisp sleeve cuff creases
+    c.strokeStyle = isRefl ? 'rgba(148, 204, 194, 0.55)' : 'rgba(202, 196, 186, 0.62)';
+    c.lineWidth = 2.4;
+    c.beginPath();
+    c.moveTo(sx - 73 + sleeveLFlutter * 0.52, shoulderY + 53);
+    c.lineTo(sx - 51 + sleeveLFlutter * 0.62, shoulderY + 64);
+    c.moveTo(sx + 75 + sleeveRFlutter * 0.52, shoulderY + 52);
+    c.lineTo(sx + 53 + sleeveRFlutter * 0.62, shoulderY + 63);
+    c.stroke();
+
+    // Button placket & tiny buttons
+    c.strokeStyle = isRefl ? 'rgba(162, 210, 202, 0.50)' : 'rgba(210, 202, 190, 0.70)';
+    c.lineWidth = 2;
+    c.beginPath();
+    c.moveTo(sx + 1, shoulderY + 14);
+    c.quadraticCurveTo(sx + 1 + hemSway * 0.5, shoulderY + 64, sx + 2 + hemSway * 0.95, shoulderY + 111);
+    c.stroke();
+
+    for (var b = 0; b < 4; b++) {
+      var bf = (b + 1) / 5.2;
+      c.fillStyle = isRefl ? 'rgba(150, 196, 188, 0.55)' : 'rgba(194, 184, 170, 0.75)';
+      c.beginPath();
+      c.arc(sx + 1 + hemSway * bf, shoulderY + 20 + bf * 86, 1.9, 0, Math.PI * 2);
+      c.fill();
+    }
+
+    // Folded shirt collar
+    c.fillStyle = isRefl ? '#E0F7F1' : '#F3EDE0';
+    c.beginPath();
+    c.moveTo(sx - 13, shoulderY + 2);
+    c.lineTo(sx - 18, shoulderY + 18);
+    c.lineTo(sx - 2, shoulderY + 14);
+    c.closePath();
+    c.fill();
+    c.beginPath();
+    c.moveTo(sx + 13, shoulderY + 2);
+    c.lineTo(sx + 18, shoulderY + 18);
+    c.lineTo(sx + 2, shoulderY + 14);
+    c.closePath();
+    c.fill();
+
+    c.restore();
+
+    traceShirtSilhouette();
+    c.strokeStyle = isRefl ? 'rgba(116, 186, 174, 0.42)' : 'rgba(172, 160, 146, 0.45)';
+    c.lineWidth = 1.8;
+    c.stroke();
+
+    drawWoodenPin(c, leftPinX, leftPinY - 2, -0.05, isRefl);
+    drawWoodenPin(c, rightPinX, rightPinY - 2, 0.06, isRefl);
+
+    if (!isRefl && hoverPin) {
+      c.save();
+      c.strokeStyle = 'rgba(34, 76, 166, 0.48)';
+      c.lineWidth = 2.2;
+      c.beginPath();
+      c.arc(rightPinX, rightPinY + 4, 17, 0, Math.PI * 2);
+      c.stroke();
+      c.restore();
+    }
+
+    c.restore();
+  }
+
+  function drawWoodenPin(c, x, y, rot, isRefl) {
+    c.save();
+    c.translate(x, y);
+    c.rotate(rot);
+    c.fillStyle = isRefl ? '#7B5439' : '#A96B3D';
+    c.beginPath();
+    c.roundRect(-4.2, -11, 8.4, 21, 2.2);
+    c.fill();
+    c.fillStyle = isRefl ? '#5D3C27' : '#734224';
+    c.fillRect(-1.2, -9, 2.4, 18);
+    c.fillStyle = isRefl ? '#9D7354' : '#D1935A';
+    c.fillRect(1.5, -10, 2.1, 19);
+    c.restore();
+  }
+
+  // Draw swelling / falling indigo pigment droplets (falls from right clothespin at x = 374)
+  function drawIndigoDroplets(c, t) {
+    var pinX = 374;
+    var pinTipY = ropeY(pinX, t) + 10;
+    var impactY = 640;
+
+    // 1. Swelling indigo pigment bead on clothespin tip
+    if (t >= T_SWELL_START && t < T_DROP1_START) {
+      var u = smoothstep(T_SWELL_START, T_DROP1_START, t);
+      var r = lerp(1.6, 6.4, u);
+      drawTeardrop(c, pinX, pinTipY + u * 7.5, r, 1.35 + u * 0.45, 0.96);
+    }
+
+    // 2. Primary indigo droplet falling to water surface (T_DROP1_START .. T_DROP1_HIT)
+    if (t >= T_DROP1_START && t <= T_DROP1_HIT) {
+      var p1 = (t - T_DROP1_START) / (T_DROP1_HIT - T_DROP1_START);
+      var dy1 = lerp(pinTipY + 7, impactY, easeInQuad(p1));
+      c.save();
+      c.strokeStyle = 'rgba(28, 66, 156, 0.30)';
+      c.lineWidth = 2.4;
+      c.beginPath();
+      c.moveTo(pinX, Math.max(pinTipY + 6, dy1 - 28));
+      c.lineTo(pinX, dy1 - 6);
+      c.stroke();
+      c.restore();
+      drawTeardrop(c, pinX, dy1, 6.5, 1.55 + p1 * 1.05, 0.99);
+    }
+
+    // 3. Secondary glistening indigo droplet (at t = 6.0s, p2 = 0.725 -> dy2 ≈ 575, right in the open mint gap!)
+    if (t >= T_DROP1_HIT - 0.12 && t < T_DROP2_START) {
+      var u2 = smoothstep(T_DROP1_HIT - 0.12, T_DROP2_START, t);
+      drawTeardrop(c, pinX, pinTipY + u2 * 5.5, lerp(1.6, 5.4, u2), 1.35, 0.94);
+    }
+    if (t >= T_DROP2_START && t <= T_DROP2_HIT) {
+      var p2 = (t - T_DROP2_START) / (T_DROP2_HIT - T_DROP2_START);
+      var dy2 = lerp(pinTipY + 6, impactY + 6, easeInQuad(p2));
+      c.save();
+      c.strokeStyle = 'rgba(28, 66, 156, 0.34)';
+      c.lineWidth = 2.2;
+      c.beginPath();
+      c.moveTo(pinX, Math.max(pinTipY + 6, dy2 - 30));
+      c.lineTo(pinX, dy2 - 6);
+      c.stroke();
+      c.restore();
+      drawTeardrop(c, pinX, dy2, 6.2, 1.55 + p2 * 0.95, 0.99);
+    }
+
+    drawSplashCrown(c, pinX, impactY, t - T_DROP1_HIT, 1.05);
+    drawSplashCrown(c, pinX, impactY + 6, t - T_DROP2_HIT, 0.85);
+  }
+
+  function drawTeardrop(c, x, y, r, stretch, alpha) {
+    c.save();
+    c.globalAlpha = alpha;
+    c.beginPath();
+    c.moveTo(x, y - r * stretch * 1.45);
+    c.bezierCurveTo(
+      x + r * 0.88, y - r * 0.38,
+      x + r * 1.06, y + r * 0.56,
+      x, y + r
+    );
+    c.bezierCurveTo(
+      x - r * 1.06, y + r * 0.56,
+      x - r * 0.88, y - r * 0.38,
+      x, y - r * stretch * 1.45
+    );
+    c.closePath();
+    var grad = c.createRadialGradient(x - r * 0.25, y + r * 0.1, r * 0.1, x, y, r * 1.45);
+    grad.addColorStop(0, '#4E82E6');
+    grad.addColorStop(0.48, '#1B409B');
+    grad.addColorStop(1, '#0C1E52');
+    c.fillStyle = grad;
+    c.fill();
+
+    c.fillStyle = 'rgba(238, 250, 255, 0.88)';
+    c.beginPath();
+    c.arc(x - r * 0.28, y + r * 0.18, r * 0.25, 0, Math.PI * 2);
+    c.fill();
+    c.restore();
+  }
+
+  function drawSplashCrown(c, x, y, dt, scale) {
+    if (dt < 0 || dt > 0.65) return;
+    var u = dt / 0.65;
+    var alpha = (1 - u) * 0.9;
+    c.save();
+    c.globalAlpha = alpha;
+    for (var i = -2; i <= 2; i++) {
+      var ang = -Math.PI * 0.5 + i * 0.42;
+      var dist = (13 + easeOutCubic(u) * 28) * scale;
+      var bx = x + Math.cos(ang) * dist * 1.15;
+      var by = y + Math.sin(ang) * dist * 0.65 + u * u * 18;
+      var br = (3.6 - Math.abs(i) * 0.45) * (1 - u * 0.52) * scale;
+      c.fillStyle = i % 2 === 0 ? '#1E4BA6' : '#E6FFF8';
+      c.beginPath();
+      c.arc(bx, by, Math.max(1.1, br), 0, Math.PI * 2);
+      c.fill();
+    }
+    c.restore();
+  }
+
+  function getDyeState(t) {
+    var washOut = smoothstep(T_WASH_START, DURATION, t);
+    // At t = 6.0s: ~42% spread -> torso & right sleeve rich indigo while left sleeve is still snow-white!
+    // At t = 10.8s: spread = 1.0 -> entire reflected shirt + BOTH sleeves deeply dyed Prussian indigo!
+    var p1 = smoothstep(T_DROP1_HIT, 8.9, t);
+    var p2 = smoothstep(T_DROP2_HIT, 9.5, t);
+    var spread = clamp(p1 * 0.62 + p2 * 0.42, 0, 1);
+    var opacity = clamp(smoothstep(T_DROP1_HIT, T_DROP1_HIT + 0.50, t), 0, 1) * (1 - washOut);
+    return {
+      spread: spread,
+      opacity: opacity,
+      washOut: washOut
+    };
+  }
+
+  // Render complete mirrored reflection + deep Prussian-indigo watercolor dyeing ONLY inside the reflected shirt
+  function renderReflectionLayer(t) {
+    rctx.clearRect(0, 0, PW, PH);
+
+    // 1. Full inverted world reflection (shed, pine tree, shore, post, clothesline, WHITE shirt)
+    rctx.save();
+    rctx.scale(PS, PS);
+    rctx.beginPath();
+    rctx.rect(0, WATERLINE_Y - 6, LW, LH - WATERLINE_Y + 6);
+    rctx.clip();
+
+    rctx.translate(0, WATERLINE_Y * 2);
+    rctx.scale(1, -0.94);
+
+    drawPineTree(rctx, t, true);
+    drawLaundryShed(rctx, t, true);
+    drawShoreBank(rctx, t, true);
+    drawRightPost(rctx);
+    drawClotheslineAndShirt(rctx, t, 'refl-white');
+    rctx.restore();
+
+    // 2. Watercolor indigo dye ONLY inside the underwater reflected shirt silhouette!
+    var dye = getDyeState(t);
+    if (dye.opacity > 0.005) {
+      // Build exact reflected shirt silhouette mask on shirtMaskCanvas
+      smctx.clearRect(0, 0, PW, PH);
+      smctx.save();
+      smctx.scale(PS, PS);
+      smctx.translate(0, WATERLINE_Y * 2);
+      smctx.scale(1, -0.94);
+      drawClotheslineAndShirt(smctx, t, 'mask');
+      smctx.restore();
+
+      // Mirrored shirt bounds in logical space:
+      // Real shirt y = 368..486 -> mirrored y' = 1096 - 0.94*y = 639 (top hem) .. 750 (bottom shoulders)!
+      // Impact origin right near top-right chest of reflected shirt:
+      var ix = 374;
+      var iy = 642;
+      var maxRad = 188;
+      var curRad = 16 + easeOutCubic(dye.spread) * maxRad;
+
+      // Paint rich multi-tone watercolor indigo clipped cleanly inside BOTH the shirt silhouette AND expanding dye front!
+      // CRITICAL: Use 'source-in' ONCE for base wash, then 'source-atop' for all internal pigment clouds so the mask is NEVER erased!
+      smctx.save();
+      smctx.scale(PS, PS);
+
+      smctx.beginPath();
+      var frontSteps = 40;
+      for (var fi = 0; fi <= frontSteps; fi++) {
+        var fang = (fi / frontSteps) * Math.PI * 2;
+        var horizBias = 1 + 0.22 * Math.abs(Math.cos(fang));
+        var lobe = 1 +
+          0.13 * Math.sin(fang * 4 + t * 0.42) +
+          0.07 * Math.cos(fang * 7 - t * 0.32);
+        var rad = curRad * horizBias * lobe;
+        var fx = ix + Math.cos(fang) * rad;
+        var fy = iy + Math.sin(fang) * rad * 0.94;
+        if (fi === 0) smctx.moveTo(fx, fy);
+        else smctx.lineTo(fx, fy);
+      }
+      smctx.closePath();
+      smctx.clip();
+
+      // Base deep Prussian / Ultramarine watercolor indigo fill ('source-in' keeps exact shirt silhouette!)
+      smctx.globalCompositeOperation = 'source-in';
+      var indGrad = smctx.createRadialGradient(ix - 10, iy + 28, 10, ix - 16, iy + 52, curRad * 1.15);
+      indGrad.addColorStop(0.0, '#102562');
+      indGrad.addColorStop(0.38, '#1B4096');
+      indGrad.addColorStop(0.74, '#2A5BBC');
+      indGrad.addColorStop(0.92, '#173784'); // dark capillary wet-edge pigment ring!
+      indGrad.addColorStop(1.0, 'rgba(38, 86, 176, 0.78)');
+      smctx.fillStyle = indGrad;
+      smctx.fillRect(230, 600, 240, 190);
+
+      // Switch to 'source-atop' for rich watercolor granulation & deep cuff/sleeve pigment pooling!
+      smctx.globalCompositeOperation = 'source-atop';
+
+      // Deep indigo pigment heart & wet-edge sleeve accents
+      smctx.globalAlpha = 0.56;
+      drawBlob(smctx, 348, 694, 48, 40, 1.8, 4, 0.16);
+      smctx.fillStyle = '#0D1F54';
+      smctx.fill();
+
+      // Left reflected sleeve cuff deep indigo bloom (unmistakably readable!)
+      drawBlob(smctx, 286, 686, 30, 22, 3.2, 3, 0.14);
+      smctx.fillStyle = '#15347E';
+      smctx.fill();
+
+      // Right reflected sleeve cuff deep indigo bloom
+      drawBlob(smctx, 410, 686, 30, 22, 4.9, 3, 0.14);
+      smctx.fillStyle = '#122E74';
+      smctx.fill();
+
+      // Subtle luminous cerulean watercolor highlights along cloth folds inside the indigo reflection
+      smctx.globalAlpha = 0.34;
+      drawBlob(smctx, 356, 672, 22, 34, 2.5, 3, 0.14);
+      smctx.fillStyle = '#4F88E0';
+      smctx.fill();
+      drawBlob(smctx, 326, 718, 24, 18, 5.1, 3, 0.15);
+      smctx.fillStyle = '#4078D2';
+      smctx.fill();
+
+      smctx.restore();
+
+      // Composite the deeply dyed indigo shirt reflection directly over the white shirt reflection!
+      rctx.save();
+      rctx.globalAlpha = clamp(dye.opacity * 0.98, 0, 0.98);
+      rctx.drawImage(shirtMaskCanvas, 0, 0);
+      rctx.restore();
+
+      // Delicate feathery watercolor indigo bleed tendrils drifting slightly outward along horizontal water ripples
+      rctx.save();
+      rctx.scale(PS, PS);
+      rctx.globalAlpha = clamp(dye.opacity * dye.spread * 0.48, 0, 0.48);
+      var tendrils = [
+        { x: 374, y: 644, w: 68 + dye.spread * 78, h: 10, bend: 4, col: '#1E4A9F', s: 1.2 },
+        { x: 320, y: 678, w: 60 + dye.spread * 86, h: 11, bend: -5, col: '#285AB8', s: 2.7 },
+        { x: 386, y: 710, w: 58 + dye.spread * 88, h: 11, bend: 5, col: '#1C4498', s: 4.1 },
+        { x: 336, y: 740, w: 52 + dye.spread * 74, h: 10, bend: -4, col: '#2A59B2', s: 5.5 }
+      ];
+      for (var ti = 0; ti < tendrils.length; ti++) {
+        var td = tendrils[ti];
+        var driftX = Math.sin(t * 0.8 + td.s) * 9 + dye.washOut * 44;
+        drawCurvedRibbon(rctx, td.x + driftX, td.y, td.w, td.h, td.bend, td.col);
+      }
+      rctx.restore();
+    }
+  }
+
+  function drawRippledReflection(c, t) {
+    renderReflectionLayer(t);
+
+    var dt1 = t - T_DROP1_HIT;
+    var dt2 = t - T_DROP2_HIT;
+    var impactX = 370;
+    var impactY = 640;
+
+    c.save();
+    var startRow = Math.floor((WATERLINE_Y - 4) * PS);
+    var endRow = Math.floor(815 * PS);
+    var stripH = 2;
+
+    for (var py = startRow; py < endRow; py += stripH) {
+      var ly = py / PS;
+      var depth = clamp((ly - WATERLINE_Y) / 245, 0, 1);
+
+      // Gentle restrained horizontal water ripple offset (keeps both reflected shirt sleeves super legible!)
+      var waveX =
+        Math.sin(ly * 0.09 - t * 2.1) * (1.7 + depth * 2.1) +
+        Math.sin(ly * 0.17 + t * 1.45) * (0.85 + depth * 1.0);
+
+      if (dt1 > 0 && dt1 < 4.5) {
+        var dist1 = Math.abs(ly - impactY);
+        var ringR1 = dt1 * 62;
+        var env1 = Math.exp(-Math.pow((dist1 - ringR1 * 0.55) / 28, 2)) * Math.exp(-dt1 * 0.68);
+        waveX += Math.sin((dist1 - ringR1 * 0.55) * 0.24) * env1 * 7.2;
+      }
+      if (dt2 > 0 && dt2 < 3.6) {
+        var dist2 = Math.abs(ly - impactY);
+        var ringR2 = dt2 * 56;
+        var env2 = Math.exp(-Math.pow((dist2 - ringR2 * 0.55) / 24, 2)) * Math.exp(-dt2 * 0.82);
+        waveX += Math.sin((dist2 - ringR2 * 0.55) * 0.26) * env2 * 5.0;
+      }
+
+      var alpha = lerp(0.86, 0.58, depth * depth);
+      c.globalAlpha = alpha;
+      c.drawImage(
+        reflCanvas,
+        0, py, PW, stripH,
+        waveX, ly, LW, stripH / PS
+      );
+    }
+    c.restore();
+
+    // Soft broad curved painterly water-ripple ribbons & 5 stilt-breaking horizontal patches
+    c.save();
+    for (var sb = 0; sb < STILT_BREAKERS.length; sb++) {
+      var br = STILT_BREAKERS[sb];
+      var bx = br.x + Math.sin(t * 1.2 + br.ph) * 8;
+      drawCurvedRibbon(c, bx, br.y, br.w, br.h, br.bend, br.col);
+    }
+
+    for (var ri = 0; ri < WATER_RIBBONS.length; ri++) {
+      var rb = WATER_RIBBONS[ri];
+      var rx = rb.x + Math.sin(t * rb.spd + rb.ph) * 14;
+      var ry = rb.y + Math.cos(t * rb.spd * 0.7 + rb.ph) * 2.2;
+      var col = rb.type === 'light'
+        ? 'rgba(210, 255, 242, 0.46)'
+        : 'rgba(84, 204, 176, 0.34)';
+      drawCurvedRibbon(c, rx, ry, rb.w, rb.h, rb.bend, col);
+    }
+    c.restore();
+
+    drawDropRippleRings(c, impactX, impactY, dt1, 1.05);
+    drawDropRippleRings(c, impactX, impactY + 6, dt2, 0.78);
+  }
+
+  function drawDropRippleRings(c, cx, cy, dt, scale) {
+    if (dt < 0 || dt > 5.4) return;
+    c.save();
+    for (var k = 0; k < 3; k++) {
+      var localDt = dt - k * 0.22;
+      if (localDt <= 0) continue;
+      var prog = localDt / 4.6;
+      if (prog >= 1) continue;
+      var rx = (15 + easeOutCubic(prog) * 190) * scale;
+      var ry = rx * 0.36;
+      var fade = Math.pow(1 - prog, 1.38);
+
+      // Vivid Prussian-indigo tinted ripple trough ring
+      c.strokeStyle = 'rgba(26, 62, 148, ' + (fade * (k === 0 ? 0.64 : 0.38)).toFixed(3) + ')';
+      c.lineWidth = (4.4 - k * 0.8) * (1 - prog * 0.32);
+      c.beginPath();
+      c.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
+      c.stroke();
+
+      // Sunlit seafoam crest ring
+      c.strokeStyle = 'rgba(228, 255, 248, ' + (fade * (k === 0 ? 0.76 : 0.48)).toFixed(3) + ')';
+      c.lineWidth = (2.8 - k * 0.45);
+      c.beginPath();
+      c.ellipse(cx, cy, rx + 3.4, ry + 1.5, 0, 0, Math.PI * 2);
+      c.stroke();
+    }
+    c.restore();
+  }
+
+  // Foreground dark chestnut empty wooden washtub ("深栗褐近景空木盆", #713B2C bottom-left anchor)
+  function drawForegroundWashtub(c, t) {
+    var dt1 = t - T_DROP1_HIT;
+    var dt2 = t - T_DROP2_HIT;
+    var knock = 0;
+    if (dt1 > 0.14 && dt1 < 2.2) {
+      knock += Math.sin((dt1 - 0.14) * 8.5) * Math.exp(-(dt1 - 0.14) * 2.1) * 3.4;
+    }
+    if (dt2 > 0.14 && dt2 < 1.8) {
+      knock += Math.sin((dt2 - 0.14) * 9.5) * Math.exp(-(dt2 - 0.14) * 2.5) * 2.0;
+    }
+
+    var cx = 148 + Math.sin(t * 0.75) * 3.5;
+    var cy = 824 + Math.sin(t * 1.25 + 0.6) * 3.2 + knock * 0.5;
+    var rot = -0.055 + Math.sin(t * 1.05 + 1.2) * 0.022 + knock * 0.008;
+
+    c.save();
+    c.translate(cx, cy);
+    c.rotate(rot);
+
+    // Soft painterly reflection & water shadow beneath tub (organic blob, no stiff double-ring!)
+    c.save();
+    c.globalAlpha = 0.42;
+    drawBlob(c, 6, 48, 82, 26, 1.4, 3, 0.14);
+    c.fillStyle = '#3B645A';
+    c.fill();
+    drawBlob(c, -2, 34, 72, 18, 3.2, 3, 0.11);
+    c.fillStyle = '#4B281E';
+    c.fill();
+    c.restore();
+
+    // Soft luminous seafoam kiss-ripple hugging front base
+    drawCurvedRibbon(c, 4, 42, 152, 6, -8, 'rgba(218, 255, 245, 0.58)');
+
+    // Conical wooden stave body (#713B2C)
+    c.beginPath();
+    c.moveTo(-88, -24);
+    c.lineTo(-70, 34);
+    c.quadraticCurveTo(0, 56, 70, 34);
+    c.lineTo(88, -24);
+    c.closePath();
+    var bodyGrad = c.createLinearGradient(-88, 0, 88, 0);
+    bodyGrad.addColorStop(0.0, '#4B2217');
+    bodyGrad.addColorStop(0.28, '#6B3627');
+    bodyGrad.addColorStop(0.66, '#7E4432');
+    bodyGrad.addColorStop(1.0, '#592A1E');
+    c.fillStyle = bodyGrad;
+    c.fill();
+
+    // Vertical wooden stave seams
+    c.strokeStyle = 'rgba(40, 16, 10, 0.55)';
+    c.lineWidth = 2.0;
+    for (var st = -3; st <= 3; st++) {
+      var topX = st * 22;
+      var botX = st * 17.5;
+      c.beginPath();
+      c.moveTo(topX, -14);
+      c.lineTo(botX, 42 - Math.abs(st) * 2.2);
+      c.stroke();
+    }
+
+    // Two dark iron/bamboo hoops
+    c.strokeStyle = '#3B2723';
+    c.lineWidth = 4.6;
+    c.beginPath();
+    c.moveTo(-84, -4);
+    c.quadraticCurveTo(0, 22, 84, -4);
+    c.stroke();
+    c.beginPath();
+    c.moveTo(-75, 22);
+    c.quadraticCurveTo(0, 46, 75, 22);
+    c.stroke();
+    c.strokeStyle = 'rgba(182, 138, 112, 0.45)';
+    c.lineWidth = 1.6;
+    c.beginPath();
+    c.moveTo(-50, 7);
+    c.quadraticCurveTo(10, 20, 66, 2);
+    c.stroke();
+
+    // Thick wooden rim + deep empty hollow interior
+    c.fillStyle = '#945740';
+    c.beginPath();
+    c.ellipse(0, -24, 88, 30, 0, 0, Math.PI * 2);
+    c.fill();
+
+    c.fillStyle = '#3E1C14';
+    c.beginPath();
+    c.ellipse(0, -23, 76, 23, 0, 0, Math.PI * 2);
+    c.fill();
+
+    c.save();
+    c.beginPath();
+    c.ellipse(0, -23, 76, 23, 0, 0, Math.PI * 2);
+    c.clip();
+    var inGrad = c.createLinearGradient(0, -48, 0, 4);
+    inGrad.addColorStop(0.0, '#713D2D');
+    inGrad.addColorStop(0.55, '#52261C');
+    inGrad.addColorStop(1.0, '#36160F');
+    c.fillStyle = inGrad;
+    c.fillRect(-80, -50, 160, 60);
+
+    c.strokeStyle = 'rgba(38, 15, 10, 0.5)';
+    c.lineWidth = 1.8;
+    for (var ist = -3; ist <= 3; ist++) {
+      c.beginPath();
+      c.moveTo(ist * 21, -46);
+      c.lineTo(ist * 18, -8);
+      c.stroke();
+    }
+    // Empty flat wooden bottom planks
+    c.fillStyle = '#4B2319';
+    c.beginPath();
+    c.ellipse(0, -8, 62, 16, 0, 0, Math.PI * 2);
+    c.fill();
+    c.strokeStyle = 'rgba(32, 12, 8, 0.55)';
+    c.lineWidth = 1.5;
+    c.beginPath();
+    c.moveTo(-54, -10);
+    c.lineTo(54, -10);
+    c.moveTo(-58, -3);
+    c.lineTo(58, -3);
+    c.stroke();
+    c.restore();
+
+    // Side lug handles
+    c.fillStyle = '#733D2D';
+    c.beginPath();
+    c.roundRect(-94, -36, 12, 18, 4);
+    c.roundRect(82, -36, 12, 18, 4);
+    c.fill();
+    c.fillStyle = '#9B5E46';
+    c.fillRect(-92, -35, 8, 4);
+    c.fillRect(84, -35, 8, 4);
+
+    c.restore();
+  }
+
+  function drawForegroundReeds(c, t) {
+    c.save();
+    for (var i = 5; i < SHORE_STONES.length; i++) {
+      var st = SHORE_STONES[i];
+      c.fillStyle = 'rgba(42, 114, 98, 0.35)';
+      drawBlob(c, st.x + 2, st.y + 8, st.rx * 1.05, st.ry * 0.72, i + 7, 3, 0.1);
+      c.fill();
+      drawBlob(c, st.x, st.y, st.rx, st.ry, i * 1.9, 3, 0.11);
+      c.fillStyle = st.col;
+      c.fill();
+      drawBlob(c, st.x - 3, st.y - 3, st.rx * 0.55, st.ry * 0.45, i + 2, 3, 0.08);
+      c.fillStyle = st.hi;
+      c.fill();
+    }
+
+    for (var g = 6; g < GRASS_TUFTS.length; g++) {
+      var rf = GRASS_TUFTS[g];
+      c.save();
+      c.translate(0, rf.y * 2 + 2);
+      c.scale(1, -0.55);
+      c.globalAlpha = 0.32;
+      drawGrassTuft(c, rf, t, 1);
+      c.restore();
+      drawGrassTuft(c, rf, t, 1);
+    }
+    c.restore();
+  }
+
+  // O(1) Summed-Area-Table 4-Quadrant Kuwahara Watercolor Filter (R = 3 on 360 x 640) + Wet-Edge Pooling
+  function applyKuwaharaWatercolor() {
+    var src = pctx.getImageData(0, 0, PW, PH).data;
+    var dst = kuwOut.data;
+    var w = PW;
+    var h = PH;
+    var st = STRIDE;
+
+    satR.fill(0, 0, st);
+    satG.fill(0, 0, st);
+    satB.fill(0, 0, st);
+    satL.fill(0, 0, st);
+    satL2.fill(0, 0, st);
+
+    for (var y = 0; y < h; y++) {
+      var rowOff = (y + 1) * st;
+      var prevOff = y * st;
+      var srcRow = y * w * 4;
+      var accR = 0, accG = 0, accB = 0, accL = 0, accL2 = 0;
+      satR[rowOff] = 0;
+      satG[rowOff] = 0;
+      satB[rowOff] = 0;
+      satL[rowOff] = 0;
+      satL2[rowOff] = 0;
+
+      for (var x = 0; x < w; x++) {
+        var si = srcRow + (x << 2);
+        var r = src[si];
+        var g = src[si + 1];
+        var b = src[si + 2];
+        var l = (r * 77 + g * 150 + b * 29) >> 8;
+        accR += r;
+        accG += g;
+        accB += b;
+        accL += l;
+        accL2 += l * l;
+
+        var idx = rowOff + x + 1;
+        var up = prevOff + x + 1;
+        satR[idx] = satR[up] + accR;
+        satG[idx] = satG[up] + accG;
+        satB[idx] = satB[up] + accB;
+        satL[idx] = satL[up] + accL;
+        satL2[idx] = satL2[up] + accL2;
+      }
+    }
+
+    var R = 3;
+    for (var ky = 0; ky < h; ky++) {
+      var y0 = ky - R; if (y0 < 0) y0 = 0;
+      var ym = ky;
+      var y1 = ky + R; if (y1 >= h) y1 = h - 1;
+
+      var rTop0 = y0 * st;
+      var rMid1 = (ym + 1) * st;
+      var rMid0 = ym * st;
+      var rBot1 = (y1 + 1) * st;
+
+      var hTop = ym - y0 + 1;
+      var hBot = y1 - ym + 1;
+      var dstRow = ky * w * 4;
+
+      for (var kx = 0; kx < w; kx++) {
+        var x0 = kx - R; if (x0 < 0) x0 = 0;
+        var xm = kx;
+        var x1 = kx + R; if (x1 >= w) x1 = w - 1;
+
+        var wLeft = xm - x0 + 1;
+        var wRight = x1 - xm + 1;
+
+        var xm1 = xm + 1;
+        var x11 = x1 + 1;
+
+        var n0 = wLeft * hTop;
+        var sL0 = satL[rMid1 + xm1] - satL[rTop0 + xm1] - satL[rMid1 + x0] + satL[rTop0 + x0];
+        var sL20 = satL2[rMid1 + xm1] - satL2[rTop0 + xm1] - satL2[rMid1 + x0] + satL2[rTop0 + x0];
+        var v0 = (sL20 - (sL0 * sL0) / n0) / n0;
+
+        var n1 = wRight * hTop;
+        var sL1 = satL[rMid1 + x11] - satL[rTop0 + x11] - satL[rMid1 + xm] + satL[rTop0 + xm];
+        var sL21 = satL2[rMid1 + x11] - satL2[rTop0 + x11] - satL2[rMid1 + xm] + satL2[rTop0 + xm];
+        var v1 = (sL21 - (sL1 * sL1) / n1) / n1;
+
+        var n2 = wLeft * hBot;
+        var sL2_ = satL[rBot1 + xm1] - satL[rMid0 + xm1] - satL[rBot1 + x0] + satL[rMid0 + x0];
+        var sL22 = satL2[rBot1 + xm1] - satL2[rMid0 + xm1] - satL2[rBot1 + x0] + satL2[rMid0 + x0];
+        var v2 = (sL22 - (sL2_ * sL2_) / n2) / n2;
+
+        var n3 = wRight * hBot;
+        var sL3 = satL[rBot1 + x11] - satL[rMid0 + x11] - satL[rBot1 + xm] + satL[rMid0 + xm];
+        var sL23 = satL2[rBot1 + x11] - satL2[rMid0 + x11] - satL2[rBot1 + xm] + satL2[rMid0 + xm];
+        var v3 = (sL23 - (sL3 * sL3) / n3) / n3;
+
+        var bestV = v0;
+        var maxV = v0;
+        var bestQ = 0;
+        if (v1 < bestV) { bestV = v1; bestQ = 1; }
+        if (v1 > maxV) maxV = v1;
+        if (v2 < bestV) { bestV = v2; bestQ = 2; }
+        if (v2 > maxV) maxV = v2;
+        if (v3 < bestV) { bestV = v3; bestQ = 3; }
+        if (v3 > maxV) maxV = v3;
+
+        var outR, outG, outB;
+        if (bestQ === 0) {
+          outR = (satR[rMid1 + xm1] - satR[rTop0 + xm1] - satR[rMid1 + x0] + satR[rTop0 + x0]) / n0;
+          outG = (satG[rMid1 + xm1] - satG[rTop0 + xm1] - satG[rMid1 + x0] + satG[rTop0 + x0]) / n0;
+          outB = (satB[rMid1 + xm1] - satB[rTop0 + xm1] - satB[rMid1 + x0] + satB[rTop0 + x0]) / n0;
+        } else if (bestQ === 1) {
+          outR = (satR[rMid1 + x11] - satR[rTop0 + x11] - satR[rMid1 + xm] + satR[rTop0 + xm]) / n1;
+          outG = (satG[rMid1 + x11] - satG[rTop0 + x11] - satG[rMid1 + xm] + satG[rTop0 + xm]) / n1;
+          outB = (satB[rMid1 + x11] - satB[rTop0 + x11] - satB[rMid1 + xm] + satB[rTop0 + xm]) / n1;
+        } else if (bestQ === 2) {
+          outR = (satR[rBot1 + xm1] - satR[rMid0 + xm1] - satR[rBot1 + x0] + satR[rMid0 + x0]) / n2;
+          outG = (satG[rBot1 + xm1] - satG[rMid0 + xm1] - satG[rBot1 + x0] + satG[rMid0 + x0]) / n2;
+          outB = (satB[rBot1 + xm1] - satB[rMid0 + xm1] - satB[rBot1 + x0] + satB[rMid0 + x0]) / n2;
+        } else {
+          outR = (satR[rBot1 + x11] - satR[rMid0 + x11] - satR[rBot1 + xm] + satR[rMid0 + xm]) / n3;
+          outG = (satG[rBot1 + x11] - satG[rMid0 + x11] - satG[rBot1 + xm] + satG[rMid0 + xm]) / n3;
+          outB = (satB[rBot1 + x11] - satB[rMid0 + x11] - satB[rBot1 + xm] + satB[rMid0 + xm]) / n3;
+        }
+
+        // Watercolor wet-edge pigment pooling along contrast boundaries
+        var edgeStrength = (maxV - bestV) * 0.00016;
+        if (edgeStrength > 0.10) edgeStrength = 0.10;
+        var wetFactor = 1.0 - edgeStrength;
+
+        var di = dstRow + (kx << 2);
+        dst[di] = clamp(Math.round(outR * wetFactor), 0, 255);
+        dst[di + 1] = clamp(Math.round(outG * wetFactor), 0, 255);
+        dst[di + 2] = clamp(Math.round(outB * wetFactor), 0, 255);
+        dst[di + 3] = 255;
+      }
+    }
+
+    kctx.putImageData(kuwOut, 0, 0);
+  }
+
+  function renderFrame(t) {
+    pctx.save();
+    pctx.setTransform(PS, 0, 0, PS, 0, 0);
+
+    drawSkyAndHills(pctx, t);
+    drawWaterBase(pctx, t);
+    drawRippledReflection(pctx, t);
+    drawPineTree(pctx, t, false);
+    drawLaundryShed(pctx, t, false);
+    drawShoreBank(pctx, t, false);
+    drawRightPost(pctx);
+    drawClotheslineAndShirt(pctx, t, 'real');
+    drawIndigoDroplets(pctx, t);
+    drawForegroundWashtub(pctx, t);
+    drawForegroundReeds(pctx, t);
+
+    pctx.restore();
+
+    applyKuwaharaWatercolor();
+
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(kuwCanvas, 0, 0, PW, PH, 0, 0, OUT_W, OUT_H);
+
+    // Subtle crisp sunlit droplet specular & ripple crest glint at native HiDPI
+    ctx.scale(OUT_W / LW, OUT_H / LH);
+    var dt1 = t - T_DROP1_HIT;
+    if (dt1 > 0 && dt1 < 2.4) {
+      var f = Math.pow(1 - dt1 / 2.4, 1.45);
+      var rx = (15 + easeOutCubic(dt1 / 4.6) * 190) * 1.05;
+      ctx.strokeStyle = 'rgba(246, 255, 252, ' + (f * 0.45).toFixed(3) + ')';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.ellipse(370, 640, rx + 2.5, rx * 0.36 + 1.2, 0, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    // Cold-press cotton watercolor paper texture overlay
+    ctx.save();
+    ctx.globalCompositeOperation = 'multiply';
+    ctx.globalAlpha = 0.56;
+    ctx.drawImage(paperCanvas, 0, 0, LW, LH);
+    ctx.restore();
+
+    // Soft warm sunlit watercolor harmonization wash
+    ctx.save();
+    ctx.globalCompositeOperation = 'soft-light';
+    var warmWash = ctx.createLinearGradient(0, 0, 0, LH);
+    warmWash.addColorStop(0.0, 'rgba(255, 244, 214, 0.18)');
+    warmWash.addColorStop(0.48, 'rgba(255, 232, 183, 0.22)');
+    warmWash.addColorStop(1.0, 'rgba(182, 245, 224, 0.14)');
+    ctx.fillStyle = warmWash;
+    ctx.fillRect(0, 0, LW, LH);
+    ctx.restore();
+
+    // Thin delicate cotton-paper border vignette
+    ctx.drawImage(vignetteCanvas, 0, 0, LW, LH);
+
+    ctx.restore();
+  }
+
+  function checkAudioCues(t, cycleIdx) {
+    if (cycleIdx !== lastCycleIndex) {
+      lastCycleIndex = cycleIdx;
+      drop1SoundPlayed = (t > T_DROP1_HIT + 0.15);
+      drop2SoundPlayed = (t > T_DROP2_HIT + 0.15);
+    }
+    if (!drop1SoundPlayed && t >= T_DROP1_HIT && t < T_DROP1_HIT + 0.25) {
+      drop1SoundPlayed = true;
+      playDropSound(false);
+    }
+    if (!drop2SoundPlayed && t >= T_DROP2_HIT && t < T_DROP2_HIT + 0.25) {
+      drop2SoundPlayed = true;
+      playDropSound(true);
+    }
+  }
+
+  function getStageCoords(ev) {
+    var rect = canvas.getBoundingClientRect();
+    return {
+      x: ((ev.clientX - rect.left) / rect.width) * LW,
+      y: ((ev.clientY - rect.top) / rect.height) * LH
+    };
+  }
+
+  function isNearClothespin(pt) {
+    return Math.hypot(pt.x - PIN_HIT.x, pt.y - PIN_HIT.y) <= PIN_HIT.r;
+  }
+
+  canvas.addEventListener('pointermove', function (ev) {
+    var pt = getStageCoords(ev);
+    var hit = isNearClothespin(pt);
+    if (hit !== hoverPin) {
+      hoverPin = hit;
+      canvas.classList.toggle('interactive-hover', hit);
+    }
+  });
+
+  canvas.addEventListener('pointerleave', function () {
+    hoverPin = false;
+    canvas.classList.remove('interactive-hover');
+  });
+
+  canvas.addEventListener('click', function (ev) {
+    var pt = getStageCoords(ev);
+    if (isNearClothespin(pt) || (pt.x > 250 && pt.x < 465 && pt.y > 335 && pt.y < 500)) {
+      var currentCycle = Math.floor(simTime / DURATION);
+      simTime = currentCycle * DURATION + (T_DROP1_START - 0.08);
+      drop1SoundPlayed = false;
+      drop2SoundPlayed = false;
+      if (paused) {
+        paused = false;
+        updatePlayUI();
+      }
+      if (soundEnabled) ensureAudio();
+      renderFrame(simTime % DURATION);
+    }
+  });
+
+  function updatePlayUI() {
+    document.body.classList.toggle('paused', paused);
+    playBtn.classList.toggle('paused', paused);
+    playBtn.setAttribute('data-paused', paused ? 'true' : 'false');
+    var label = paused ? '继续播放' : '暂停动画';
+    playBtn.setAttribute('aria-label', label);
+    playBtn.title = paused ? '播放' : '暂停';
+  }
+
+  playBtn.addEventListener('click', function () {
+    paused = !paused;
+    lastPerf = null;
+    updatePlayUI();
+  });
+
+  soundBtn.addEventListener('click', function () {
+    soundEnabled = !soundEnabled;
+    soundBtn.setAttribute('aria-pressed', soundEnabled ? 'true' : 'false');
+    soundBtn.setAttribute('aria-label', soundEnabled ? '关闭声音' : '开启声音');
+    if (soundEnabled) {
+      ensureAudio();
+      playDropSound(true);
+    }
+  });
+
+  function tick(now) {
+    if (lastPerf === null) {
+      lastPerf = now;
+    }
+    var dt = (now - lastPerf) / 1000;
+    lastPerf = now;
+    if (dt < 0 || dt > 0.5) dt = 0;
+
+    if (!paused) {
+      simTime += dt;
+    }
+
+    var cycleIdx = Math.floor(simTime / DURATION);
+    var t = ((simTime % DURATION) + DURATION) % DURATION;
+
+    checkAudioCues(t, cycleIdx);
+    renderFrame(t);
+
+    window.requestAnimationFrame(tick);
+  }
+
+  buildPaperTextures();
+  renderFrame(0);
+  window.requestAnimationFrame(tick);
+})();
+</script>
+</body>
+</html>

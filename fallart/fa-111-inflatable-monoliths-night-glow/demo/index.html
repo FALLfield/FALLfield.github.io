@@ -1,0 +1,1882 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-reduced-motion-t="10.8">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>FA-111 · 充气巨石夜里发光</title>
+  <style>
+*, *::before, *::after {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html, body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #03060e;
+  color: #e6ecff;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+.viewport {
+  width: 100vw;
+  height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: radial-gradient(circle at 50% 42%, #0a1226 0%, #03060e 72%);
+}
+
+.stage {
+  position: relative;
+  width: min(100vw, calc(100vh * 9 / 16));
+  height: min(100vh, calc(100vw * 16 / 9));
+  aspect-ratio: 9 / 16;
+  overflow: hidden;
+  background: #050a18;
+  box-shadow: 0 24px 80px rgba(0, 0, 0, 0.72);
+  touch-action: none;
+}
+
+#canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.controls {
+  position: absolute;
+  right: 16px;
+  bottom: 16px;
+  z-index: 4;
+  pointer-events: auto;
+}
+
+.play-toggle {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  border: 1px solid rgba(210, 226, 255, 0.2);
+  background: rgba(8, 14, 30, 0.42);
+  color: rgba(235, 242, 255, 0.85);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  opacity: 0.45;
+  transition: opacity 0.2s ease, background 0.2s ease;
+}
+
+.play-toggle:hover,
+.play-toggle:focus-visible {
+  opacity: 0.92;
+  background: rgba(16, 26, 52, 0.72);
+  outline: none;
+}
+
+.play-toggle .icon-pause {
+  display: inline-flex;
+  gap: 3px;
+}
+
+.play-toggle .icon-pause::before,
+.play-toggle .icon-pause::after {
+  content: "";
+  display: block;
+  width: 2.5px;
+  height: 11px;
+  border-radius: 1px;
+  background: currentColor;
+}
+
+.play-toggle .icon-play {
+  display: none;
+  width: 0;
+  height: 0;
+  margin-left: 2px;
+  border-style: solid;
+  border-width: 5.5px 0 5.5px 9.5px;
+  border-color: transparent transparent transparent currentColor;
+}
+
+.play-toggle.paused .icon-pause,
+body.paused .play-toggle .icon-pause {
+  display: none;
+}
+
+.play-toggle.paused .icon-play,
+body.paused .play-toggle .icon-play {
+  display: block;
+}
+</style>
+</head>
+<body>
+  <main class="viewport" aria-label="夜色充气巨石阵交互装置舞台">
+    <div class="stage" id="stage">
+      <canvas id="canvas" width="1080" height="1920"></canvas>
+      <div class="controls">
+        <button id="play" class="play-toggle" type="button" aria-label="暂停" title="暂停">
+          <span class="icon-pause" aria-hidden="true"></span>
+          <span class="icon-play" aria-hidden="true"></span>
+        </button>
+      </div>
+    </div>
+  </main>
+  <script>
+/* FallArt 约定：URL 参数 ?t=<秒> 跳到该时间点并暂停；?t= 不带值或没有该参数时正常播放。
+   做法：接管 performance.now 与 requestAnimationFrame，用虚拟时钟从 0 快进到 t（不改 demo 自身逻辑）。 */
+(function () {
+  var q = new URLSearchParams(location.search);
+  if (!q.has('t')) return;
+  var raw = (q.get('t') || '').trim();
+  if (raw === '') return;
+  var target = parseFloat(raw);
+  if (!isFinite(target) || target < 0) return;
+  var STEP = 1000 / 30, targetMs = target * 1000;
+  var vnow = 0, frozen = false, cbs = new Map(), nextId = 1;
+  var nativeRAF = window.requestAnimationFrame.bind(window);
+  performance.now = function () { return vnow; };
+  if (window.Date) { var base = Date.now(); Date.now = function () { return base + vnow; }; }
+  window.requestAnimationFrame = function (cb) { var id = nextId++; cbs.set(id, cb); return id; };
+  window.cancelAnimationFrame = function (id) { cbs.delete(id); };
+  function runFrame() { var list = Array.from(cbs.values()); cbs.clear(); list.forEach(function (cb) { try { cb(vnow); } catch (e) { console.error(e); } }); }
+  function advance() {
+    if (vnow >= targetMs) { frozen = true; runFrame(); return; }
+    vnow = Math.min(targetMs, vnow + STEP);
+    runFrame();
+    setTimeout(advance, 0);
+  }
+  function start() { setTimeout(advance, 0); }
+  if (document.readyState === 'complete') start(); else window.addEventListener('load', start);
+})();
+</script>
+  <script>
+/* FallArt 约定：响应 prefers-reduced-motion。
+   系统开启「减弱动效」时：demo 停在代表帧（data-reduced-motion-t，默认 6 秒）并暂停；未开启时不改变 demo 行为。
+   做法与 seek.js 相同：接管 performance.now / requestAnimationFrame，用虚拟时钟从 0 快进到代表帧后冻结。
+   若 URL 带 ?t=<秒>（seek.js 接管），本脚本不介入。 */
+(function () {
+  var q = new URLSearchParams(location.search);
+  if (q.has('t') && (q.get('t') || '').trim() !== '') return;
+  var mq = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+  if (!mq || !mq.matches) return;
+  var attr = document.documentElement.getAttribute('data-reduced-motion-t');
+  var target = parseFloat(attr);
+  if (!isFinite(target) || target < 0) target = 6;
+  var STEP = 1000 / 30, targetMs = target * 1000;
+  var vnow = 0, cbs = new Map(), nextId = 1;
+  performance.now = function () { return vnow; };
+  window.requestAnimationFrame = function (cb) { var id = nextId++; cbs.set(id, cb); return id; };
+  window.cancelAnimationFrame = function (id) { cbs.delete(id); };
+  function runFrame() { var list = Array.from(cbs.values()); cbs.clear(); list.forEach(function (cb) { try { cb(vnow); } catch (e) { console.error(e); } }); }
+  function markPausedUI() {
+    // 统一把播放控件显示成暂停态（各 demo 的控件写法不同，这里按常见约定逐一设置）
+    try {
+      document.body.classList.add('paused');
+      var btns = document.querySelectorAll('#play, #playback, .play-toggle');
+      btns.forEach(function (b) {
+        b.classList.add('paused');
+        b.setAttribute('data-paused', 'true');
+        var zh = /[\u4e00-\u9fff]/.test(b.getAttribute('aria-label') || '');
+        var lab = zh ? '继续播放' : 'Play';
+        b.setAttribute('aria-label', lab); b.title = lab;
+      });
+      document.querySelectorAll('#status, .status, #live-label, #play-label').forEach(function (el) {
+        el.setAttribute('data-paused', '');
+        var leaf = el.children.length ? el.lastElementChild : el;
+        var t = (leaf.textContent || '').trim();
+        if (/^(Playing|Live|PLAYING)$/i.test(t)) leaf.textContent = 'Paused';
+        else if (/^(Pause|PAUSE)$/.test(t)) leaf.textContent = 'Still';
+      });
+    } catch (e) { console.error(e); }
+  }
+  function advance() {
+    if (vnow >= targetMs) { runFrame(); document.documentElement.setAttribute('data-reduced-motion', 'frozen'); markPausedUI(); return; }
+    vnow = Math.min(targetMs, vnow + STEP);
+    runFrame();
+    setTimeout(advance, 0);
+  }
+  function start() { setTimeout(advance, 0); }
+  if (document.readyState === 'complete') start(); else window.addEventListener('load', start);
+})();
+</script>
+  <script>
+(function () {
+  'use strict';
+
+  var W = 1080;
+  var H = 1920;
+  var LOOP_SEC = 12.0;
+  var LOOP_MS = LOOP_SEC * 1000;
+  var HORIZON_Y = 842;
+  var VP_X = 540;
+  var VP_Y = 806;
+
+  var canvas = document.getElementById('canvas');
+  var ctx = canvas.getContext('2d');
+  var playBtn = document.getElementById('play');
+  var stageEl = document.getElementById('stage');
+
+  // --- Deterministic PRNG & Noise ---
+  function mulberry32(seed) {
+    var a = seed >>> 0;
+    return function () {
+      a = (a + 0x6D2B79F5) >>> 0;
+      var t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  function hash2(ix, iy, seed) {
+    var h = Math.imul(ix, 374761393) + Math.imul(iy, 668265263) + Math.imul(seed, 1442695041);
+    h = Math.imul(h ^ (h >>> 13), 1274126177);
+    return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+  }
+
+  function smoothstep(edge0, edge1, x) {
+    var t = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0)));
+    return t * t * (3 - 2 * t);
+  }
+
+  function lerp(a, b, t) {
+    return a + (b - a) * t;
+  }
+
+  function clamp(v, lo, hi) {
+    return v < lo ? lo : v > hi ? hi : v;
+  }
+
+  function valueNoise2D(x, y, seed) {
+    var ix = Math.floor(x);
+    var iy = Math.floor(y);
+    var fx = x - ix;
+    var fy = y - iy;
+    var ux = fx * fx * (3 - 2 * fx);
+    var uy = fy * fy * (3 - 2 * fy);
+    var a = hash2(ix, iy, seed);
+    var b = hash2(ix + 1, iy, seed);
+    var c = hash2(ix, iy + 1, seed);
+    var d = hash2(ix + 1, iy + 1, seed);
+    return lerp(lerp(a, b, ux), lerp(c, d, ux), uy);
+  }
+
+  function fbm2D(x, y, seed, octaves) {
+    var val = 0;
+    var amp = 0.52;
+    var freq = 1.0;
+    var norm = 0;
+    for (var i = 0; i < octaves; i++) {
+      val += amp * valueNoise2D(x * freq, y * freq, seed + i * 31);
+      norm += amp;
+      amp *= 0.5;
+      freq *= 2.08;
+    }
+    return val / norm;
+  }
+
+  function rgba(c, a) {
+    return 'rgba(' + Math.round(c[0]) + ',' + Math.round(c[1]) + ',' + Math.round(c[2]) + ',' + a.toFixed(4) + ')';
+  }
+
+  function mixColor(c1, c2, t) {
+    return [
+      lerp(c1[0], c2[0], t),
+      lerp(c1[1], c2[1], t),
+      lerp(c1[2], c2[2], t)
+    ];
+  }
+
+  // --- Monolith Definitions (back-to-front depth order, distinct plump boulder silhouettes!) ---
+  var MONOLITHS = [
+    {
+      id: 'M1',
+      name: 'canyon-back',
+      baseX: 552,
+      baseY: 966,
+      w: 282,
+      h: 304,
+      lean: -0.04,
+      crownShift: -0.05,
+      domeExp: 1.78,       // broad rounded pebble dome (zero pointy tip!)
+      shoulderBoost: 0.24,
+      asymmetry: 0.08,
+      seed: 11101,
+      wakeStart: 6.1,
+      wakeFull: 8.3,
+      seams: [-0.52, -0.08, 0.36],
+      crossSeamV: 0.52,
+      hasPort: false,
+      breathFreq: 1.55,
+      phase: 1.4,
+      palette: {
+        core: [224, 240, 255],
+        mid: [108, 92, 255],
+        outer: [50, 32, 186],
+        rim: [176, 168, 255],
+        bounce: [128, 108, 255],
+        climaxShift: [188, 96, 255]
+      }
+    },
+    {
+      id: 'M0',
+      name: 'back-left',
+      baseX: 138,
+      baseY: 1004,
+      w: 292,
+      h: 224,
+      lean: 0.11,
+      crownShift: 0.14,
+      domeExp: 1.62,       // low wide river-stone mound
+      shoulderBoost: 0.28,
+      asymmetry: -0.10,
+      seed: 11102,
+      wakeStart: 5.7,
+      wakeFull: 7.9,
+      seams: [-0.46, 0.04, 0.48],
+      crossSeamV: 0.46,
+      hasPort: false,
+      breathFreq: 1.38,
+      phase: 2.7,
+      palette: {
+        core: [255, 224, 255],
+        mid: [204, 56, 255],
+        outer: [112, 18, 198],
+        rim: [242, 152, 255],
+        bounce: [212, 82, 255],
+        climaxShift: [255, 62, 198]
+      }
+    },
+    {
+      id: 'M2',
+      name: 'mid-left',
+      baseX: 316,
+      baseY: 1168,
+      w: 448,
+      h: 492,
+      lean: 0.06,
+      crownShift: 0.09,
+      domeExp: 1.88,       // monumental rounded granite boulder (like r1 center stone)
+      shoulderBoost: 0.22,
+      asymmetry: 0.10,
+      seed: 11103,
+      wakeStart: 3.1,
+      wakeFull: 5.7,
+      seams: [-0.58, -0.18, 0.22, 0.58],
+      crossSeamV: 0.56,
+      hasPort: true,
+      portU: -0.34,
+      portV: 0.27,
+      breathFreq: 1.24,
+      phase: 0.6,
+      palette: {
+        core: [255, 228, 246],
+        mid: [255, 22, 142],
+        outer: [164, 8, 98],
+        rim: [255, 132, 214],
+        bounce: [255, 42, 162],
+        climaxShift: [255, 48, 196]
+      }
+    },
+    {
+      id: 'M3',
+      name: 'hero-right',
+      baseX: 868,
+      baseY: 1244,
+      w: 576,
+      h: 726,
+      lean: -0.09,
+      crownShift: -0.14,
+      domeExp: 1.82,       // massive leaning organic megalith with broad sculpted crown (like r1 right hero!)
+      shoulderBoost: 0.26,
+      asymmetry: -0.11,
+      seed: 11104,
+      wakeStart: 4.85,
+      wakeFull: 8.1,
+      seams: [-0.60, -0.22, 0.16, 0.54],
+      crossSeamV: 0.48,
+      hasPort: false,
+      breathFreq: 1.12,
+      phase: 2.1,
+      palette: {
+        core: [255, 240, 186],
+        mid: [255, 128, 18],
+        outer: [198, 48, 8],
+        rim: [255, 198, 84],
+        bounce: [255, 152, 34],
+        climaxShift: [255, 164, 28]
+      }
+    },
+    {
+      id: 'M5',
+      name: 'front-right-pebble',
+      baseX: 996,
+      baseY: 1462,
+      w: 312,
+      h: 236,
+      lean: -0.09,
+      crownShift: -0.12,
+      domeExp: 1.66,       // plump pillowy foreground violet stone
+      shoulderBoost: 0.30,
+      asymmetry: 0.10,
+      seed: 11105,
+      wakeStart: 6.3,
+      wakeFull: 8.4,
+      seams: [-0.48, -0.04, 0.44],
+      crossSeamV: 0.50,
+      hasPort: false,
+      breathFreq: 1.62,
+      phase: 4.0,
+      palette: {
+        core: [244, 224, 255],
+        mid: [176, 68, 255],
+        outer: [94, 20, 196],
+        rim: [222, 152, 255],
+        bounce: [186, 86, 255],
+        climaxShift: [226, 78, 255]
+      }
+    },
+    {
+      id: 'M4',
+      name: 'front-left-frame',
+      baseX: 62,
+      baseY: 1564,
+      w: 486,
+      h: 454,
+      lean: 0.08,
+      crownShift: 0.11,
+      domeExp: 1.76,       // broad foreground glowing cyan boulder framing left edge (like r1 left boulder!)
+      shoulderBoost: 0.28,
+      asymmetry: -0.07,
+      seed: 11106,
+      wakeStart: 1.7,
+      wakeFull: 3.9,
+      seams: [-0.56, -0.14, 0.28, 0.66],
+      crossSeamV: 0.44,
+      hasPort: true,
+      portU: 0.18,
+      portV: 0.42,
+      breathFreq: 1.32,
+      phase: 3.2,
+      palette: {
+        core: [224, 255, 255],
+        mid: [0, 234, 222],
+        outer: [0, 108, 174],
+        rim: [122, 248, 255],
+        bounce: [18, 236, 232],
+        climaxShift: [28, 250, 206]
+      }
+    }
+  ];
+
+  // --- Organic Broad-Crowned Inflatable Boulder Geometry (Smooth C1 Continuous, Zero Kinks!) ---
+  function getBoulderHalfWidth(m, v) {
+    // v in [0, 1], 0 = soft ground skirt, 1 = broad rounded boulder crown
+    var cv = clamp(v, 0, 1);
+    // Smooth continuous super-dome: wide softly tucked air-cushion base, full rounded belly, generous dome crown
+    var yShift = (cv - 0.26) / 0.74;
+    var dome = Math.pow(Math.max(0, 1 - Math.pow(Math.abs(yShift), yShift >= 0 ? m.domeExp : 2.15)), 0.56);
+    var baseFill = 0.80 + 0.20 * smoothstep(0.0, 0.28, cv);
+    var smoothShape = yShift >= 0 ? dome : lerp(dome, baseFill, 0.42);
+    var shoulder = 1.0 + m.shoulderBoost * Math.sin(Math.pow(cv, 0.85) * Math.PI) * 0.20;
+    var rockBump = 1.0 + 0.038 * Math.sin(cv * Math.PI * 2.1 + m.phase) +
+                   0.018 * Math.cos(cv * Math.PI * 3.3 + m.seed * 0.03);
+    return Math.max(0.0, smoothShape * shoulder * rockBump);
+  }
+
+  function getBoulderCenterShift(m, v) {
+    var cv = clamp(v, 0, 1);
+    return m.lean * Math.pow(cv, 1.08) +
+           m.crownShift * Math.sin(cv * Math.PI * 0.92) * 0.48 +
+           m.asymmetry * Math.sin(cv * Math.PI * 1.65) * 0.22;
+  }
+
+  function buildMonolithContour(m, swellX, swellY, swayRad) {
+    var hw = (m.w * 0.5) * swellX;
+    var hh = m.h * swellY;
+    var leftPts = [];
+    var rightPts = [];
+
+    // Dense sampling near top crown (v = 0.85..1.0) so the rounded rock dome is silky smooth!
+    var vSamples = [];
+    for (var i = 0; i <= 28; i++) {
+      vSamples.push((i / 28) * 0.86);
+    }
+    var crownAngles = [0.88, 0.91, 0.94, 0.965, 0.985, 0.996];
+    for (var ca = 0; ca < crownAngles.length; ca++) {
+      vSamples.push(crownAngles[ca]);
+    }
+
+    for (var s = 0; s < vSamples.length; s++) {
+      var vv = vSamples[s];
+      var profile = getBoulderHalfWidth(m, vv);
+      var cShift = getBoulderCenterShift(m, vv) * m.w * swellX;
+      var swayShift = Math.sin(swayRad) * hh * Math.pow(vv, 1.35);
+
+      var cx = m.baseX + cShift + swayShift;
+      var cy = m.baseY - vv * hh;
+
+      var leftFactor = 1.0 + m.asymmetry * 0.34 * Math.sin(vv * Math.PI);
+      var rightFactor = 1.0 - m.asymmetry * 0.30 * Math.sin(vv * Math.PI);
+
+      var lx = cx - hw * profile * leftFactor;
+      var rx = cx + hw * profile * rightFactor;
+
+      if (s === 0) {
+        // Broad flat-ish air-cushion base resting on plaza floor
+        leftPts.push({ x: lx + hw * 0.04, y: m.baseY + 2 });
+        rightPts.push({ x: rx - hw * 0.04, y: m.baseY + 2 });
+      } else {
+        leftPts.push({ x: lx, y: cy });
+        rightPts.push({ x: rx, y: cy });
+      }
+    }
+
+    // Top crown bridge points (flat-rounded boulder crest, never a sharp peak!)
+    var topShift = getBoulderCenterShift(m, 1.0) * m.w * swellX + Math.sin(swayRad) * hh;
+    var topCx = m.baseX + topShift;
+    var topCy = m.baseY - hh;
+    leftPts.push({ x: topCx, y: topCy });
+
+    var pts = leftPts.slice();
+    for (var j = rightPts.length - 1; j >= 0; j--) {
+      pts.push(rightPts[j]);
+    }
+    // Add a subtle midpoint on the flat ground skirt so the bottom sits flush and heavy
+    pts.push({ x: m.baseX, y: m.baseY + 5 });
+    return pts;
+  }
+
+  function traceSmoothClosedPath(c, pts) {
+    var n = pts.length;
+    if (n < 3) return;
+    c.beginPath();
+    var mid0x = (pts[n - 1].x + pts[0].x) * 0.5;
+    var mid0y = (pts[n - 1].y + pts[0].y) * 0.5;
+    c.moveTo(mid0x, mid0y);
+    for (var i = 0; i < n; i++) {
+      var curr = pts[i];
+      var next = pts[(i + 1) % n];
+      var mx = (curr.x + next.x) * 0.5;
+      var my = (curr.y + next.y) * 0.5;
+      c.quadraticCurveTo(curr.x, curr.y, mx, my);
+    }
+    c.closePath();
+  }
+
+  // --- Pre-bake Static Sky + Classical Stone Colonnade Backdrop ---
+  var skyFacadeCanvas = document.createElement('canvas');
+  skyFacadeCanvas.width = W;
+  skyFacadeCanvas.height = 900;
+
+  function bakeSkyAndColonnade() {
+    var c = skyFacadeCanvas.getContext('2d');
+    var rand = mulberry32(11199);
+
+    // Rich nocturnal royal-indigo twilight sky (echoing r1 + r5 deep blue-cobalt night)
+    var skyGrad = c.createLinearGradient(0, 0, 0, HORIZON_Y);
+    skyGrad.addColorStop(0.0, '#020716');
+    skyGrad.addColorStop(0.30, '#061534');
+    skyGrad.addColorStop(0.66, '#0c234d');
+    skyGrad.addColorStop(1.0, '#132d58');
+    c.fillStyle = skyGrad;
+    c.fillRect(0, 0, W, HORIZON_Y + 48);
+
+    // Subtle atmospheric horizon cloud wisps
+    for (var w = 0; w < 14; w++) {
+      var wx = rand() * W;
+      var wy = 50 + rand() * 340;
+      var wr = 150 + rand() * 260;
+      var wg = c.createRadialGradient(wx, wy, 10, wx, wy, wr);
+      wg.addColorStop(0, 'rgba(38, 76, 140, 0.11)');
+      wg.addColorStop(1, 'rgba(10, 20, 44, 0)');
+      c.fillStyle = wg;
+      c.beginPath();
+      c.ellipse(wx, wy, wr * 1.65, wr * 0.36, (rand() - 0.5) * 0.18, 0, Math.PI * 2);
+      c.fill();
+    }
+
+    // Crisp pinpoint stars
+    for (var s = 0; s < 105; s++) {
+      var sx = rand() * W;
+      var sy = rand() * 440;
+      var sr = 0.6 + rand() * 1.45;
+      var sa = (0.14 + rand() * 0.48) * (1 - sy / 470);
+      c.fillStyle = 'rgba(218, 232, 255,' + sa.toFixed(3) + ')';
+      c.beginPath();
+      c.arc(sx, sy, sr, 0, Math.PI * 2);
+      c.fill();
+    }
+
+    // --- Distant Classical Civic Stone Palace & Colonnade (y = 468 .. 844) ---
+    var bldTop = 496;
+
+    // Left civic parapet & modest classical belfry silhouette
+    c.fillStyle = '#0e1526';
+    c.fillRect(0, 458, 212, HORIZON_Y - 458);
+    c.fillRect(184, 336, 134, 162);
+    c.fillStyle = '#121b2f';
+    c.fillRect(202, 308, 98, 30);
+    c.beginPath();
+    c.moveTo(212, 308);
+    c.lineTo(251, 260);
+    c.lineTo(290, 308);
+    c.closePath();
+    c.fill();
+
+    var belfryGlow = c.createRadialGradient(251, 370, 4, 251, 370, 66);
+    belfryGlow.addColorStop(0, 'rgba(255, 204, 108, 0.68)');
+    belfryGlow.addColorStop(0.45, 'rgba(226, 142, 46, 0.28)');
+    belfryGlow.addColorStop(1, 'rgba(180, 96, 24, 0)');
+    c.fillStyle = belfryGlow;
+    c.fillRect(185, 304, 132, 132);
+
+    c.fillStyle = 'rgba(255, 198, 98, 0.56)';
+    c.beginPath();
+    c.arc(251, 364, 14, Math.PI, 0);
+    c.lineTo(265, 398);
+    c.lineTo(237, 398);
+    c.closePath();
+    c.fill();
+
+    // Main horizontal stone palace facade (warm terracotta-ochre stone in night shadow like r1)
+    var facadeGrad = c.createLinearGradient(0, bldTop, 0, HORIZON_Y);
+    facadeGrad.addColorStop(0, '#161b2a');
+    facadeGrad.addColorStop(0.50, '#221f29');
+    facadeGrad.addColorStop(1, '#2b2022');
+    c.fillStyle = facadeGrad;
+    c.fillRect(0, bldTop, W, HORIZON_Y - bldTop + 4);
+
+    // Subtle stone texture blotches across facade
+    for (var ft = 0; ft < 42; ft++) {
+      var fx = rand() * W;
+      var fy = bldTop + rand() * (HORIZON_Y - bldTop);
+      var fr = 24 + rand() * 72;
+      c.fillStyle = rand() > 0.5 ? 'rgba(255, 192, 122, 0.025)' : 'rgba(6, 9, 18, 0.08)';
+      c.fillRect(fx, fy, fr, fr * 0.45);
+    }
+
+    // Roofline balustrade / merlons
+    c.fillStyle = '#0f1625';
+    for (var cr = 0; cr < W; cr += 28) {
+      c.fillRect(cr, bldTop - 10, 16, 12);
+    }
+
+    // Horizontal cornices
+    c.fillStyle = 'rgba(232, 174, 108, 0.18)';
+    c.fillRect(0, bldTop + 4, W, 5);
+    c.fillRect(0, 616, W, 6);
+    c.fillRect(0, 696, W, 8);
+    c.fillStyle = 'rgba(6, 9, 18, 0.58)';
+    c.fillRect(0, bldTop + 9, W, 6);
+    c.fillRect(0, 622, W, 7);
+    c.fillRect(0, 704, W, 8);
+
+    // Fine stone courses
+    c.strokeStyle = 'rgba(255, 224, 184, 0.04)';
+    c.lineWidth = 1;
+    for (var my = bldTop + 18; my < HORIZON_Y; my += 16) {
+      c.beginPath();
+      c.moveTo(0, my);
+      c.lineTo(W, my);
+      c.stroke();
+    }
+
+    // Upper floor classical arched windows
+    var bayCount = 10;
+    var bayW = W / bayCount;
+    for (var b = 0; b < bayCount; b++) {
+      var bx = b * bayW + bayW * 0.5;
+      c.fillStyle = 'rgba(255, 206, 152, 0.045)';
+      c.fillRect(b * bayW - 3, bldTop + 14, 6, HORIZON_Y - bldTop - 14);
+
+      c.fillStyle = '#080c18';
+      c.beginPath();
+      c.arc(bx, 554, 16, Math.PI, 0);
+      c.lineTo(bx + 16, 602);
+      c.lineTo(bx - 16, 602);
+      c.closePath();
+      c.fill();
+      c.strokeStyle = 'rgba(228, 172, 108, 0.18)';
+      c.lineWidth = 2;
+      c.stroke();
+
+      if (b === 1 || b === 4 || b === 6 || b === 8) {
+        var wg2 = c.createRadialGradient(bx, 582, 2, bx, 582, 26);
+        wg2.addColorStop(0, 'rgba(255, 192, 92, 0.28)');
+        wg2.addColorStop(1, 'rgba(255, 146, 52, 0)');
+        c.fillStyle = wg2;
+        c.fillRect(bx - 20, 538, 40, 66);
+      }
+
+      c.fillStyle = '#090d19';
+      c.beginPath();
+      c.arc(bx, 654, 12, Math.PI, 0);
+      c.lineTo(bx + 12, 684);
+      c.lineTo(bx - 12, 684);
+      c.closePath();
+      c.fill();
+    }
+
+    // Ground-floor grand arched stone portico (9 bays) with rich warm golden-amber uplights
+    var archCount = 9;
+    var archSpan = W / archCount;
+    for (var a = 0; a < archCount; a++) {
+      var ax = a * archSpan + archSpan * 0.5;
+      var archR = archSpan * 0.34;
+      var archSpringY = 758;
+
+      var vaultGrad = c.createRadialGradient(ax, 816, 6, ax, 790, archR * 2.0);
+      vaultGrad.addColorStop(0, 'rgba(255, 214, 122, 0.72)');
+      vaultGrad.addColorStop(0.42, 'rgba(224, 134, 42, 0.42)');
+      vaultGrad.addColorStop(0.82, 'rgba(116, 56, 22, 0.22)');
+      vaultGrad.addColorStop(1, 'rgba(20, 16, 26, 0.05)');
+
+      c.save();
+      c.beginPath();
+      c.arc(ax, archSpringY, archR, Math.PI, 0);
+      c.lineTo(ax + archR, HORIZON_Y + 4);
+      c.lineTo(ax - archR, HORIZON_Y + 4);
+      c.closePath();
+      c.fillStyle = '#0c0c14';
+      c.fill();
+      c.clip();
+      c.fillStyle = vaultGrad;
+      c.fillRect(ax - archR * 1.5, archSpringY - archR * 1.5, archR * 3, 180);
+
+      c.fillStyle = 'rgba(18, 14, 22, 0.44)';
+      c.fillRect(ax - archR * 0.22, archSpringY - 6, archR * 0.44, 110);
+      c.restore();
+
+      c.strokeStyle = 'rgba(240, 174, 96, 0.28)';
+      c.lineWidth = 2.5;
+      c.beginPath();
+      c.arc(ax, archSpringY, archR + 1.5, Math.PI, 0);
+      c.stroke();
+
+      var spill = c.createRadialGradient(ax, HORIZON_Y - 12, 8, ax, HORIZON_Y - 12, archSpan * 0.68);
+      spill.addColorStop(0, 'rgba(252, 176, 76, 0.22)');
+      spill.addColorStop(1, 'rgba(252, 176, 76, 0)');
+      c.fillStyle = spill;
+      c.fillRect(ax - archSpan * 0.7, 712, archSpan * 1.4, 140);
+    }
+
+    var baseFade = c.createLinearGradient(0, HORIZON_Y - 26, 0, HORIZON_Y + 12);
+    baseFade.addColorStop(0, 'rgba(6, 10, 22, 0)');
+    baseFade.addColorStop(1, 'rgba(6, 10, 22, 0.62)');
+    c.fillStyle = baseFade;
+    c.fillRect(0, HORIZON_Y - 26, W, 40);
+  }
+
+  // --- Pre-bake Perspective Basalt Stone Plaza & Individual Flagstone Metadata ---
+  var plazaBaseCanvas = document.createElement('canvas');
+  plazaBaseCanvas.width = W;
+  plazaBaseCanvas.height = H - HORIZON_Y + 20;
+  var SLABS = [];
+
+  function bakePlaza() {
+    var c = plazaBaseCanvas.getContext('2d');
+    var rand = mulberry32(11177);
+    var offsetY = HORIZON_Y - 10;
+
+    var fg = c.createLinearGradient(0, 10, 0, plazaBaseCanvas.height);
+    fg.addColorStop(0.0, '#101421');
+    fg.addColorStop(0.28, '#131929');
+    fg.addColorStop(0.70, '#111726');
+    fg.addColorStop(1.0, '#0b0f1b');
+    c.fillStyle = fg;
+    c.fillRect(0, 0, W, plazaBaseCanvas.height);
+
+    var rows = 26;
+    var rowYs = [];
+    for (var r = 0; r <= rows; r++) {
+      var u = r / rows;
+      var y = HORIZON_Y + Math.pow(u, 2.06) * (H - HORIZON_Y + 18);
+      rowYs.push(y);
+    }
+
+    for (var r2 = 0; r2 < rows; r2++) {
+      var y0 = rowYs[r2];
+      var y1 = rowYs[r2 + 1];
+      var ym = (y0 + y1) * 0.5;
+      var depth0 = (y0 - VP_Y) / (H - VP_Y);
+      var depth1 = (y1 - VP_Y) / (H - VP_Y);
+
+      var cols = 15;
+      var stagger = (r2 % 2) * 0.46;
+
+      for (var col = -cols; col <= cols; col++) {
+        var worldX0 = (col + stagger) * 142;
+        var worldX1 = (col + 1 + stagger) * 142;
+
+        var x00 = VP_X + worldX0 * depth0;
+        var x10 = VP_X + worldX1 * depth0;
+        var x01 = VP_X + worldX0 * depth1;
+        var x11 = VP_X + worldX1 * depth1;
+
+        if (Math.max(x00, x10, x01, x11) < -20 || Math.min(x00, x10, x01, x11) > W + 20) {
+          continue;
+        }
+
+        var shade = 0.80 + rand() * 0.38;
+        var sheen = 0.18 + Math.pow(rand(), 1.35) * 0.82; // uneven damp-stone sheen
+        var baseR = Math.round(19 * shade);
+        var baseG = Math.round(24 * shade);
+        var baseB = Math.round(38 * shade);
+
+        c.beginPath();
+        c.moveTo(x00, y0 - offsetY);
+        c.lineTo(x10, y0 - offsetY);
+        c.lineTo(x11, y1 - offsetY);
+        c.lineTo(x01, y1 - offsetY);
+        c.closePath();
+
+        c.fillStyle = 'rgb(' + baseR + ',' + baseG + ',' + baseB + ')';
+        c.fill();
+
+        c.strokeStyle = 'rgba(4, 6, 13, 0.76)';
+        c.lineWidth = lerp(0.8, 2.3, depth1);
+        c.stroke();
+
+        // Subtle polished stone top-edge bevel highlight
+        c.strokeStyle = 'rgba(136, 168, 224,' + (0.04 + sheen * 0.05).toFixed(3) + ')';
+        c.lineWidth = lerp(0.6, 1.4, depth1);
+        c.beginPath();
+        c.moveTo(x00 + 2, y0 - offsetY + 1.2);
+        c.lineTo(x10 - 2, y0 - offsetY + 1.2);
+        c.stroke();
+
+        SLABS.push({
+          cx: (x00 + x10 + x01 + x11) * 0.25,
+          cy: ym,
+          x00: x00, y0: y0,
+          x10: x10,
+          x11: x11, y1: y1,
+          x01: x01,
+          sheen: sheen,
+          depth: (depth0 + depth1) * 0.5
+        });
+      }
+    }
+
+    // Warm golden reflection near horizon from colonnade arches
+    var archSpill = c.createLinearGradient(0, 8, 0, 140);
+    archSpill.addColorStop(0, 'rgba(244, 164, 68, 0.22)');
+    archSpill.addColorStop(0.5, 'rgba(196, 114, 42, 0.07)');
+    archSpill.addColorStop(1, 'rgba(12, 16, 28, 0)');
+    c.fillStyle = archSpill;
+    c.fillRect(0, 8, W, 136);
+  }
+
+  // --- Pre-bake Crisp High-Contrast Procedural Mineral-Granite Textures ---
+  // Bright translucent quartz patches (~255) + crisp dark granite speckles & organic veins (~65..140)
+  // so when multiplied over glowing subsurface color, colors stay BLAZING vivid instead of muddy!
+  var monolithTextures = [];
+
+  function bakeMonolithTextures() {
+    var tw = 280;
+    var th = 320;
+
+    for (var i = 0; i < MONOLITHS.length; i++) {
+      var m = MONOLITHS[i];
+      var texCanvas = document.createElement('canvas');
+      texCanvas.width = tw;
+      texCanvas.height = th;
+      var tc = texCanvas.getContext('2d');
+      var img = tc.createImageData(tw, th);
+      var data = img.data;
+      var seed = m.seed;
+
+      for (var py = 0; py < th; py++) {
+        var v = 1.0 - py / (th - 1);
+        var sv = Math.asin(clamp(v * 2 - 1, -1, 1)) * 0.96;
+
+        for (var px = 0; px < tw; px++) {
+          var u = (px / (tw - 1)) * 2 - 1;
+          var su = Math.asin(clamp(u * 0.94, -0.99, 0.99)) * 1.18;
+
+          // Domain-warped organic granite/marble veins (like r1 & r3 real printed stone fabric!)
+          var warpX = fbm2D(su * 2.2 + 2.8, sv * 2.2 + 1.4, seed + 11, 3);
+          var warpY = fbm2D(su * 2.2 + 6.9, sv * 2.2 + 5.1, seed + 29, 3);
+
+          var qx = su * 2.8 + (warpX - 0.5) * 2.05;
+          var qy = sv * 2.5 + (warpY - 0.5) * 1.85;
+
+          var macro = fbm2D(qx, qy, seed + 47, 4);
+
+          // Crisp thin mineral strata fractures (mostly bright translucent body with dark sculpted veins!)
+          var ridge = Math.abs(Math.sin((qx * 1.7 + qy * 2.6) * 1.45 + macro * 5.6));
+          var veinDark = smoothstep(0.0, 0.24, ridge); // 0 right on thin mineral vein, 1 elsewhere
+
+          // High-frequency granite salt-and-pepper mineral flecks (signature texture of r1's glowing boulders!)
+          var speckleA = valueNoise2D(su * 34.0 + warpX * 2.5, sv * 34.0 + warpY * 2.5, seed + 83);
+          var speckleB = valueNoise2D(su * 62.0, sv * 62.0, seed + 109);
+          var darkFleck = speckleA < 0.34 ? (speckleA / 0.34) : 1.0;
+          var brightQuartz = speckleB > 0.62 ? 1.0 : 0.88;
+
+          // Optical light-transmission density: bright glowing quartz (0.85..1.0) vs crisp dark granite veins (0.34..0.68)
+          var density = (0.64 + 0.36 * macro) * (0.66 + 0.34 * veinDark) * (0.74 + 0.26 * darkFleck) * brightQuartz;
+          // Push upper brights toward clean 1.0 so lit colors stay ultra-vibrant and incandescent!
+          density = clamp(Math.pow(density, 0.82) * 1.14, 0.28, 1.0);
+
+          var baseDark = lerp(0.84, 1.0, smoothstep(0.0, 0.14, v));
+          var val = Math.round(clamp(density * baseDark * 255, 58, 255));
+
+          var idx = (py * tw + px) * 4;
+          data[idx] = val;
+          data[idx + 1] = val;
+          data[idx + 2] = Math.min(255, Math.round(val * 1.02));
+          data[idx + 3] = 255;
+        }
+      }
+      tc.putImageData(img, 0, 0);
+      monolithTextures.push(texCanvas);
+    }
+  }
+
+  // --- Pre-generate Deterministic Floating Luminous Motes ---
+  var MOTES = [];
+  (function initMotes() {
+    var rand = mulberry32(11155);
+    for (var i = 0; i < 68; i++) {
+      MOTES.push({
+        x: 50 + rand() * (W - 100),
+        y0: 500 + rand() * 1180,
+        speed: 14 + rand() * 30,
+        driftAmp: 12 + rand() * 26,
+        driftFreq: 0.7 + rand() * 1.4,
+        phase: rand() * Math.PI * 2,
+        r: 1.5 + rand() * 3.0,
+        hueIdx: i % MONOLITHS.length
+      });
+    }
+  })();
+
+  // --- Interactive Pointer Proximity State ---
+  var pointer = { active: false, x: 540, y: 1320, strength: 0 };
+
+  function updatePointerFromEvent(e) {
+    var rect = canvas.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
+    pointer.x = ((e.clientX - rect.left) / rect.width) * W;
+    pointer.y = ((e.clientY - rect.top) / rect.height) * H;
+    pointer.active = true;
+    pointer.strength = 1.0;
+  }
+
+  if (stageEl) {
+    stageEl.addEventListener('pointermove', updatePointerFromEvent);
+    stageEl.addEventListener('pointerdown', updatePointerFromEvent);
+    stageEl.addEventListener('pointerleave', function () {
+      pointer.active = false;
+    });
+  }
+
+  // --- Visitor Choreography (Pure function of t) ---
+  function getVisitorState(t) {
+    var walkProg = smoothstep(0.0, 6.8, t);
+    var p = walkProg;
+
+    var x = lerp(392, 576, Math.pow(p, 0.92)) + Math.sin(p * Math.PI) * 32;
+    var y = lerp(1752, 1286, Math.pow(p, 0.88));
+    var depthScale = lerp(1.06, 0.70, (1752 - y) / (1752 - 1286));
+
+    var walkSpeed = (1 - smoothstep(5.8, 7.0, t)) * smoothstep(0.0, 0.4, t);
+    var stridePhase = t * 5.6;
+
+    var wrapFade = 1.0 - smoothstep(11.15, 11.95, t) * 0.72;
+    var enterFade = smoothstep(0.0, 0.35, t);
+    var alpha = Math.max(0.28, enterFade * wrapFade);
+
+    return {
+      x: x,
+      y: y,
+      scale: depthScale,
+      walkSpeed: walkSpeed,
+      stridePhase: stridePhase,
+      alpha: alpha
+    };
+  }
+
+  // --- Monolith Awakening Curve ---
+  function computeMonolithStates(t, visitor) {
+    var globalCooldown = 1.0 - smoothstep(11.15, 11.96, t);
+    var climaxFactor = smoothstep(7.6, 9.2, t) * globalCooldown;
+
+    var states = [];
+    var sumWake = 0;
+
+    for (var i = 0; i < MONOLITHS.length; i++) {
+      var m = MONOLITHS[i];
+      var baseWake = smoothstep(m.wakeStart, m.wakeFull, t) * globalCooldown;
+
+      var ptrBoost = 0;
+      if (pointer.active && pointer.strength > 0.01) {
+        var dxp = pointer.x - m.baseX;
+        var dyp = (pointer.y - (m.baseY - m.h * 0.35)) * 1.1;
+        var distP = Math.hypot(dxp, dyp);
+        ptrBoost = smoothstep(420, 90, distP) * 0.85 * pointer.strength;
+      }
+
+      var wake = clamp(Math.max(baseWake, ptrBoost), 0, 1);
+
+      var slowBreath = Math.sin(t * m.breathFreq + m.phase);
+      var climaxWave = Math.sin(t * 2.55 - i * 0.72);
+      var pulse = wake * (0.5 + 0.5 * climaxWave) * (0.35 + 0.65 * climaxFactor);
+
+      var swellX = 1.0 + 0.012 * slowBreath + wake * (0.048 + 0.024 * pulse);
+      var swellY = 1.0 - 0.009 * slowBreath + wake * (0.040 + 0.020 * Math.sin(t * 2.55 - i * 0.72 + 0.6));
+      var swayRad = (0.005 + 0.017 * wake) * Math.sin(t * (m.breathFreq * 0.72) + m.phase * 1.3);
+
+      // Sharp dramatic bottom-up internal LED fill progression!
+      // At wake = 0.35 (M3 at t=6.0s), fillFront ~ 0.52 -> lower half blazing fiery amber, crown still dark indigo!
+      var fillFront = Math.pow(wake, 0.86) * 1.36;
+
+      // Dynamic psychedelic mid-color resonance shift at climax
+      var shiftMix = climaxFactor * (0.28 + 0.26 * Math.sin(t * 1.9 + m.phase));
+      var dynMid = mixColor(m.palette.mid, m.palette.climaxShift, shiftMix);
+
+      sumWake += wake;
+      states.push({
+        m: m,
+        idx: i,
+        wake: wake,
+        fillFront: fillFront,
+        pulse: pulse,
+        climaxFactor: climaxFactor,
+        swellX: swellX,
+        swellY: swellY,
+        swayRad: swayRad,
+        dynMid: dynMid,
+        contour: buildMonolithContour(m, swellX, swellY, swayRad)
+      });
+    }
+
+    return {
+      list: states,
+      avgWake: sumWake / MONOLITHS.length,
+      climaxFactor: climaxFactor,
+      globalCooldown: globalCooldown
+    };
+  }
+
+  // --- Draw Sky + Classical Colonnade + Dynamic Colored Sky Bounce ---
+  function drawSkyAndColonnade(t, mStates) {
+    ctx.drawImage(skyFacadeCanvas, 0, 0);
+
+    if (mStates.avgWake > 0.01) {
+      ctx.save();
+      ctx.globalCompositeOperation = 'screen';
+      for (var i = 0; i < mStates.list.length; i++) {
+        var st = mStates.list[i];
+        if (st.wake < 0.03) continue;
+        var m = st.m;
+        var gx = m.baseX;
+        var gy = m.baseY - m.h * 0.52;
+        var rad = Math.max(m.w, m.h) * (1.15 + 0.38 * st.pulse);
+        var grad = ctx.createRadialGradient(gx, gy, rad * 0.08, gx, gy, rad);
+        var a = st.wake * (0.28 + 0.16 * st.pulse);
+        grad.addColorStop(0, rgba(st.dynMid, a));
+        grad.addColorStop(0.45, rgba(m.palette.outer, a * 0.48));
+        grad.addColorStop(1, rgba(m.palette.outer, 0));
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, W, HORIZON_Y + 260);
+      }
+      ctx.restore();
+    }
+  }
+
+  // --- Draw Perspective Stone Plaza + Soft Feathered Wet-Stone Reflections + Ripples ---
+  function drawPlazaAndReflections(t, visitor, mStates) {
+    ctx.drawImage(plazaBaseCanvas, 0, HORIZON_Y - 10);
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(0, HORIZON_Y - 2, W, H - HORIZON_Y + 2);
+    ctx.clip();
+
+    // Subtle cool night moonlight sheen across plaza even when dormant
+    var moonSheen = ctx.createRadialGradient(540, 1220, 40, 540, 1280, 680);
+    moonSheen.addColorStop(0, 'rgba(64, 108, 178, 0.09)');
+    moonSheen.addColorStop(1, 'rgba(12, 20, 42, 0)');
+    ctx.fillStyle = moonSheen;
+    ctx.fillRect(0, HORIZON_Y, W, H - HORIZON_Y);
+
+    // 1. Soft Feathered Elliptical Ground Glow Pools & Wet-Stone Specular Smears (ZERO hard edges!)
+    ctx.globalCompositeOperation = 'screen';
+    for (var i = 0; i < mStates.list.length; i++) {
+      var st = mStates.list[i];
+      var m = st.m;
+      var w = st.wake;
+      if (w < 0.015) continue;
+
+      var boost = 1.0 + 0.28 * st.pulse;
+
+      // Ground LED skirt glow pool hugging the stone base
+      var poolRx = m.w * (0.95 + 0.34 * w);
+      var poolRy = m.w * (0.28 + 0.12 * w);
+      var poolGrad = ctx.createRadialGradient(0, 0, poolRx * 0.06, 0, 0, poolRx);
+      poolGrad.addColorStop(0, rgba(m.palette.core, clamp(0.46 * w * boost, 0, 0.70)));
+      poolGrad.addColorStop(0.28, rgba(st.dynMid, clamp(0.52 * w * boost, 0, 0.74)));
+      poolGrad.addColorStop(0.65, rgba(m.palette.outer, clamp(0.24 * w, 0, 0.38)));
+      poolGrad.addColorStop(1, rgba(m.palette.outer, 0));
+      ctx.save();
+      ctx.translate(m.baseX, m.baseY + 14);
+      ctx.scale(1, poolRy / poolRx);
+      ctx.fillStyle = poolGrad;
+      ctx.beginPath();
+      ctx.arc(0, 0, poolRx, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+
+      // Soft feathered vertical wet-stone specular reflection column (smooth elliptical falloff!)
+      var smearRx = m.w * 0.62;
+      var smearRy = Math.min(H - m.baseY + 260, m.h * 0.96 + 220);
+      var smearGrad = ctx.createRadialGradient(0, 0, smearRx * 0.08, 0, 0, smearRx);
+      smearGrad.addColorStop(0, rgba(st.dynMid, clamp(0.32 * w * boost, 0, 0.48)));
+      smearGrad.addColorStop(0.45, rgba(st.dynMid, clamp(0.16 * w * boost, 0, 0.28)));
+      smearGrad.addColorStop(0.82, rgba(m.palette.outer, clamp(0.06 * w, 0, 0.12)));
+      smearGrad.addColorStop(1, rgba(m.palette.outer, 0));
+
+      ctx.save();
+      ctx.translate(m.baseX, m.baseY + smearRy * 0.42);
+      ctx.scale(1, smearRy / smearRx);
+      ctx.fillStyle = smearGrad;
+      ctx.beginPath();
+      ctx.arc(0, 0, smearRx, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // 2. Individual Flagstone Specular Glints (broken shimmering wet stone tiles!)
+    if (mStates.avgWake > 0.01) {
+      for (var s = 0; s < SLABS.length; s++) {
+        var slab = SLABS[s];
+        var rr = 0;
+        var gg = 0;
+        var bb = 0;
+        var weightSum = 0;
+
+        for (var k = 0; k < mStates.list.length; k++) {
+          var st2 = mStates.list[k];
+          if (st2.wake < 0.04) continue;
+          var m2 = st2.m;
+          var dx = (slab.cx - m2.baseX) / (m2.w * 0.92);
+          var dyRaw = slab.cy - m2.baseY;
+          var dy = dyRaw >= -40 ? dyRaw / (m2.h * 0.96 + 240) : dyRaw / 110;
+          var d2 = dx * dx * 1.12 + dy * dy * 1.25;
+          if (d2 > 2.4) continue;
+          var infl = Math.exp(-d2 * 1.75) * st2.wake * (0.9 + 0.34 * st2.pulse);
+          var col = mixColor(st2.dynMid, m2.palette.core, 0.32 * infl);
+          rr += col[0] * infl;
+          gg += col[1] * infl;
+          bb += col[2] * infl;
+          weightSum += infl;
+        }
+
+        if (weightSum > 0.04) {
+          var alpha = clamp(weightSum * slab.sheen * 0.42, 0, 0.46);
+          var inv = 1 / weightSum;
+          ctx.fillStyle = 'rgba(' +
+            Math.round(clamp(rr * inv, 0, 255)) + ',' +
+            Math.round(clamp(gg * inv, 0, 255)) + ',' +
+            Math.round(clamp(bb * inv, 0, 255)) + ',' +
+            alpha.toFixed(3) + ')';
+
+          ctx.beginPath();
+          ctx.moveTo(slab.x00 + 2, slab.y0 + 1.5);
+          ctx.lineTo(slab.x10 - 2, slab.y0 + 1.5);
+          ctx.lineTo(slab.x11 - 2, slab.y1 - 1.5);
+          ctx.lineTo(slab.x01 + 2, slab.y1 - 1.5);
+          ctx.closePath();
+          ctx.fill();
+        }
+      }
+    }
+
+    // 3. Perspective Proximity Sensor Ripples
+    drawProximityRipples(t, visitor, mStates);
+
+    ctx.restore();
+  }
+
+  function drawProximityRipples(t, visitor, mStates) {
+    var rippleCount = 4;
+    var period = 2.4;
+    var perspRatio = lerp(0.32, 0.24, (1752 - visitor.y) / 520);
+
+    for (var i = 0; i < rippleCount; i++) {
+      var localT = (t + i * (period / rippleCount)) % period;
+      var prog = localT / period;
+      var radius = 26 + Math.pow(prog, 0.84) * (240 + 460 * smoothstep(0.8, 4.5, t));
+
+      var env = Math.sin(prog * Math.PI);
+      var intensity = lerp(0.24, 0.78, smoothstep(1.0, 5.2, t)) * mStates.globalCooldown;
+      var alpha = env * env * intensity;
+      if (alpha < 0.015) continue;
+
+      var ringCol = mixColor([88, 232, 255], [255, 86, 206], smoothstep(2.2, 6.2, t));
+      ringCol = mixColor(ringCol, [255, 206, 114], smoothstep(7.4, 10.6, t) * 0.58);
+
+      ctx.save();
+      ctx.globalCompositeOperation = 'screen';
+      ctx.strokeStyle = rgba(ringCol, alpha * 0.82);
+      ctx.lineWidth = lerp(3.4, 1.2, prog);
+      ctx.beginPath();
+      ctx.ellipse(visitor.x, visitor.y + 4, radius, radius * perspRatio, 0, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.strokeStyle = rgba(ringCol, alpha * 0.24);
+      ctx.lineWidth = lerp(13, 5, prog);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    if (mStates.climaxFactor > 0.05) {
+      for (var h = 0; h < 2; h++) {
+        var hp = ((t * 0.58 + h * 0.5) % 1.0);
+        var hRad = 120 + hp * 780;
+        var hAlpha = Math.sin(hp * Math.PI) * mStates.climaxFactor * 0.42;
+        ctx.save();
+        ctx.globalCompositeOperation = 'screen';
+        ctx.strokeStyle = rgba(h === 0 ? [72, 244, 255] : [255, 92, 212], hAlpha);
+        ctx.lineWidth = 3.8;
+        ctx.beginPath();
+        ctx.ellipse(540, 1280, hRad, hRad * 0.25, 0, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+
+    if (pointer.active && pointer.y > HORIZON_Y) {
+      var pr = 36 + ((t * 140) % 180);
+      var pa = (1 - (pr - 36) / 180) * 0.52;
+      ctx.save();
+      ctx.globalCompositeOperation = 'screen';
+      ctx.strokeStyle = rgba([130, 248, 255], pa);
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.ellipse(pointer.x, pointer.y, pr, pr * 0.28, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
+  // --- Render a Single Inflatable Translucent Stone Monolith (Luminous Multi-Pass SSS) ---
+  function drawMonolith(st, allStates, t) {
+    var m = st.m;
+    var w = st.wake;
+    var pts = st.contour;
+    var hh = m.h * st.swellY;
+    var hw = (m.w * 0.5) * st.swellX;
+    var topY = m.baseY - hh;
+    var centerX = m.baseX + m.lean * m.w * 0.35;
+
+    // Pass 1: Grounded Dark Contact AO Shadow (anchors air-cushion stone heavily to floor)
+    ctx.save();
+    var shadowGrad = ctx.createRadialGradient(m.baseX, m.baseY + 4, hw * 0.22, m.baseX, m.baseY + 4, hw * 1.14);
+    shadowGrad.addColorStop(0, 'rgba(2, 4, 10, 0.90)');
+    shadowGrad.addColorStop(0.66, 'rgba(3, 6, 14, 0.56)');
+    shadowGrad.addColorStop(1, 'rgba(3, 6, 14, 0)');
+    ctx.fillStyle = shadowGrad;
+    ctx.beginPath();
+    ctx.ellipse(m.baseX, m.baseY + 6, hw * 1.10, hw * 0.20, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    // Pass 2: Radiant Atmospheric Subsurface Outer Bloom Halo
+    if (w > 0.02) {
+      ctx.save();
+      ctx.globalCompositeOperation = 'screen';
+      var haloR = Math.max(m.w, m.h) * (0.78 + 0.18 * st.pulse);
+      var haloY = m.baseY - hh * (0.28 + 0.24 * clamp(st.fillFront, 0, 1));
+      var haloGrad = ctx.createRadialGradient(centerX, haloY, haloR * 0.12, centerX, haloY, haloR);
+      var haloA = w * (0.42 + 0.18 * st.pulse);
+      haloGrad.addColorStop(0, rgba(st.dynMid, haloA));
+      haloGrad.addColorStop(0.42, rgba(m.palette.outer, haloA * 0.50));
+      haloGrad.addColorStop(1, rgba(m.palette.outer, 0));
+      ctx.fillStyle = haloGrad;
+      ctx.beginPath();
+      ctx.arc(centerX, haloY, haloR, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // Pass 3..6: Clipped inside the breathing broad-crowned inflatable boulder
+    ctx.save();
+    traceSmoothClosedPath(ctx, pts);
+    ctx.clip();
+
+    // Pass 3A: Dormant Cold Midnight-Indigo Mineral Membrane Volume
+    var dormGrad = ctx.createRadialGradient(
+      centerX - hw * 0.26, topY + hh * 0.24, hw * 0.08,
+      centerX + hw * 0.10, m.baseY - hh * 0.34, Math.max(hw, hh) * 1.18
+    );
+    dormGrad.addColorStop(0, '#2c416b');
+    dormGrad.addColorStop(0.36, '#172544');
+    dormGrad.addColorStop(0.76, '#0c1428');
+    dormGrad.addColorStop(1.0, '#070b18');
+    ctx.fillStyle = dormGrad;
+    ctx.fillRect(m.baseX - hw * 1.5, topY - 24, hw * 3.0, hh + 48);
+
+    // Subtle dormant whisper glow along ground seam even at t = 0.6s
+    var idleBreath = 0.08 + 0.045 * Math.sin(t * m.breathFreq + m.phase);
+    var idleGrad = ctx.createLinearGradient(0, m.baseY, 0, m.baseY - hh * 0.26);
+    idleGrad.addColorStop(0, rgba(st.dynMid, idleBreath));
+    idleGrad.addColorStop(1, rgba(st.dynMid, 0));
+    ctx.fillStyle = idleGrad;
+    ctx.fillRect(m.baseX - hw * 1.5, m.baseY - hh * 0.3, hw * 3.0, hh * 0.34);
+
+    // Pass 3B: High-Saturation Bottom-Up Subsurface Internal Illumination
+    if (w > 0.005) {
+      var fillPx = hh * clamp(st.fillFront, 0.04, 1.42);
+      var hotMix = clamp(w * (0.94 + 0.22 * st.pulse), 0, 1);
+
+      // Primary rich saturated bottom-up fill wave
+      var upGrad = ctx.createLinearGradient(0, m.baseY + 8, 0, m.baseY - fillPx - hh * 0.12);
+      upGrad.addColorStop(0.0, rgba(mixColor(st.dynMid, m.palette.core, 0.52), clamp(w * 1.25, 0, 1)));
+      upGrad.addColorStop(0.30, rgba(st.dynMid, clamp(w * 1.15, 0, 1)));
+      upGrad.addColorStop(0.68, rgba(mixColor(st.dynMid, m.palette.outer, 0.45), clamp(w * 1.0, 0, 0.96)));
+      upGrad.addColorStop(0.90, rgba(m.palette.outer, clamp(w * 0.48, 0, 0.55)));
+      upGrad.addColorStop(1.0, rgba(m.palette.outer, 0));
+      ctx.fillStyle = upGrad;
+      ctx.fillRect(m.baseX - hw * 1.5, topY - 24, hw * 3.0, hh + 48);
+
+      // Luminous internal hollow-core radial bloom
+      ctx.save();
+      ctx.globalCompositeOperation = 'screen';
+      var coreY = m.baseY - hh * (0.22 + 0.26 * clamp(w, 0, 1));
+      var coreR = Math.max(hw * 1.15, fillPx * 0.92);
+      var coreGrad = ctx.createRadialGradient(centerX, coreY, hw * 0.05, centerX, coreY - hh * 0.06, coreR);
+      coreGrad.addColorStop(0.0, rgba(m.palette.core, 0.92 * hotMix));
+      coreGrad.addColorStop(0.24, rgba(mixColor(m.palette.core, st.dynMid, 0.45), 0.78 * hotMix));
+      coreGrad.addColorStop(0.58, rgba(st.dynMid, 0.54 * hotMix));
+      coreGrad.addColorStop(1.0, rgba(m.palette.outer, 0));
+      ctx.fillStyle = coreGrad;
+      ctx.fillRect(m.baseX - hw * 1.5, topY - 24, hw * 3.0, hh + 48);
+
+      // Intense bottom LED emitter strip right along floor contact
+      var baseLed = ctx.createRadialGradient(m.baseX, m.baseY - 4, hw * 0.06, m.baseX, m.baseY - 4, hw * 1.02);
+      baseLed.addColorStop(0, rgba(m.palette.core, 0.85 * w));
+      baseLed.addColorStop(0.45, rgba(st.dynMid, 0.48 * w));
+      baseLed.addColorStop(1, rgba(st.dynMid, 0));
+      ctx.fillStyle = baseLed;
+      ctx.fillRect(m.baseX - hw * 1.5, m.baseY - hh * 0.42, hw * 3.0, hh * 0.46);
+      ctx.restore();
+    }
+
+    // Pass 4: Crisp Procedural Granite/Quartz Veining Attenuation
+    var tex = monolithTextures[st.idx];
+    ctx.save();
+    ctx.globalCompositeOperation = 'multiply';
+    ctx.globalAlpha = lerp(0.84, 0.64, w);
+    ctx.drawImage(tex, m.baseX - hw * 1.16, topY - 10, hw * 2.32, hh + 20);
+    ctx.restore();
+
+    // Post-texture incandescent subsurface emission bloom (keeps awakened colors ELECTRIC & glowing!)
+    if (w > 0.08) {
+      ctx.save();
+      ctx.globalCompositeOperation = 'screen';
+      var glowY = m.baseY - hh * (0.24 + 0.24 * clamp(w, 0, 1));
+      var glowR = Math.max(hw * 1.10, hh * clamp(st.fillFront, 0.1, 1.15) * 0.82);
+      var postGlow = ctx.createRadialGradient(centerX, glowY, hw * 0.04, centerX, glowY, glowR);
+      var pgA = w * (0.40 + 0.15 * st.pulse);
+      postGlow.addColorStop(0.0, rgba(m.palette.core, pgA * 0.72));
+      postGlow.addColorStop(0.30, rgba(st.dynMid, pgA * 0.78));
+      postGlow.addColorStop(0.74, rgba(m.palette.outer, pgA * 0.28));
+      postGlow.addColorStop(1.0, rgba(m.palette.outer, 0));
+      ctx.fillStyle = postGlow;
+      ctx.fillRect(m.baseX - hw * 1.5, topY - 24, hw * 3.0, hh + 48);
+
+      // Subtle crystalline quartz highlight sparkle from mineral map
+      ctx.globalCompositeOperation = 'soft-light';
+      ctx.globalAlpha = 0.36 * w;
+      ctx.drawImage(tex, m.baseX - hw * 1.16, topY - 10, hw * 2.32, hh + 20);
+      ctx.restore();
+    }
+
+    // Pass 5: Tailored Curved Inflatable Panel Stitch Seams, Pillow Bulges & Base Wrinkles
+    drawInflatableSeamsAndWrinkles(st, hw, hh, t);
+
+    // Optional matte circular air-port / sensor detail
+    if (m.hasPort) {
+      var pv = m.portV;
+      var pProfile = getBoulderHalfWidth(m, pv);
+      var pShift = getBoulderCenterShift(m, pv) * m.w * st.swellX + Math.sin(st.swayRad) * hh * Math.pow(pv, 1.35);
+      var px = m.baseX + pShift + m.portU * hw * pProfile;
+      var py = m.baseY - pv * hh;
+      var pr = m.w * 0.036;
+      ctx.save();
+      ctx.fillStyle = 'rgba(8, 10, 18, 0.82)';
+      ctx.beginPath();
+      ctx.ellipse(px, py, pr, pr * 0.90, 0.1, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = rgba(w > 0.2 ? m.palette.rim : [88, 114, 162], 0.34);
+      ctx.lineWidth = 2.0;
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Pass 6A: Volumetric 3D Curvature Shading (keeps rock plump & spherical!)
+    var volShadow = ctx.createRadialGradient(
+      centerX - hw * 0.16, m.baseY - hh * 0.44, hw * 0.28,
+      centerX, m.baseY - hh * 0.42, Math.max(hw * 1.14, hh * 0.78)
+    );
+    volShadow.addColorStop(0, 'rgba(0, 0, 0, 0)');
+    volShadow.addColorStop(0.68, 'rgba(6, 8, 22, ' + lerp(0.30, 0.12, w).toFixed(3) + ')');
+    volShadow.addColorStop(1.0, 'rgba(4, 6, 18, ' + lerp(0.68, 0.34, w).toFixed(3) + ')');
+    ctx.fillStyle = volShadow;
+    ctx.fillRect(m.baseX - hw * 1.5, topY - 24, hw * 3.0, hh + 48);
+
+    // Pass 6B: Neighbor Cross-Bounce Rim Light
+    ctx.save();
+    ctx.globalCompositeOperation = 'screen';
+    for (var n = 0; n < allStates.length; n++) {
+      if (n === st.idx) continue;
+      var other = allStates[n];
+      if (other.wake < 0.12) continue;
+      var dx = other.m.baseX - m.baseX;
+      var dy = other.m.baseY - m.baseY;
+      var dist = Math.hypot(dx, dy);
+      if (dist > 680) continue;
+      var dirX = dx / (dist || 1);
+      var edgeX = centerX + dirX * hw * 0.94;
+      var edgeY = m.baseY - hh * 0.46;
+      var bounceStrength = smoothstep(680, 180, dist) * other.wake * 0.48;
+      var bGrad = ctx.createRadialGradient(edgeX, edgeY, hw * 0.04, edgeX, edgeY, hw * 0.88);
+      bGrad.addColorStop(0, rgba(other.m.palette.bounce, bounceStrength));
+      bGrad.addColorStop(1, rgba(other.m.palette.bounce, 0));
+      ctx.fillStyle = bGrad;
+      ctx.fillRect(m.baseX - hw * 1.5, topY - 24, hw * 3.0, hh + 48);
+    }
+
+    // Cool Moonlight Rim when dormant + Translucent SSS Rim when awakened
+    var rimGrad = ctx.createLinearGradient(centerX - hw, topY, centerX + hw * 0.55, topY + hh * 0.62);
+    var rimCol = mixColor([124, 178, 255], m.palette.rim, w);
+    rimGrad.addColorStop(0, rgba(rimCol, lerp(0.38, 0.52, w)));
+    rimGrad.addColorStop(0.24, rgba(rimCol, lerp(0.08, 0.14, w)));
+    rimGrad.addColorStop(1, rgba(rimCol, 0));
+    ctx.fillStyle = rimGrad;
+    ctx.fillRect(m.baseX - hw * 1.5, topY - 24, hw * 3.0, hh + 48);
+    ctx.restore();
+
+    ctx.restore(); // End clip
+
+    // Pass 6C: Soft Volumetric Edge Light (subtle outer bloom edge, NOT a hard cartoon outline!)
+    ctx.save();
+    traceSmoothClosedPath(ctx, pts);
+    var edgeCol = mixColor([98, 146, 226], m.palette.rim, w);
+    ctx.strokeStyle = rgba(edgeCol, lerp(0.18, 0.42 + 0.16 * st.pulse, w));
+    ctx.lineWidth = lerp(1.4, 2.6, w);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  function drawInflatableSeamsAndWrinkles(st, hw, hh, t) {
+    var m = st.m;
+    var w = st.wake;
+    var steps = 22;
+
+    // 1. Tailored Curved Inflatable Panel Seams (sweep naturally over the broad dome, NEVER pinch to a garlic tip!)
+    for (var s = 0; s < m.seams.length; s++) {
+      var uBase = m.seams[s];
+      var seamPts = [];
+
+      for (var i = 0; i <= steps; i++) {
+        var v = i / steps;
+        var profile = getBoulderHalfWidth(m, v);
+        var cShift = getBoulderCenterShift(m, v) * m.w * st.swellX;
+        var swayShift = Math.sin(st.swayRad) * hh * Math.pow(v, 1.35);
+        // Gentle spherical contour drift across the boulder face without collapsing to a single apex point!
+        var curvedU = uBase * (1.0 - 0.24 * Math.pow(v, 1.8)) + 0.08 * Math.sin(v * Math.PI) * (uBase >= 0 ? 1 : -1);
+        var ux = clamp(curvedU, -0.92, 0.92) * hw * profile;
+        var px = m.baseX + cShift + swayShift + ux;
+        var py = m.baseY - v * hh;
+        seamPts.push({ x: px, y: py });
+      }
+
+      // Soft recessed panel stitch crease (delicate, tactile, fades softly over top horizon)
+      ctx.save();
+      var creaseGrad = ctx.createLinearGradient(0, m.baseY, 0, m.baseY - hh);
+      var darkA = lerp(0.32, 0.22, w);
+      creaseGrad.addColorStop(0.0, 'rgba(6, 8, 18,' + (darkA * 1.15).toFixed(3) + ')');
+      creaseGrad.addColorStop(0.75, 'rgba(6, 8, 18,' + darkA.toFixed(3) + ')');
+      creaseGrad.addColorStop(1.0, 'rgba(6, 8, 18, 0.03)');
+
+      ctx.beginPath();
+      ctx.moveTo(seamPts[0].x, seamPts[0].y);
+      for (var j = 1; j < seamPts.length; j++) {
+        ctx.lineTo(seamPts[j].x, seamPts[j].y);
+      }
+      ctx.strokeStyle = creaseGrad;
+      ctx.lineWidth = lerp(1.8, 2.4, m.w / 560);
+      ctx.stroke();
+
+      // Soft inflated pillow-bulge highlight roll alongside seam
+      var offset = uBase >= 0 ? -3.8 : 3.8;
+      var bulgeCol = mixColor([124, 168, 232], m.palette.core, w);
+      ctx.beginPath();
+      ctx.moveTo(seamPts[0].x + offset, seamPts[0].y);
+      for (var j2 = 1; j2 < seamPts.length - 1; j2++) {
+        ctx.lineTo(seamPts[j2].x + offset, seamPts[j2].y);
+      }
+      ctx.strokeStyle = rgba(bulgeCol, lerp(0.11, 0.24, w));
+      ctx.lineWidth = 3.2;
+      ctx.stroke();
+
+      // Fine stitched panel ticks
+      ctx.setLineDash([3, 10]);
+      ctx.strokeStyle = 'rgba(4, 6, 14,' + lerp(0.20, 0.14, w).toFixed(3) + ')';
+      ctx.lineWidth = 1.1;
+      ctx.beginPath();
+      ctx.moveTo(seamPts[1].x, seamPts[1].y);
+      for (var j3 = 2; j3 < seamPts.length - 2; j3++) {
+        ctx.lineTo(seamPts[j3].x, seamPts[j3].y);
+      }
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // 2. Subtle Curved Horizontal / Diagonal Tailored Patch Seam (authentic sewn inflatable pattern!)
+    if (m.crossSeamV) {
+      ctx.save();
+      var cv0 = m.crossSeamV;
+      var cPts = [];
+      for (var cs = 0; cs <= 18; cs++) {
+        var uF = (cs / 18) * 2 - 1; // -1..1
+        var vv2 = clamp(cv0 + 0.055 * (1 - uF * uF) + 0.035 * uF * (m.asymmetry >= 0 ? 1 : -1), 0.15, 0.88);
+        var profC = getBoulderHalfWidth(m, vv2);
+        var cShift2 = getBoulderCenterShift(m, vv2) * m.w * st.swellX + Math.sin(st.swayRad) * hh * Math.pow(vv2, 1.35);
+        cPts.push({
+          x: m.baseX + cShift2 + uF * hw * profC * 0.98,
+          y: m.baseY - vv2 * hh
+        });
+      }
+      ctx.beginPath();
+      ctx.moveTo(cPts[0].x, cPts[0].y);
+      for (var ci = 1; ci < cPts.length; ci++) {
+        ctx.lineTo(cPts[ci].x, cPts[ci].y);
+      }
+      ctx.strokeStyle = 'rgba(6, 8, 18,' + lerp(0.24, 0.16, w).toFixed(3) + ')';
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.moveTo(cPts[0].x, cPts[0].y - 3.0);
+      for (var ci2 = 1; ci2 < cPts.length; ci2++) {
+        ctx.lineTo(cPts[ci2].x, cPts[ci2].y - 3.0);
+      }
+      ctx.strokeStyle = rgba(mixColor([124, 168, 232], m.palette.core, w), lerp(0.09, 0.20, w));
+      ctx.lineWidth = 2.4;
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // 3. Soft Air-Cushion Ground Compression Wrinkles near bottom skirt
+    var wrinkleCount = 9;
+    var flex = Math.sin(t * m.breathFreq + m.phase) * 2.8;
+    ctx.save();
+    for (var k = 0; k < wrinkleCount; k++) {
+      var frac = (k + 0.5) / wrinkleCount;
+      var uW = (frac * 2 - 1) * 0.80;
+      var prof0 = getBoulderHalfWidth(m, 0.02);
+      var bx = m.baseX + uW * hw * prof0;
+      var by = m.baseY - 1;
+      var len = hh * (0.048 + 0.028 * Math.sin(k * 2.3 + m.seed));
+      var bend = uW * 15 + flex;
+
+      ctx.beginPath();
+      ctx.moveTo(bx, by);
+      ctx.quadraticCurveTo(bx + bend * 0.55, by - len * 0.55, bx + bend, by - len);
+      ctx.strokeStyle = 'rgba(5, 7, 16,' + lerp(0.36, 0.22, w).toFixed(3) + ')';
+      ctx.lineWidth = 1.9;
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.moveTo(bx + 2.4, by);
+      ctx.quadraticCurveTo(bx + bend * 0.55 + 2.4, by - len * 0.55, bx + bend + 2.0, by - len);
+      var wCol = mixColor([116, 158, 224], m.palette.core, w);
+      ctx.strokeStyle = rgba(wCol, lerp(0.10, 0.22, w));
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  // --- Draw Poetic Backlit Architectural Visitor Silhouette ---
+  function drawVisitor(v, mStates, t) {
+    ctx.save();
+    ctx.globalAlpha = v.alpha;
+
+    var x = v.x;
+    var y = v.y;
+    var s = v.scale;
+    var figH = 166 * s;
+    var stride = Math.sin(v.stridePhase) * v.walkSpeed;
+
+    // 1. Luminous footstep sensor aura
+    ctx.save();
+    ctx.globalCompositeOperation = 'screen';
+    var footRingCol = mixColor([104, 228, 255], [255, 168, 232], smoothstep(3.0, 9.0, t));
+    var fg = ctx.createRadialGradient(x, y + 2, 2, x, y + 2, 56 * s);
+    fg.addColorStop(0, rgba(footRingCol, 0.48));
+    fg.addColorStop(0.55, rgba(footRingCol, 0.16));
+    fg.addColorStop(1, rgba(footRingCol, 0));
+    ctx.fillStyle = fg;
+    ctx.beginPath();
+    ctx.ellipse(x, y + 3, 56 * s, 16 * s, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    // 2. Soft feathered perspective shadow cast forward from glowing monoliths
+    var shadowLen = (52 + 125 * mStates.avgWake) * s;
+    var shGrad = ctx.createLinearGradient(x, y, x - 22 * s, y + shadowLen);
+    shGrad.addColorStop(0, 'rgba(3, 5, 12, 0.78)');
+    shGrad.addColorStop(0.65, 'rgba(3, 5, 12, 0.28)');
+    shGrad.addColorStop(1, 'rgba(3, 5, 12, 0)');
+    ctx.fillStyle = shGrad;
+    ctx.beginPath();
+    ctx.moveTo(x - 14 * s, y + 2);
+    ctx.lineTo(x + 14 * s, y + 2);
+    ctx.lineTo(x - 2 * s, y + shadowLen);
+    ctx.lineTo(x - 36 * s, y + shadowLen);
+    ctx.closePath();
+    ctx.fill();
+
+    // 3. Natural Architectural Scale Silhouette (head, neck, tapered coat, striding legs)
+    var headY = y - figH * 0.90;
+    var neckY = y - figH * 0.82;
+    var shoulderY = y - figH * 0.77;
+    var coatHemY = y - figH * 0.40;
+    var hipY = y - figH * 0.44;
+
+    var leftFootX = x - (6.5 + stride * 11) * s;
+    var rightFootX = x + (6.5 - stride * 11) * s;
+    var leftFootY = y + Math.max(0, stride * 3) * s;
+    var rightFootY = y + Math.max(0, -stride * 3) * s;
+
+    var gazeTilt = (1 - v.walkSpeed) * 0.04 * Math.sin(t * 1.1);
+
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(gazeTilt);
+    ctx.translate(-x, -y);
+
+    ctx.fillStyle = '#060912';
+    ctx.strokeStyle = '#060912';
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+
+    // Legs
+    ctx.lineWidth = 9.5 * s;
+    ctx.beginPath();
+    ctx.moveTo(x - 5.5 * s, hipY);
+    ctx.lineTo(x - (6.5 + stride * 6.5) * s, y - figH * 0.20);
+    ctx.lineTo(leftFootX, leftFootY);
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.moveTo(x + 5.5 * s, hipY);
+    ctx.lineTo(x + (6.5 - stride * 6.5) * s, y - figH * 0.20);
+    ctx.lineTo(rightFootX, rightFootY);
+    ctx.stroke();
+
+    // Neck + sculpted long coat silhouette
+    ctx.beginPath();
+    ctx.moveTo(x - 4.2 * s, neckY - 2 * s);
+    ctx.lineTo(x + 4.2 * s, neckY - 2 * s);
+    ctx.quadraticCurveTo(x + 13 * s, shoulderY - 1 * s, x + 16.5 * s, shoulderY + 6 * s);
+    ctx.quadraticCurveTo(x + 19 * s, y - figH * 0.56, x + 17.5 * s, coatHemY);
+    ctx.lineTo(x - 17.5 * s, coatHemY);
+    ctx.quadraticCurveTo(x - 19 * s, y - figH * 0.56, x - 16.5 * s, shoulderY + 6 * s);
+    ctx.quadraticCurveTo(x - 13 * s, shoulderY - 1 * s, x - 4.2 * s, neckY - 2 * s);
+    ctx.closePath();
+    ctx.fill();
+
+    // Subtle relaxed arms
+    ctx.lineWidth = 6.2 * s;
+    ctx.beginPath();
+    ctx.moveTo(x - 14.5 * s, shoulderY + 6 * s);
+    ctx.lineTo(x - (17.5 - stride * 7) * s, coatHemY - 4 * s);
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.moveTo(x + 14.5 * s, shoulderY + 6 * s);
+    ctx.lineTo(x + (17.5 + stride * 7) * s, coatHemY - 4 * s);
+    ctx.stroke();
+
+    // Head
+    ctx.beginPath();
+    ctx.ellipse(x, headY, 9.2 * s, 10.6 * s, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Crisp luminous backlight rim catching monolith glow
+    var rimAlpha = lerp(0.32, 0.90, mStates.avgWake);
+    var rimColor = mixColor([124, 218, 255], [255, 206, 138], smoothstep(3.8, 8.5, t));
+    ctx.strokeStyle = rgba(rimColor, rimAlpha);
+    ctx.lineWidth = 2.0 * s;
+    ctx.beginPath();
+    ctx.ellipse(x, headY, 9.6 * s, 11.0 * s, 0, -Math.PI * 0.88, -Math.PI * 0.12);
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.moveTo(x - 16 * s, shoulderY + 6 * s);
+    ctx.quadraticCurveTo(x, shoulderY - 3 * s, x + 16 * s, shoulderY + 6 * s);
+    ctx.stroke();
+
+    ctx.restore();
+    ctx.restore();
+  }
+
+  // --- Draw Atmospheric Low Mist & Drifting Luminous Motes ---
+  function drawAtmosphereAndMotes(t, mStates) {
+    if (mStates.avgWake < 0.04) return;
+
+    ctx.save();
+    ctx.globalCompositeOperation = 'screen';
+
+    var mistBands = [
+      { y: 1080, h: 195, col: [255, 58, 174], phase: 0.4 },
+      { y: 1295, h: 220, col: [32, 232, 238], phase: 2.1 },
+      { y: 1175, h: 215, col: [255, 166, 52], phase: 4.3 }
+    ];
+
+    for (var b = 0; b < mistBands.length; b++) {
+      var mb = mistBands[b];
+      var mx = W * 0.5 + Math.sin(t * 0.42 + mb.phase) * 180;
+      var ma = mStates.avgWake * (0.065 + 0.075 * mStates.climaxFactor);
+      var mg = ctx.createRadialGradient(mx, mb.y, 40, mx, mb.y, 560);
+      mg.addColorStop(0, rgba(mb.col, ma));
+      mg.addColorStop(1, rgba(mb.col, 0));
+      ctx.fillStyle = mg;
+      ctx.beginPath();
+      ctx.ellipse(mx, mb.y, 590, mb.h, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    var moteGlobal = smoothstep(2.4, 7.6, t) * mStates.globalCooldown;
+    if (moteGlobal > 0.02) {
+      for (var i = 0; i < MOTES.length; i++) {
+        var mt = MOTES[i];
+        var my = mt.y0 - ((t * mt.speed + mt.phase * 40) % 980);
+        if (my < 300 || my > 1760) continue;
+        var mx2 = mt.x + Math.sin(t * mt.driftFreq + mt.phase) * mt.driftAmp;
+        var twinkle = 0.45 + 0.55 * Math.sin(t * 3.2 + mt.phase * 2.1);
+        var mAlpha = moteGlobal * twinkle * 0.58 * smoothstep(300, 500, my) * smoothstep(1760, 1500, my);
+        if (mAlpha < 0.02) continue;
+
+        var pal = MONOLITHS[mt.hueIdx].palette;
+        var col = mixColor(pal.rim, pal.core, 0.55);
+        var mr = mt.r * (1.0 + 0.42 * mStates.climaxFactor);
+
+        var dotG = ctx.createRadialGradient(mx2, my, 0, mx2, my, mr * 3.6);
+        dotG.addColorStop(0, rgba(col, mAlpha));
+        dotG.addColorStop(0.45, rgba(pal.mid, mAlpha * 0.46));
+        dotG.addColorStop(1, rgba(pal.mid, 0));
+        ctx.fillStyle = dotG;
+        ctx.beginPath();
+        ctx.arc(mx2, my, mr * 3.6, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    ctx.restore();
+  }
+
+  // --- Subtle Photographic Vignette ---
+  function drawVignette(mStates) {
+    var vig = ctx.createRadialGradient(W * 0.5, H * 0.52, W * 0.34, W * 0.5, H * 0.52, H * 0.68);
+    vig.addColorStop(0, 'rgba(0, 0, 0, 0)');
+    vig.addColorStop(0.75, 'rgba(3, 6, 16, ' + lerp(0.28, 0.16, mStates.avgWake).toFixed(3) + ')');
+    vig.addColorStop(1.0, 'rgba(2, 4, 12, ' + lerp(0.60, 0.40, mStates.avgWake).toFixed(3) + ')');
+    ctx.fillStyle = vig;
+    ctx.fillRect(0, 0, W, H);
+  }
+
+  // --- Master Frame Render ---
+  function render(t) {
+    var visitor = getVisitorState(t);
+    var mStates = computeMonolithStates(t, visitor);
+
+    drawSkyAndColonnade(t, mStates);
+    drawPlazaAndReflections(t, visitor, mStates);
+
+    var visitorDrawn = false;
+    for (var i = 0; i < mStates.list.length; i++) {
+      var st = mStates.list[i];
+      if (!visitorDrawn && st.m.baseY > visitor.y) {
+        drawVisitor(visitor, mStates, t);
+        visitorDrawn = true;
+      }
+      drawMonolith(st, mStates.list, t);
+    }
+    if (!visitorDrawn) {
+      drawVisitor(visitor, mStates, t);
+    }
+
+    drawAtmosphereAndMotes(t, mStates);
+    drawVignette(mStates);
+  }
+
+  // --- Init & Loop ---
+  bakeSkyAndColonnade();
+  bakePlaza();
+  bakeMonolithTextures();
+
+  var paused = false;
+  var elapsedMs = 0;
+  var lastNow = null;
+
+  function syncPlayUI() {
+    if (!playBtn) return;
+    document.body.classList.toggle('paused', paused);
+    playBtn.classList.toggle('paused', paused);
+    playBtn.setAttribute('data-paused', paused ? 'true' : 'false');
+    var label = paused ? '继续播放' : '暂停';
+    playBtn.setAttribute('aria-label', label);
+    playBtn.title = label;
+  }
+
+  if (playBtn) {
+    playBtn.addEventListener('click', function () {
+      paused = !paused;
+      lastNow = performance.now();
+      syncPlayUI();
+    });
+  }
+
+  function tick(now) {
+    if (lastNow === null) {
+      lastNow = now;
+      elapsedMs = now;
+    } else if (!paused) {
+      var dt = now - lastNow;
+      if (dt >= 0 && dt < 2000) {
+        elapsedMs += dt;
+      } else if (dt >= 2000) {
+        elapsedMs = now;
+      }
+      lastNow = now;
+    } else {
+      lastNow = now;
+    }
+
+    if (!pointer.active && pointer.strength > 0) {
+      pointer.strength = Math.max(0, pointer.strength - 0.04);
+    }
+
+    var t = ((elapsedMs % LOOP_MS) + LOOP_MS) % LOOP_MS / 1000;
+    render(t);
+    requestAnimationFrame(tick);
+  }
+
+  syncPlayUI();
+  render(0);
+  requestAnimationFrame(tick);
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,2097 @@
+<!doctype html>
+<html lang="zh-Hans" data-reduced-motion-t="6">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>浮雕逐帧演变的香水片 · FA-112</title>
+  <style>
+* {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+}
+
+html,
+body {
+  width: 100%;
+  height: 100%;
+  background: #040405;
+  overflow: hidden;
+}
+
+body {
+  display: grid;
+  place-items: center;
+}
+
+.stage-wrap {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+}
+
+#stage {
+  display: block;
+  width: min(100vw, 56.25vh);
+  height: min(100vh, 177.777778vw);
+  background: #050506;
+  box-shadow: 0 24px 80px rgba(0, 0, 0, 0.85);
+}
+
+@supports (height: 100dvh) {
+  #stage {
+    width: min(100vw, 56.25dvh);
+    height: min(100dvh, 177.777778vw);
+  }
+}
+</style>
+</head>
+<body>
+  <main class="stage-wrap">
+    <canvas id="stage" width="1080" height="1920" role="img" aria-label="暗调明暗对照的古典石灰岩浅浮雕逐帧呼吸裂开，原创多面体水晶香膏瓶在金银斜光扫射下自石壁浮现。"></canvas>
+  </main>
+  <script>
+/* FallArt 约定：URL 参数 ?t=<秒> 跳到该时间点并暂停；?t= 不带值或没有该参数时正常播放。
+   做法：接管 performance.now 与 requestAnimationFrame，用虚拟时钟从 0 快进到 t（不改 demo 自身逻辑）。 */
+(function () {
+  var q = new URLSearchParams(location.search);
+  if (!q.has('t')) return;
+  var raw = (q.get('t') || '').trim();
+  if (raw === '') return;
+  var target = parseFloat(raw);
+  if (!isFinite(target) || target < 0) return;
+  var STEP = 1000 / 30, targetMs = target * 1000;
+  var vnow = 0, frozen = false, cbs = new Map(), nextId = 1;
+  var nativeRAF = window.requestAnimationFrame.bind(window);
+  performance.now = function () { return vnow; };
+  if (window.Date) { var base = Date.now(); Date.now = function () { return base + vnow; }; }
+  window.requestAnimationFrame = function (cb) { var id = nextId++; cbs.set(id, cb); return id; };
+  window.cancelAnimationFrame = function (id) { cbs.delete(id); };
+  function runFrame() { var list = Array.from(cbs.values()); cbs.clear(); list.forEach(function (cb) { try { cb(vnow); } catch (e) { console.error(e); } }); }
+  function advance() {
+    if (vnow >= targetMs) { frozen = true; runFrame(); return; }
+    vnow = Math.min(targetMs, vnow + STEP);
+    runFrame();
+    setTimeout(advance, 0);
+  }
+  function start() { setTimeout(advance, 0); }
+  if (document.readyState === 'complete') start(); else window.addEventListener('load', start);
+})();
+</script>
+  <script>
+/* FallArt 约定：响应 prefers-reduced-motion。
+   系统开启「减弱动效」时：demo 停在代表帧（data-reduced-motion-t，默认 6 秒）并暂停；未开启时不改变 demo 行为。
+   做法与 seek.js 相同：接管 performance.now / requestAnimationFrame，用虚拟时钟从 0 快进到代表帧后冻结。
+   若 URL 带 ?t=<秒>（seek.js 接管），本脚本不介入。 */
+(function () {
+  var q = new URLSearchParams(location.search);
+  if (q.has('t') && (q.get('t') || '').trim() !== '') return;
+  var mq = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+  if (!mq || !mq.matches) return;
+  var attr = document.documentElement.getAttribute('data-reduced-motion-t');
+  var target = parseFloat(attr);
+  if (!isFinite(target) || target < 0) target = 6;
+  var STEP = 1000 / 30, targetMs = target * 1000;
+  var vnow = 0, cbs = new Map(), nextId = 1;
+  performance.now = function () { return vnow; };
+  window.requestAnimationFrame = function (cb) { var id = nextId++; cbs.set(id, cb); return id; };
+  window.cancelAnimationFrame = function (id) { cbs.delete(id); };
+  function runFrame() { var list = Array.from(cbs.values()); cbs.clear(); list.forEach(function (cb) { try { cb(vnow); } catch (e) { console.error(e); } }); }
+  function markPausedUI() {
+    // 统一把播放控件显示成暂停态（各 demo 的控件写法不同，这里按常见约定逐一设置）
+    try {
+      document.body.classList.add('paused');
+      var btns = document.querySelectorAll('#play, #playback, .play-toggle');
+      btns.forEach(function (b) {
+        b.classList.add('paused');
+        b.setAttribute('data-paused', 'true');
+        var zh = /[\u4e00-\u9fff]/.test(b.getAttribute('aria-label') || '');
+        var lab = zh ? '继续播放' : 'Play';
+        b.setAttribute('aria-label', lab); b.title = lab;
+      });
+      document.querySelectorAll('#status, .status, #live-label, #play-label').forEach(function (el) {
+        el.setAttribute('data-paused', '');
+        var leaf = el.children.length ? el.lastElementChild : el;
+        var t = (leaf.textContent || '').trim();
+        if (/^(Playing|Live|PLAYING)$/i.test(t)) leaf.textContent = 'Paused';
+        else if (/^(Pause|PAUSE)$/.test(t)) leaf.textContent = 'Still';
+      });
+    } catch (e) { console.error(e); }
+  }
+  function advance() {
+    if (vnow >= targetMs) { runFrame(); document.documentElement.setAttribute('data-reduced-motion', 'frozen'); markPausedUI(); return; }
+    vnow = Math.min(targetMs, vnow + STEP);
+    runFrame();
+    setTimeout(advance, 0);
+  }
+  function start() { setTimeout(advance, 0); }
+  if (document.readyState === 'complete') start(); else window.addEventListener('load', start);
+})();
+</script>
+  <script>
+(function () {
+  'use strict';
+
+  const W = 1080;
+  const H = 1920;
+  const RW = 405;
+  const RH = 720;
+  const SCALE = RW / W; // 0.375
+  const DURATION = 12.0;
+  const STOP_FPS = 8;
+
+  const canvas = document.getElementById('stage');
+  const ctx = canvas.getContext('2d', { alpha: false });
+
+  // Offscreen grayscale heightmap & shaded limestone relief buffers
+  const hCanvas = document.createElement('canvas');
+  hCanvas.width = RW;
+  hCanvas.height = RH;
+  const hCtx = hCanvas.getContext('2d', { willReadFrequently: true });
+
+  const rCanvas = document.createElement('canvas');
+  rCanvas.width = RW;
+  rCanvas.height = RH;
+  const rCtx = rCanvas.getContext('2d');
+  const rImg = rCtx.createImageData(RW, RH);
+  const rData32 = new Uint32Array(rImg.data.buffer);
+  const heightBuf = new Float32Array(RW * RH);
+
+  // Utility math
+  function clamp(v, lo, hi) {
+    return v < lo ? lo : v > hi ? hi : v;
+  }
+  function lerp(a, b, t) {
+    return a + (b - a) * t;
+  }
+  function smoothstep(e0, e1, x) {
+    const t = clamp((x - e0) / (e1 - e0), 0, 1);
+    return t * t * (3 - 2 * t);
+  }
+  function smootherstep(e0, e1, x) {
+    const t = clamp((x - e0) / (e1 - e0), 0, 1);
+    return t * t * t * (t * (t * 6 - 15) + 10);
+  }
+
+  // Deterministic PRNG (Mulberry32)
+  function mulberry32(seed) {
+    let a = seed >>> 0;
+    return function () {
+      a |= 0;
+      a = (a + 0x6d2b79f5) | 0;
+      let t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  function hash2D(ix, iy, seed) {
+    let h = (ix * 374761393 + iy * 668265263 + seed * 1442695041) | 0;
+    h = Math.imul(h ^ (h >>> 13), 1274126177);
+    return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+  }
+
+  function valueNoise2D(x, y, seed) {
+    const ix = Math.floor(x);
+    const iy = Math.floor(y);
+    const fx = x - ix;
+    const fy = y - iy;
+    const ux = fx * fx * (3 - 2 * fx);
+    const uy = fy * fy * (3 - 2 * fy);
+    const a = hash2D(ix, iy, seed);
+    const b = hash2D(ix + 1, iy, seed);
+    const c = hash2D(ix, iy + 1, seed);
+    const d = hash2D(ix + 1, iy + 1, seed);
+    return (a + (b - a) * ux) + ((c - a) + (a - b - c + d) * ux) * uy;
+  }
+
+  // Precompute weathered pitted ash-limestone height micro-texture (405x720)
+  const stoneGrain = new Float32Array(RW * RH);
+  const stoneAlbedo = new Float32Array(RW * RH);
+  const microChisel = new Float32Array(RW * RH);
+
+  (function buildStoneTextures() {
+    for (let y = 0; y < RH; y++) {
+      const row = y * RW;
+      for (let x = 0; x < RW; x++) {
+        const n1 = valueNoise2D(x * 0.015, y * 0.015, 11);
+        const n2 = valueNoise2D(x * 0.040, y * 0.040, 29);
+        const n3 = valueNoise2D(x * 0.112, y * 0.112, 53);
+        const n4 = valueNoise2D(x * 0.26, y * 0.26, 97);
+        const fine = hash2D(x, y, 131);
+
+        // Weathered mineral pits typical of ancient limestone relief
+        const pitNoise = valueNoise2D(x * 0.18, y * 0.18, 173);
+        const pit = pitNoise > 0.77 ? -Math.pow((pitNoise - 0.77) / 0.23, 1.75) * 0.24 : 0;
+
+        // Subtle diagonal stone-cutter chisel marks
+        const stria = Math.sin((x * 0.38 + y * 0.16) + n2 * 5.0) * 0.012;
+
+        stoneGrain[row + x] = (n1 * 0.42 + n2 * 0.28 + n3 * 0.17 + n4 * 0.09 + fine * 0.04 - 0.5) * 0.34 + pit + stria;
+        stoneAlbedo[row + x] = 0.85 + n1 * 0.22 + (n3 - 0.5) * 0.14 + (fine - 0.5) * 0.09 + pit * 0.65;
+        microChisel[row + x] = (fine - 0.5) * 0.042 + (n4 - 0.5) * 0.028;
+      }
+    }
+  })();
+
+  // Precompute tileable 35mm silver-halide film grain pattern (256x256)
+  const grainCanvas = document.createElement('canvas');
+  grainCanvas.width = 256;
+  grainCanvas.height = 256;
+  const grainCtx = grainCanvas.getContext('2d');
+  (function buildFilmGrain() {
+    const img = grainCtx.createImageData(256, 256);
+    const rng = mulberry32(411209);
+    const d = img.data;
+    for (let i = 0; i < d.length; i += 4) {
+      const g = (rng() + rng() + rng()) / 3;
+      const v = clamp(Math.round(g * 255), 0, 255);
+      d[i] = v;
+      d[i + 1] = v;
+      d[i + 2] = Math.max(0, v - 3);
+      d[i + 3] = 255;
+    }
+    grainCtx.putImageData(img, 0, 0);
+  })();
+
+  // Precompute deterministic dust motes
+  const dustMotes = [];
+  (function buildDust() {
+    const rng = mulberry32(112881);
+    for (let i = 0; i < 68; i++) {
+      dustMotes.push({
+        x: rng() * W,
+        y: rng() * H,
+        r: 1.0 + rng() * 2.5,
+        vx: 10 + rng() * 22,
+        vy: -14 - rng() * 24,
+        phase: rng() * Math.PI * 2,
+        warm: rng() > 0.45,
+        bright: 0.35 + rng() * 0.65
+      });
+    }
+  })();
+
+  // Precompute sharp jagged tapering mineral fissure fractures (in 405x720 relief space)
+  const fissures = [];
+  (function buildFissures() {
+    const rng = mulberry32(112517);
+    const defs = [
+      // Sharp branching fault cracks radiating from emerging vessel silhouette
+      { x0: 202, y0: 150, ang: -1.52, len: 112, segs: 14, w: 2.5 },
+      { x0: 144, y0: 304, ang: -2.42, len: 138, segs: 16, w: 2.9 },
+      { x0: 262, y0: 294, ang: -0.68, len: 136, segs: 16, w: 2.8 },
+      { x0: 138, y0: 416, ang: 2.92, len: 126, segs: 14, w: 2.6 },
+      { x0: 266, y0: 434, ang: 0.24, len: 128, segs: 14, w: 2.7 },
+      { x0: 160, y0: 546, ang: 2.24, len: 94, segs: 11, w: 2.3 },
+      { x0: 248, y0: 546, ang: 0.92, len: 96, segs: 11, w: 2.3 },
+      // Hairline diagonal mineral stress fracture across emerging stone vessel torso
+      { x0: 146, y0: 356, ang: 0.36, len: 118, segs: 13, w: 2.2 },
+      { x0: 256, y0: 472, ang: -2.76, len: 112, segs: 12, w: 2.0 }
+    ];
+
+    for (const df of defs) {
+      const pts = [{ x: df.x0, y: df.y0 }];
+      let cx = df.x0;
+      let cy = df.y0;
+      let a = df.ang;
+      const step = df.len / df.segs;
+      for (let i = 1; i <= df.segs; i++) {
+        // Sharp angular mineral kinks (jagged limestone fracture)
+        const kink = (rng() - 0.5) * 0.92;
+        a = lerp(a + kink, df.ang, 0.24);
+        const segL = step * (0.65 + rng() * 0.70);
+        cx += Math.cos(a) * segL;
+        cy += Math.sin(a) * segL;
+        pts.push({ x: cx, y: cy });
+      }
+
+      // Two crisp tributary hairline branches per main fissure
+      const branches = [];
+      for (const frac of [0.34, 0.62]) {
+        const bi = Math.floor(df.segs * frac);
+        const bpts = [pts[bi]];
+        let bx = pts[bi].x;
+        let by = pts[bi].y;
+        let ba = df.ang + (rng() > 0.5 ? 1 : -1) * (0.55 + rng() * 0.45);
+        const bSegs = 6;
+        for (let j = 1; j <= bSegs; j++) {
+          ba += (rng() - 0.5) * 0.78;
+          bx += Math.cos(ba) * (step * 0.74);
+          by += Math.sin(ba) * (step * 0.74);
+          bpts.push({ x: bx, y: by });
+        }
+        branches.push(bpts);
+      }
+      fissures.push({ pts, branches, w: df.w });
+    }
+  })();
+
+  // Precompute 7 photorealistic normal-mapped rocky limestone shard sprites (echoing r2.jpg!)
+  const shards = [
+    { x0: 360, y0: 645, dx: -176, dy: -118, r0: -0.44, dr: -0.32, scale: 1.18, seed: 11 },
+    { x0: 728, y0: 615, dx: 184, dy: -136, r0: 0.48, dr: 0.38, scale: 1.06, seed: 23 },
+    { x0: 325, y0: 1055, dx: -190, dy: -36, r0: -0.72, dr: -0.28, scale: 1.30, seed: 37 },
+    { x0: 755, y0: 1110, dx: 186, dy: -28, r0: 0.62, dr: 0.34, scale: 1.12, seed: 51 },
+    { x0: 540, y0: 448, dx: -44, dy: -145, r0: 0.22, dr: -0.22, scale: 0.92, seed: 67 },
+    { x0: 392, y0: 1355, dx: -148, dy: 64, r0: -0.58, dr: -0.26, scale: 0.88, seed: 83 },
+    { x0: 694, y0: 1365, dx: 156, dy: 52, r0: 0.78, dr: 0.30, scale: 0.96, seed: 97 }
+  ];
+
+  // Build real normal-mapped rocky chiseled limestone sprites (zero flat wireframe look!)
+  (function buildRockShardSprites() {
+    const SW = 180;
+    const SH = 140;
+    const cx = SW * 0.5;
+    const cy = SH * 0.54;
+    // Top-left raking light vector matching main relief
+    const Lx = -0.68;
+    const Ly = -0.62;
+    const Lz = 0.39;
+
+    for (const sh of shards) {
+      const rng = mulberry32(sh.seed * 1301);
+      // Irregular jagged rock silhouette radius function
+      const harm = [];
+      for (let k = 1; k <= 5; k++) {
+        harm.push({ a: rng() * 0.24 / k, p: rng() * Math.PI * 2, f: k + 1 });
+      }
+      const rxBase = 52 + rng() * 14;
+      const ryBase = 26 + rng() * 11;
+      const ridgeAng = -0.18 + (rng() - 0.5) * 0.32;
+      const cosR = Math.cos(ridgeAng);
+      const sinR = Math.sin(ridgeAng);
+
+      const spr = document.createElement('canvas');
+      spr.width = SW;
+      spr.height = SH;
+      const sCtx = spr.getContext('2d');
+      const img = sCtx.createImageData(SW, SH);
+      const d = img.data;
+
+      const hField = new Float32Array(SW * SH);
+      const mask = new Uint8Array(SW * SH);
+
+      for (let y = 0; y < SH; y++) {
+        for (let x = 0; x < SW; x++) {
+          const dx = x - cx;
+          const dy = y - cy;
+          const ang = Math.atan2(dy, dx);
+          // Craggy rock radius perturbation
+          let rMod = 1.0;
+          for (const hm of harm) rMod += Math.cos(ang * hm.f + hm.p) * hm.a;
+          const crag = (valueNoise2D(x * 0.16, y * 0.16, sh.seed * 7) - 0.5) * 0.26;
+          const nx = dx / (rxBase * (rMod + crag));
+          const ny = dy / (ryBase * (rMod + crag));
+          const dist = Math.hypot(nx, ny);
+          const idx = y * SW + x;
+
+          if (dist < 1.0) {
+            mask[idx] = 1;
+            // Chiseled two-plane rocky ridge height + rough multi-octave pitted stone relief
+            const u = dx * cosR + dy * sinR;
+            const v = -dx * sinR + dy * cosR;
+            const ridgeProfile = clamp(1.0 - Math.abs(v) / (ryBase * 1.05), 0, 1);
+            const dome = Math.sqrt(Math.max(0, 1.0 - dist * dist));
+            const n1 = valueNoise2D(x * 0.09, y * 0.09, sh.seed * 13);
+            const n2 = valueNoise2D(x * 0.24, y * 0.24, sh.seed * 29);
+            const n3 = valueNoise2D(x * 0.52, y * 0.52, sh.seed * 47);
+            const fine = hash2D(x, y, sh.seed * 71);
+            const pit = n2 > 0.72 ? -0.35 * (n2 - 0.72) / 0.28 : 0;
+            hField[idx] = (dome * 0.55 + ridgeProfile * 0.55) * (0.82 + u * 0.002) +
+              (n1 * 0.34 + n2 * 0.26 + n3 * 0.18 + fine * 0.08 - 0.42) * 0.48 + pit;
+          }
+        }
+      }
+
+      for (let y = 1; y < SH - 1; y++) {
+        for (let x = 1; x < SW - 1; x++) {
+          const idx = y * SW + x;
+          const p4 = idx * 4;
+          if (!mask[idx]) {
+            // Subtle upward luminous halation mist above top-left lit edge (honoring r2.jpg!)
+            let mist = 0;
+            for (let s = 1; s <= 18; s++) {
+              const sy = y + s;
+              const sx = x + Math.round(s * 0.22);
+              if (sy < SH && sx < SW && mask[sy * SW + sx]) {
+                mist = Math.pow(1.0 - s / 18, 1.9) * 0.34;
+                break;
+              }
+            }
+            if (mist > 0.01) {
+              d[p4] = 236;
+              d[p4 + 1] = 232;
+              d[p4 + 2] = 224;
+              d[p4 + 3] = Math.round(mist * 255);
+            }
+            continue;
+          }
+
+          const dHdx = (hField[idx + 1] - hField[idx - 1]) * 6.8;
+          const dHdy = (hField[idx + SW] - hField[idx - SW]) * 6.8;
+          const invN = 1.0 / Math.sqrt(dHdx * dHdx + dHdy * dHdy + 1.0);
+          const Nx = -dHdx * invN;
+          const Ny = -dHdy * invN;
+          const Nz = invN;
+
+          const diff = Math.max(0, Nx * Lx + Ny * Ly + Nz * Lz);
+          // Extreme chiaroscuro rock contrast like r2.jpg
+          const lum = clamp(0.05 + Math.pow(diff, 1.15) * 1.18, 0.03, 1.0);
+          const val = Math.round(lum * 246);
+          d[p4] = clamp(val + 3, 6, 252);
+          d[p4 + 1] = clamp(val + 1, 6, 248);
+          d[p4 + 2] = clamp(val - 3, 7, 242);
+          d[p4 + 3] = 255;
+        }
+      }
+
+      sCtx.putImageData(img, 0, 0);
+      sh.sprite = spr;
+
+      // Also build matching soft silhouette shadow sprite
+      const shSpr = document.createElement('canvas');
+      shSpr.width = SW;
+      shSpr.height = SH;
+      const shCtx = shSpr.getContext('2d');
+      const sImg = shCtx.createImageData(SW, SH);
+      const sd = sImg.data;
+      for (let i = 0; i < SW * SH; i++) {
+        if (mask[i]) {
+          sd[i * 4] = 2;
+          sd[i * 4 + 1] = 2;
+          sd[i * 4 + 2] = 4;
+          sd[i * 4 + 3] = 205;
+        }
+      }
+      shCtx.putImageData(sImg, 0, 0);
+      sh.shadowSprite = shSpr;
+    }
+  })();
+
+  // =========================================================================
+  // SCULPTURAL GRAYSCALE HEIGHTMAP HELPERS (405 x 720 relief canvas)
+  // =========================================================================
+
+  function paintConvexStroke(c, drawPathFn, width, elevBase, elevPeak) {
+    const passes = 4;
+    for (let i = 0; i < passes; i++) {
+      const f = i / (passes - 1);
+      const w = width * (1.0 - f * 0.74);
+      const v = Math.round(lerp(elevBase, elevPeak, Math.pow(f, 0.75)));
+      c.strokeStyle = `rgb(${v},${v},${v})`;
+      c.lineWidth = Math.max(1.0, w);
+      c.lineCap = 'round';
+      c.lineJoin = 'round';
+      c.beginPath();
+      drawPathFn(c);
+      c.stroke();
+    }
+  }
+
+  function paintOliveLeaf(c, x, y, len, wid, angle, elev) {
+    c.save();
+    c.translate(x, y);
+    c.rotate(angle);
+
+    for (let p = 0; p < 3; p++) {
+      const s = 1.0 - p * 0.27;
+      const v = Math.round(clamp(elev * (0.64 + p * 0.18), 0, 255));
+      c.fillStyle = `rgb(${v},${v},${v})`;
+      c.beginPath();
+      c.moveTo(0, 0);
+      c.bezierCurveTo(len * 0.28, -wid * s, len * 0.72, -wid * 0.75 * s, len * (0.94 + p * 0.02), 0);
+      c.bezierCurveTo(len * 0.72, wid * 0.75 * s, len * 0.28, wid * s, 0, 0);
+      c.closePath();
+      c.fill();
+    }
+
+    const ribV = Math.round(clamp(elev * 1.12, 0, 255));
+    c.strokeStyle = `rgb(${ribV},${ribV},${ribV})`;
+    c.lineWidth = Math.max(1.1, wid * 0.22);
+    c.lineCap = 'round';
+    c.beginPath();
+    c.moveTo(len * 0.06, 0);
+    c.lineTo(len * 0.84, 0);
+    c.stroke();
+
+    c.restore();
+  }
+
+  function paintOliveBerry(c, x, y, r, angle, elev) {
+    c.save();
+    c.translate(x, y);
+    c.rotate(angle);
+    const g = c.createRadialGradient(-r * 0.18, -r * 0.12, r * 0.08, 0, 0, r * 1.2);
+    const hi = Math.round(clamp(elev * 1.1, 0, 255));
+    const lo = Math.round(clamp(elev * 0.35, 0, 255));
+    g.addColorStop(0, `rgb(${hi},${hi},${hi})`);
+    g.addColorStop(0.68, `rgb(${Math.round(elev * 0.78)},${Math.round(elev * 0.78)},${Math.round(elev * 0.78)})`);
+    g.addColorStop(1, `rgb(${lo},${lo},${lo})`);
+    c.fillStyle = g;
+    c.beginPath();
+    c.ellipse(0, 0, r * 1.2, r * 0.84, 0, 0, Math.PI * 2);
+    c.fill();
+    c.restore();
+  }
+
+  // Classical deeply-carved botanical rosette blossom (honoring r3.jpg's stone flowers)
+  function paintStoneRosette(c, x, y, radius, petals, rot, elev) {
+    c.save();
+    c.translate(x, y);
+    c.rotate(rot);
+
+    c.fillStyle = 'rgb(12,12,12)';
+    c.beginPath();
+    c.arc(0, 0, radius * 1.09, 0, Math.PI * 2);
+    c.fill();
+
+    for (let i = 0; i < petals; i++) {
+      const a = (i / petals) * Math.PI * 2;
+      c.save();
+      c.rotate(a);
+
+      for (let pass = 0; pass < 3; pass++) {
+        const sc = 1.0 - pass * 0.24;
+        const pv = Math.round(clamp(elev * (0.58 + pass * 0.19), 0, 255));
+        c.fillStyle = `rgb(${pv},${pv},${pv})`;
+        c.beginPath();
+        c.moveTo(radius * 0.12, 0);
+        c.bezierCurveTo(
+          radius * 0.34, -radius * 0.48 * sc,
+          radius * 0.88, -radius * 0.44 * sc,
+          radius * (0.95 + pass * 0.02), 0
+        );
+        c.bezierCurveTo(
+          radius * 0.88, radius * 0.44 * sc,
+          radius * 0.34, radius * 0.48 * sc,
+          radius * 0.12, 0
+        );
+        c.closePath();
+        c.fill();
+      }
+
+      c.strokeStyle = 'rgb(26,26,26)';
+      c.lineWidth = 1.0;
+      c.beginPath();
+      c.moveTo(radius * 0.18, 0);
+      c.lineTo(radius * 0.72, 0);
+      c.stroke();
+
+      c.restore();
+    }
+
+    const bossG = c.createRadialGradient(0, 0, radius * 0.03, 0, 0, radius * 0.35);
+    const bh = Math.round(clamp(elev * 1.18, 0, 255));
+    const bm = Math.round(clamp(elev * 0.65, 0, 255));
+    bossG.addColorStop(0, `rgb(${bh},${bh},${bh})`);
+    bossG.addColorStop(0.65, `rgb(${bm},${bm},${bm})`);
+    bossG.addColorStop(1, 'rgb(20,20,20)');
+    c.fillStyle = bossG;
+    c.beginPath();
+    c.arc(0, 0, radius * 0.35, 0, Math.PI * 2);
+    c.fill();
+
+    c.restore();
+  }
+
+  // Classical Vitruvian wave scroll frieze (波浪纹)
+  function paintVitruvianWaveFrieze(c, yCenter, bandH, phaseShift, flipY) {
+    const leftX = 24;
+    const rightX = RW - 24;
+    const count = 7;
+    const segW = (rightX - leftX) / count;
+
+    c.fillStyle = 'rgb(22,22,22)';
+    c.fillRect(leftX, yCenter - bandH * 0.5, rightX - leftX, bandH);
+
+    paintConvexStroke(c, (cc) => {
+      cc.moveTo(leftX, yCenter - bandH * 0.5);
+      cc.lineTo(rightX, yCenter - bandH * 0.5);
+    }, 5.5, 95, 195);
+    paintConvexStroke(c, (cc) => {
+      cc.moveTo(leftX, yCenter + bandH * 0.5);
+      cc.lineTo(rightX, yCenter + bandH * 0.5);
+    }, 5.5, 95, 195);
+
+    c.save();
+    c.beginPath();
+    c.rect(leftX + 1, yCenter - bandH * 0.46, rightX - leftX - 2, bandH * 0.92);
+    c.clip();
+
+    const dir = flipY ? -1 : 1;
+    const waveR = bandH * 0.31;
+
+    for (let i = -1; i <= count + 1; i++) {
+      const ox = leftX + i * segW + phaseShift;
+      paintConvexStroke(c, (cc) => {
+        cc.moveTo(ox, yCenter + dir * bandH * 0.32);
+        cc.bezierCurveTo(
+          ox + segW * 0.28, yCenter + dir * bandH * 0.32,
+          ox + segW * 0.36, yCenter - dir * bandH * 0.34,
+          ox + segW * 0.68, yCenter - dir * bandH * 0.28
+        );
+        cc.bezierCurveTo(
+          ox + segW * 0.94, yCenter - dir * bandH * 0.22,
+          ox + segW * 0.92, yCenter + dir * bandH * 0.20,
+          ox + segW * 0.67, yCenter + dir * bandH * 0.16
+        );
+        cc.bezierCurveTo(
+          ox + segW * 0.52, yCenter + dir * bandH * 0.13,
+          ox + segW * 0.52, yCenter - dir * waveR * 0.28,
+          ox + segW * 0.66, yCenter - dir * waveR * 0.12
+        );
+      }, 6.2, 85, 208);
+    }
+
+    c.restore();
+  }
+
+  // Sculpted classical fluted pilasters & stepped arched niche (石雕拱龛)
+  function paintArchitecturalNiche(c, breath, morph) {
+    const cx = RW * 0.5;
+    const archY = RH * 0.365;
+    const archR = RW * 0.318;
+    const nicheBottom = RH * 0.805;
+
+    const nicheGrad = c.createRadialGradient(cx, archY + 60, 20, cx, archY + 75, archR * 1.45);
+    nicheGrad.addColorStop(0, 'rgb(28,28,28)');
+    nicheGrad.addColorStop(0.75, 'rgb(16,16,16)');
+    nicheGrad.addColorStop(1, 'rgb(10,10,10)');
+    c.fillStyle = nicheGrad;
+    c.beginPath();
+    c.arc(cx, archY, archR, Math.PI, 0, false);
+    c.lineTo(cx + archR, nicheBottom);
+    c.lineTo(cx - archR, nicheBottom);
+    c.closePath();
+    c.fill();
+
+    // Classical scalloped shell fluting inside upper arch tympanum
+    for (let i = -5; i <= 5; i++) {
+      const a = -Math.PI * 0.5 + i * 0.24;
+      const r0 = archR * 0.18;
+      const r1 = archR * 0.94;
+      paintConvexStroke(c, (cc) => {
+        cc.moveTo(cx + Math.cos(a) * r0, archY + Math.sin(a) * r0);
+        cc.lineTo(cx + Math.cos(a) * r1, archY + Math.sin(a) * r1);
+      }, 4.8, 30, 82);
+    }
+
+    // Twin Fluted Classical Pilasters
+    const pilW = 28;
+    const pilTop = archY;
+    const pilBot = nicheBottom;
+    const pilXs = [cx - archR - pilW - 3, cx + archR + 3];
+
+    for (const px of pilXs) {
+      c.fillStyle = 'rgb(112,112,112)';
+      c.fillRect(px, pilTop, pilW, pilBot - pilTop);
+
+      const flutes = 4;
+      const fw = pilW / flutes;
+      for (let f = 0; f < flutes; f++) {
+        const fx = px + f * fw;
+        const fg = c.createLinearGradient(fx, 0, fx + fw, 0);
+        fg.addColorStop(0.0, 'rgb(174,174,174)');
+        fg.addColorStop(0.28, 'rgb(88,88,88)');
+        fg.addColorStop(0.5, 'rgb(60,60,60)');
+        fg.addColorStop(0.72, 'rgb(88,88,88)');
+        fg.addColorStop(1.0, 'rgb(174,174,174)');
+        c.fillStyle = fg;
+        c.fillRect(fx, pilTop + 14, fw, pilBot - pilTop - 28);
+      }
+
+      paintConvexStroke(c, (cc) => {
+        cc.moveTo(px - 5, pilTop + 4);
+        cc.lineTo(px + pilW + 5, pilTop + 4);
+      }, 11, 118, 222);
+      paintConvexStroke(c, (cc) => {
+        cc.moveTo(px - 3, pilTop + 14);
+        cc.lineTo(px + pilW + 3, pilTop + 14);
+      }, 6.5, 105, 195);
+
+      paintConvexStroke(c, (cc) => {
+        cc.moveTo(px - 5, pilBot - 4);
+        cc.lineTo(px + pilW + 5, pilBot - 4);
+      }, 11, 118, 218);
+    }
+
+    // Concentric Stepped Archivolts
+    const archBreath = Math.sin(breath) * 1.4;
+    paintConvexStroke(c, (cc) => {
+      cc.arc(cx, archY, archR + 5 + archBreath * 0.4, Math.PI, 0, false);
+    }, 10.5, 95, 204);
+    paintConvexStroke(c, (cc) => {
+      cc.arc(cx, archY, archR + 17 + archBreath * 0.6, Math.PI, 0, false);
+    }, 12.5, 112, 224);
+    paintConvexStroke(c, (cc) => {
+      cc.arc(cx, archY, archR + 28, Math.PI, 0, false);
+    }, 6.0, 92, 186);
+
+    // Sculpted Trapezoidal Keystone
+    const ksY = archY - archR - 14 - morph * 3.5;
+    for (let p = 0; p < 3; p++) {
+      const inset = p * 3.2;
+      const kv = Math.round(148 + p * 36);
+      c.fillStyle = `rgb(${kv},${kv},${kv})`;
+      c.beginPath();
+      c.moveTo(cx - 17 + inset, ksY - 19 + inset);
+      c.lineTo(cx + 17 - inset, ksY - 19 + inset);
+      c.lineTo(cx + 11 - inset * 0.7, ksY + 21 - inset);
+      c.lineTo(cx - 11 + inset * 0.7, ksY + 21 - inset);
+      c.closePath();
+      c.fill();
+    }
+
+    // Lower sculpted plinth sill
+    paintConvexStroke(c, (cc) => {
+      cc.moveTo(30, nicheBottom + 5);
+      cc.lineTo(RW - 30, nicheBottom + 5);
+    }, 12, 110, 214);
+  }
+
+  // Sculpted classical olive-laurel wreath medallion (drapery surface itself is computed per-pixel
+  // smoothly in renderReliefStep with zero banding/stair-steps!)
+  function paintCarvedDrapery(c, stepT, morph, presence) {
+    if (presence <= 0.01) return;
+    const cx = RW * 0.5;
+    const wrY = RH * 0.485;
+    const wrR = 48 * lerp(1.0, 0.78, morph);
+    const wrElev = 208 * presence;
+
+    c.save();
+    // Subtle recessed shadow halo under wreath so it pops off the silk-smooth stone drapery
+    c.strokeStyle = `rgb(${Math.round(lerp(42, 16, presence))},${Math.round(lerp(42, 16, presence))},${Math.round(lerp(42, 16, presence))})`;
+    c.lineWidth = 11;
+    c.beginPath();
+    c.arc(cx, wrY, wrR, 0, Math.PI * 2);
+    c.stroke();
+
+    // Sculpted laurel leaves encircling the wreath symmetrically
+    for (let side = -1; side <= 1; side += 2) {
+      for (let k = 0; k < 8; k++) {
+        const u = k / 7;
+        const ang = Math.PI * 0.5 - side * (0.18 + u * 2.68);
+        const lx = cx + Math.cos(ang) * wrR;
+        const ly = wrY + Math.sin(ang) * wrR;
+        const tang = ang - side * Math.PI * 0.5;
+        const flutter = Math.sin(stepT * 2.2 + k * 0.7) * 0.06;
+        paintOliveLeaf(c, lx, ly, 19 * presence, 5.6 * presence, tang + side * 0.42 + flutter, wrElev);
+        paintOliveLeaf(c, lx, ly, 16.5 * presence, 4.9 * presence, tang - side * 0.36 - flutter, wrElev * 0.94);
+      }
+    }
+    paintStoneRosette(c, cx, wrY + wrR + 3, 13 * presence, 6, stepT * 0.1, wrElev * 1.05);
+    c.restore();
+  }
+
+  // Lush sculpted olive branches, leaves, berries & classical botanical rosettes (r3/r5 homage)
+  function paintOliveBotanicals(c, stepT, morph) {
+    const cx = RW * 0.5;
+    const spread = morph * 22;
+    const breathA = Math.sin(stepT * 2.2) * 0.045;
+    const breathB = Math.cos(stepT * 1.85 + 1.1) * 0.055;
+
+    const branchDefs = [
+      { side: -1, x0: 36, y0: 575, c1x: 84 - spread * 0.4, c1y: 498, c2x: 138 - spread, c2y: 452, x1: 112 - spread, y1: 356, leaves: 9, blossom: { t: 0.44, r: 31 } },
+      { side: 1, x0: RW - 36, y0: 582, c1x: RW - 86 + spread * 0.4, c1y: 505, c2x: RW - 140 + spread, c2y: 446, x1: RW - 108 + spread, y1: 348, leaves: 9, blossom: { t: 0.46, r: 32 } },
+      { side: -1, x0: 34, y0: 278, c1x: 74, c1y: 232, c2x: 134 - spread * 0.8, c2y: 215, x1: 158 - spread * 0.9, y1: 148, leaves: 8, blossom: { t: 0.52, r: 25 } },
+      { side: 1, x0: RW - 34, y0: 286, c1x: RW - 76, c1y: 238, c2x: RW - 136 + spread * 0.8, c2y: 210, x1: RW - 154 + spread * 0.9, y1: 152, leaves: 8, blossom: { t: 0.50, r: 26 } },
+      { side: -1, x0: 42, y0: 432, c1x: 96 - spread * 0.5, c1y: 398, c2x: 136 - spread, c2y: 345, x1: 122 - spread, y1: 274, leaves: 7, blossom: { t: 0.62, r: 24 } },
+      { side: 1, x0: RW - 42, y0: 425, c1x: RW - 94 + spread * 0.5, c1y: 390, c2x: RW - 136 + spread, c2y: 336, x1: RW - 120 + spread, y1: 266, leaves: 7, blossom: { t: 0.58, r: 25 } }
+    ];
+
+    function bezPt(b, t) {
+      const mt = 1 - t;
+      const x = mt * mt * mt * b.x0 + 3 * mt * mt * t * b.c1x + 3 * mt * t * t * b.c2x + t * t * t * b.x1;
+      const y = mt * mt * mt * b.y0 + 3 * mt * mt * t * b.c1y + 3 * mt * t * t * b.c2y + t * t * t * b.y1;
+      const dx = 3 * mt * mt * (b.c1x - b.x0) + 6 * mt * t * (b.c2x - b.c1x) + 3 * t * t * (b.x1 - b.c2x);
+      const dy = 3 * mt * mt * (b.c1y - b.y0) + 6 * mt * t * (b.c2y - b.c1y) + 3 * t * t * (b.y1 - b.c2y);
+      return { x, y, ang: Math.atan2(dy, dx) };
+    }
+
+    for (let bi = 0; bi < branchDefs.length; bi++) {
+      const b = branchDefs[bi];
+      const sway = (bi % 2 === 0 ? breathA : breathB) * b.side * 95;
+      const bb = {
+        x0: b.x0,
+        y0: b.y0,
+        c1x: b.c1x + sway * 0.4,
+        c1y: b.c1y - Math.abs(sway) * 0.2,
+        c2x: b.c2x + sway * 0.85,
+        c2y: b.c2y + sway * 0.35,
+        x1: b.x1 + sway,
+        y1: b.y1 + sway * 0.45
+      };
+
+      paintConvexStroke(c, (cc) => {
+        cc.moveTo(bb.x0, bb.y0);
+        cc.bezierCurveTo(bb.c1x, bb.c1y, bb.c2x, bb.c2y, bb.x1, bb.y1);
+      }, 8.8, 72, 188);
+
+      for (let i = 1; i <= b.leaves; i++) {
+        const u = i / (b.leaves + 0.6);
+        const pt = bezPt(bb, u);
+        const leafLen = lerp(36, 22, u * 0.75);
+        const leafWid = lerp(9.6, 6.0, u * 0.75);
+        const flutter = Math.sin(stepT * 2.8 + bi * 1.7 + i * 0.9) * 0.09;
+
+        paintOliveLeaf(c, pt.x, pt.y, leafLen, leafWid, pt.ang + 0.66 + flutter, 192 - u * 16);
+        paintOliveLeaf(c, pt.x, pt.y, leafLen * 0.94, leafWid * 0.92, pt.ang - 0.68 - flutter, 186 - u * 14);
+
+        if (i % 3 === 1) {
+          paintOliveBerry(
+            c,
+            pt.x + Math.cos(pt.ang + 1.2 * b.side) * 8,
+            pt.y + Math.sin(pt.ang + 1.2 * b.side) * 8,
+            6.0,
+            pt.ang + 0.4 * b.side,
+            202
+          );
+        }
+      }
+
+      const tip = bezPt(bb, 1.0);
+      paintOliveLeaf(c, tip.x, tip.y, 25, 6.5, tip.ang, 188);
+
+      if (b.blossom) {
+        const bp = bezPt(bb, b.blossom.t);
+        paintStoneRosette(
+          c,
+          bp.x + b.side * -12,
+          bp.y + 4,
+          b.blossom.r,
+          6,
+          bi * 0.7 + Math.sin(stepT * 1.4 + bi) * 0.08,
+          214
+        );
+      }
+    }
+
+    // Upper crown olive garland hugging just beneath the top arch
+    for (let s = -1; s <= 1; s += 2) {
+      for (let k = 0; k < 4; k++) {
+        const ang = -Math.PI * 0.5 + s * (0.28 + k * 0.19);
+        const lx = cx + Math.cos(ang) * (RW * 0.39);
+        const ly = RH * 0.365 + Math.sin(ang) * (RW * 0.39);
+        paintOliveLeaf(c, lx, ly, 26, 7.0, ang + s * 1.18 + breathA * s, 178);
+      }
+    }
+  }
+
+  // Sculpted high-relief stone version of our ORIGINAL octagonal amphora-prism flacon
+  function paintEmergingStoneVessel(c, morph) {
+    if (morph <= 0.02) return;
+    const cx = RW * 0.5;
+    const e = smoothstep(0.05, 0.90, morph);
+    const liftY = (1 - e) * 14;
+
+    const yStopTop = RH * 0.208 + liftY;
+    const yStopMid = RH * 0.266 + liftY;
+    const yStopBot = RH * 0.326 + liftY;
+    const yCollarBot = RH * 0.376 + liftY;
+    const yShouldBot = RH * 0.432 + liftY;
+    const yBodyBot = RH * 0.722 + liftY;
+    const yBaseBot = RH * 0.772 + liftY;
+
+    const wBodyTop = RW * 0.162;
+    const wBodyBot = RW * 0.138;
+    const wBase = RW * 0.148;
+    const wNeck = RW * 0.048;
+    const wStopMid = RW * 0.092;
+    const wStopTop = RW * 0.052;
+
+    c.save();
+
+    // Deep recessed undercut halo around emerging vessel
+    c.fillStyle = `rgb(${Math.round(lerp(34, 8, e))},${Math.round(lerp(34, 8, e))},${Math.round(lerp(34, 8, e))})`;
+    c.beginPath();
+    c.moveTo(cx - wBodyTop - 10, yShouldBot - 4);
+    c.lineTo(cx - wNeck - 10, yStopBot - 8);
+    c.lineTo(cx - wStopMid - 10, yStopMid);
+    c.lineTo(cx - wStopTop - 8, yStopTop - 8);
+    c.lineTo(cx + wStopTop + 8, yStopTop - 8);
+    c.lineTo(cx + wStopMid + 10, yStopMid);
+    c.lineTo(cx + wNeck + 10, yStopBot - 8);
+    c.lineTo(cx + wBodyTop + 10, yShouldBot - 4);
+    c.lineTo(cx + wBase + 10, yBaseBot + 8);
+    c.lineTo(cx - wBase - 10, yBaseBot + 8);
+    c.closePath();
+    c.fill();
+
+    // Main Octagonal Body & Plinth Base
+    for (let pass = 0; pass < 4; pass++) {
+      const f = pass / 3;
+      const insX = f * 17;
+      const insY = f * 10;
+      const v = Math.round(lerp(96, 236, Math.pow(f, 0.78)) * e + 28 * (1 - e));
+      c.fillStyle = `rgb(${v},${v},${v})`;
+      c.beginPath();
+      c.moveTo(cx - wNeck + insX * 0.25, yCollarBot + insY * 0.4);
+      c.lineTo(cx + wNeck - insX * 0.25, yCollarBot + insY * 0.4);
+      c.lineTo(cx + wBodyTop - insX, yShouldBot + insY * 0.6);
+      c.lineTo(cx + wBodyBot - insX * 0.92, yBodyBot - insY * 0.4);
+      c.lineTo(cx + wBase - insX * 0.9, yBaseBot - insY * 0.7);
+      c.lineTo(cx - wBase + insX * 0.9, yBaseBot - insY * 0.7);
+      c.lineTo(cx - wBodyBot + insX * 0.92, yBodyBot - insY * 0.4);
+      c.lineTo(cx - wBodyTop + insX, yShouldBot + insY * 0.6);
+      c.closePath();
+      c.fill();
+    }
+
+    // Recessed center architectural cartouche
+    const panelV = Math.round(lerp(60, 184, e));
+    c.fillStyle = `rgb(${panelV},${panelV},${panelV})`;
+    c.beginPath();
+    c.moveTo(cx - wBodyTop * 0.58, yShouldBot + 18);
+    c.lineTo(cx + wBodyTop * 0.58, yShouldBot + 18);
+    c.lineTo(cx + wBodyBot * 0.58, yBodyBot - 14);
+    c.lineTo(cx - wBodyBot * 0.58, yBodyBot - 14);
+    c.closePath();
+    c.fill();
+
+    // Raised bevel vertical facet ribs
+    const ribV = Math.round(clamp(242 * e, 0, 255));
+    paintConvexStroke(c, (cc) => {
+      cc.moveTo(cx - wBodyTop * 0.62, yShouldBot + 6);
+      cc.lineTo(cx - wBodyBot * 0.62, yBodyBot - 6);
+      cc.moveTo(cx + wBodyTop * 0.62, yShouldBot + 6);
+      cc.lineTo(cx + wBodyBot * 0.62, yBodyBot - 6);
+    }, 5.0, ribV * 0.65, ribV);
+
+    // Stepped Ribbed Neck Collar
+    paintConvexStroke(c, (cc) => {
+      cc.moveTo(cx - wNeck * 1.12, lerp(yStopBot, yCollarBot, 0.32));
+      cc.lineTo(cx + wNeck * 1.12, lerp(yStopBot, yCollarBot, 0.32));
+    }, 8.5, 92 * e, 214 * e);
+    paintConvexStroke(c, (cc) => {
+      cc.moveTo(cx - wNeck * 1.24, lerp(yStopBot, yCollarBot, 0.74));
+      cc.lineTo(cx + wNeck * 1.24, lerp(yStopBot, yCollarBot, 0.74));
+    }, 9.5, 96 * e, 226 * e);
+
+    // Faceted Diamond-Pyramid Crown Stopper
+    for (let pass = 0; pass < 4; pass++) {
+      const f = pass / 3;
+      const ins = f * 12;
+      const sv = Math.round(lerp(98, 244, f) * e + 24 * (1 - e));
+      c.fillStyle = `rgb(${sv},${sv},${sv})`;
+      c.beginPath();
+      c.moveTo(cx - wStopTop + ins * 0.45, yStopTop + ins * 0.5);
+      c.lineTo(cx + wStopTop - ins * 0.45, yStopTop + ins * 0.5);
+      c.lineTo(cx + wStopMid - ins, yStopMid);
+      c.lineTo(cx + wNeck * 0.92 - ins * 0.4, yStopBot - ins * 0.35);
+      c.lineTo(cx - wNeck * 0.92 + ins * 0.4, yStopBot - ins * 0.35);
+      c.lineTo(cx - wStopMid + ins, yStopMid);
+      c.closePath();
+      c.fill();
+    }
+
+    paintConvexStroke(c, (cc) => {
+      cc.moveTo(cx - wStopMid + 3, yStopMid);
+      cc.lineTo(cx + wStopMid - 3, yStopMid);
+    }, 4.5, 145 * e, 248 * e);
+
+    c.restore();
+  }
+
+  // Carve RAZOR-SHARP TAPERING jagged stone cracks into heightmap (NO fat round worms!)
+  function paintFissuresIntoHeightmap(c, crackAmt) {
+    if (crackAmt <= 0.01) return;
+    c.save();
+    c.lineCap = 'butt';
+    c.lineJoin = 'miter';
+
+    function drawTaperingCrack(pts, baseW, frac, strokeColor, offsetX, offsetY) {
+      const totalSegs = pts.length - 1;
+      const activeSegs = Math.max(1, Math.floor(totalSegs * frac));
+      c.strokeStyle = strokeColor;
+      for (let i = 0; i < activeSegs; i++) {
+        const taper = 1.0 - (i / totalSegs) * 0.86;
+        c.lineWidth = Math.max(0.65, baseW * taper);
+        c.beginPath();
+        c.moveTo(pts[i].x + offsetX, pts[i].y + offsetY);
+        c.lineTo(pts[i + 1].x + offsetX, pts[i + 1].y + offsetY);
+        c.stroke();
+      }
+    }
+
+    for (const f of fissures) {
+      // Subtle 1px chipped raised edge on lower-right lip (catches raking top-left light!)
+      drawTaperingCrack(f.pts, f.w * (0.95 + crackAmt * 0.55), crackAmt, 'rgb(206,206,206)', 1.2, 1.2);
+      // Razor-deep black chasm tapering to a hairline tip
+      drawTaperingCrack(f.pts, f.w * (0.75 + crackAmt * 0.65), crackAmt, 'rgb(0,0,0)', 0, 0);
+
+      for (const bpts of f.branches) {
+        drawTaperingCrack(bpts, f.w * 0.55, crackAmt, 'rgb(185,185,185)', 0.9, 0.9);
+        drawTaperingCrack(bpts, f.w * 0.48, crackAmt, 'rgb(0,0,0)', 0, 0);
+      }
+    }
+    c.restore();
+  }
+
+  function paintOuterStoneFrame(c) {
+    const m = 18;
+    paintConvexStroke(c, (cc) => {
+      cc.rect(m * 0.5, m * 0.5, RW - m, RH - m);
+    }, 22, 118, 224);
+
+    c.strokeStyle = 'rgb(14,14,14)';
+    c.lineWidth = 4.5;
+    c.strokeRect(m + 4, m + 4, RW - (m + 4) * 2, RH - (m + 4) * 2);
+
+    const corners = [
+      [34, 34], [RW - 34, 34], [34, RH - 34], [RW - 34, RH - 34]
+    ];
+    for (const [qx, qy] of corners) {
+      paintStoneRosette(c, qx, qy, 12.5, 4, Math.PI * 0.25, 194);
+    }
+  }
+
+  // =========================================================================
+  // BUILD FULL RELIEF HEIGHTMAP & SHADE WITH NORMAL MAP + CAST SHADOWS
+  // =========================================================================
+  let lastRenderedStep = -9999;
+
+  function renderReliefStep(stepIdx, stepT, state) {
+    hCtx.fillStyle = 'rgb(56,56,56)';
+    hCtx.fillRect(0, 0, RW, RH);
+
+    paintArchitecturalNiche(hCtx, stepT * 2.1, state.morph);
+    paintCarvedDrapery(hCtx, stepT, state.morph, state.draperyPresence);
+    paintEmergingStoneVessel(hCtx, state.morph);
+    paintOliveBotanicals(hCtx, stepT, state.morph);
+
+    const waveShift = Math.sin(stepT * 1.6) * (2.5 + state.morph * 4.5);
+    paintVitruvianWaveFrieze(hCtx, RH * 0.082, 34, waveShift, false);
+    paintVitruvianWaveFrieze(hCtx, RH * 0.918, 34, -waveShift, true);
+
+    paintOuterStoneFrame(hCtx);
+    paintFissuresIntoHeightmap(hCtx, state.crackAmt);
+
+    const src = hCtx.getImageData(0, 0, RW, RH).data;
+    const total = RW * RH;
+    const jitterShift = ((stepIdx * 7919) % 1021) + 13;
+    const grainAmp = 0.23;
+
+    // Smooth per-pixel continuous Greco-Roman marble drapery heightfield inside arched niche!
+    const drapPres = state.draperyPresence;
+    const drapGather = lerp(1.0, 0.52, state.morph);
+    const nicheCx = RW * 0.5;
+    const nicheArchY = RH * 0.365;
+    const nicheR = RW * 0.285;
+    const nicheTopY = RH * 0.245;
+    const nicheBotY = RH * 0.798;
+
+    for (let y = 0; y < RH; y++) {
+      const row = y * RW;
+      const inY = drapPres > 0.01 && y >= nicheTopY && y <= nicheBotY;
+      let vm = 0;
+      let vEnv = 0;
+      let bend = 0;
+      let ripple = 0;
+      if (inY) {
+        vm = (y - nicheTopY) / (nicheBotY - nicheTopY);
+        vEnv = smoothstep(0.0, 0.16, vm) * smoothstep(1.0, 0.92, vm);
+        bend = Math.sin(vm * Math.PI * 1.15 - 0.35) * 0.36;
+        ripple = Math.sin(stepT * 2.1 + vm * 2.6) * (0.07 + state.morph * 0.15);
+      }
+
+      for (let x = 0; x < RW; x++) {
+        const i = row + x;
+        let baseH = src[i * 4] / 255.0;
+
+        // Add silky-smooth analytic marble drapery pleats only inside open recessed niche background
+        if (inY && baseH < 0.28) {
+          const dx = x - nicheCx;
+          const dy = y - nicheArchY;
+          const insideArch = y >= nicheArchY ? Math.abs(dx) < nicheR : (dx * dx + dy * dy) < nicheR * nicheR;
+          if (insideArch) {
+            const u = dx / nicheR;
+            const edgeEnv = Math.pow(Math.max(0, 1.0 - u * u), 0.55);
+            const phase = (u / drapGather + bend + ripple) * Math.PI * 4.4;
+            const p1 = 0.5 + 0.5 * Math.cos(phase);
+            const p2 = 0.5 + 0.5 * Math.cos(phase * 1.85 + vm * 2.5);
+            const drapH = (0.08 + (p1 * 0.76 + p2 * 0.24) * 0.50 * edgeEnv * vEnv) * drapPres;
+            if (drapH > baseH) baseH = drapH;
+          }
+        }
+
+        const micro = microChisel[(i + jitterShift) % total];
+        heightBuf[i] = baseH * 0.88 + stoneGrain[i] * grainAmp + micro;
+      }
+    }
+
+    const lightAng = lerp(-2.36, -1.96, state.lightSweep) + Math.sin(stepIdx * 1.7) * 0.018;
+    const lx = Math.cos(lightAng);
+    const ly = Math.sin(lightAng);
+    const lz = lerp(0.40, 0.34, state.wallDim);
+    const lLen = Math.hypot(lx, ly, lz);
+    const Lx = lx / lLen;
+    const Ly = ly / lLen;
+    const Lz = lz / lLen;
+
+    let Hx = Lx;
+    let Hy = Ly;
+    let Hz = Lz + 1.0;
+    const hLen = Math.hypot(Hx, Hy, Hz);
+    Hx /= hLen;
+    Hy /= hLen;
+    Hz /= hLen;
+
+    const flicker = 1.0 + Math.sin(stepIdx * 2.91 + 0.4) * 0.026;
+    const spotCx = RW * lerp(0.47, 0.50, state.wallDim);
+    const spotCy = RH * lerp(0.43, 0.47, state.wallDim);
+    const spotRadX = RW * lerp(0.68, 0.48, state.wallDim);
+    const spotRadY = RH * lerp(0.60, 0.44, state.wallDim);
+
+    const wallKeep = lerp(1.0, 0.24, state.wallDim);
+    const centerGlowAmt = state.crackAmt * 0.50 + state.crystalReveal * 0.32;
+
+    const rayStepX = Lx * 2.1;
+    const rayStepY = Ly * 2.1;
+    const rayStepZ = Lz * 0.058;
+    const slope = 9.8;
+
+    for (let y = 0; y < RH; y++) {
+      const yUp = y > 0 ? y - 1 : 0;
+      const yDn = y < RH - 1 ? y + 1 : RH - 1;
+      const yAoUp = y > 4 ? y - 4 : 0;
+      const yAoDn = y < RH - 5 ? y + 4 : RH - 1;
+      const row = y * RW;
+      const dySpot = (y - spotCy) / spotRadY;
+      const dySpot2 = dySpot * dySpot;
+
+      for (let x = 0; x < RW; x++) {
+        const idx = row + x;
+        const h0 = heightBuf[idx];
+
+        const xL = x > 0 ? x - 1 : 0;
+        const xR = x < RW - 1 ? x + 1 : RW - 1;
+        const dHdx = (heightBuf[row + xR] - heightBuf[row + xL]) * slope;
+        const dHdy = (heightBuf[yDn * RW + x] - heightBuf[yUp * RW + x]) * slope;
+
+        const nx = -dHdx;
+        const ny = -dHdy;
+        const invN = 1.0 / Math.sqrt(nx * nx + ny * ny + 1.0);
+        const Nx = nx * invN;
+        const Ny = ny * invN;
+        const Nz = invN;
+
+        const ndotl = Nx * Lx + Ny * Ly + Nz * Lz;
+        const diff = ndotl > 0 ? ndotl : 0;
+
+        const xAoL = x > 4 ? x - 4 : 0;
+        const xAoR = x < RW - 5 ? x + 4 : RW - 1;
+        const avgNbr = (
+          heightBuf[row + xAoL] +
+          heightBuf[row + xAoR] +
+          heightBuf[yAoUp * RW + x] +
+          heightBuf[yAoDn * RW + x]
+        ) * 0.25;
+        const cavity = clamp(0.68 + (h0 - avgNbr) * 2.4, 0.16, 1.18);
+
+        let shadow = 1.0;
+        if (diff > 0.03) {
+          let sx = x + rayStepX;
+          let sy = y + rayStepY;
+          let sz = h0 + rayStepZ;
+          for (let s = 0; s < 9; s++) {
+            const ix = sx | 0;
+            const iy = sy | 0;
+            if (ix < 0 || ix >= RW || iy < 0 || iy >= RH) break;
+            const sh = heightBuf[iy * RW + ix];
+            if (sh > sz) {
+              const occl = clamp((sh - sz) * 9.5, 0, 1);
+              shadow = Math.min(shadow, 1.0 - occl * 0.84);
+              if (shadow < 0.20) break;
+            }
+            sx += rayStepX;
+            sy += rayStepY;
+            sz += rayStepZ;
+          }
+        } else {
+          shadow = 0.22;
+        }
+
+        const ndoth = Nx * Hx + Ny * Hy + Nz * Hz;
+        const spec = ndoth > 0 ? Math.pow(ndoth, 13) * 0.34 * shadow : 0;
+
+        const dxSpot = (x - spotCx) / spotRadX;
+        const dist2 = dxSpot * dxSpot + dySpot2;
+        const spot = clamp(1.16 - dist2 * 0.62, 0.06, 1.08);
+
+        const dcx = (x - RW * 0.5) / (RW * 0.36);
+        const dcy = (y - RH * 0.48) / (RH * 0.32);
+        const cd2 = dcx * dcx + dcy * dcy;
+        const centerRim = centerGlowAmt > 0.01 ? Math.exp(-cd2 * 1.45) * centerGlowAmt * (0.26 + diff * 0.42) : 0;
+
+        const amb = 0.042 * cavity * (0.35 + 0.65 * spot);
+        const keyLight = (diff * 0.94 * shadow * cavity + spec) * spot * flicker;
+        let lum = (amb + keyLight) * stoneAlbedo[idx] * wallKeep + centerRim * 0.34;
+
+        lum = clamp(lum, 0, 1.25);
+        const contrastLum = lum < 0.5
+          ? 0.5 * Math.pow(lum * 2.0, 1.32)
+          : 1.0 - 0.5 * Math.pow(Math.max(0, (1.0 - lum) * 2.0), 1.18);
+
+        const warmTint = centerRim * 24;
+        const base = contrastLum * 238;
+        const r = clamp(Math.round(base * 1.01 + warmTint * 0.95 + 3), 3, 252);
+        const g = clamp(Math.round(base * 0.985 + warmTint * 0.72 + 3), 3, 248);
+        const b = clamp(Math.round(base * 0.945 + warmTint * 0.25 + 4), 4, 240);
+
+        rData32[idx] = (255 << 24) | (b << 16) | (g << 8) | r;
+      }
+    }
+
+    rCtx.putImageData(rImg, 0, 0);
+  }
+
+  // =========================================================================
+  // NATIVE 1080x1920 OVERLAY LAYERS
+  // =========================================================================
+
+  // 1. Delicate tapering luminous silver-gold light seeping from sharp stone cracks
+  function drawFissureGlow(c, crackAmt, t) {
+    if (crackAmt <= 0.02) return;
+    const pulse = 0.88 + 0.12 * Math.sin(t * 7.2);
+    const invS = 1 / SCALE;
+
+    c.save();
+    c.globalCompositeOperation = 'screen';
+    c.lineCap = 'butt';
+    c.lineJoin = 'miter';
+
+    function drawGlowingCrack(pts, baseW, frac, colRgb, alphaBase) {
+      const total = pts.length - 1;
+      const active = Math.max(1, Math.floor(total * frac));
+      for (let i = 0; i < active; i++) {
+        const u = i / total;
+        const taper = Math.pow(1.0 - u, 1.35);
+        const a = alphaBase * taper;
+        if (a < 0.015) continue;
+        c.strokeStyle = `rgba(${colRgb}, ${a.toFixed(3)})`;
+        c.lineWidth = Math.max(0.8, baseW * (1.0 - u * 0.82));
+        c.beginPath();
+        c.moveTo(pts[i].x * invS, pts[i].y * invS);
+        c.lineTo(pts[i + 1].x * invS, pts[i + 1].y * invS);
+        c.stroke();
+      }
+    }
+
+    for (let i = 0; i < fissures.length; i++) {
+      const f = fissures[i];
+      const glowStr = crackAmt * pulse * (i < 7 ? 0.82 : 0.62);
+
+      // Soft narrow champagne-gold bleed near root of crack
+      drawGlowingCrack(f.pts, f.w * invS * 1.65, crackAmt, '232, 206, 156', glowStr * 0.34);
+      // Razor-thin blazing silver-white core filament inside crack
+      drawGlowingCrack(f.pts, Math.max(1.2, f.w * invS * 0.36), crackAmt, '252, 248, 236', glowStr * 0.92);
+
+      for (const bpts of f.branches) {
+        drawGlowingCrack(bpts, Math.max(0.8, f.w * invS * 0.24), crackAmt, '240, 224, 190', glowStr * 0.56);
+      }
+    }
+
+    c.restore();
+  }
+
+  // 2. Photorealistic normal-mapped rocky chiseled limestone shards (r2.jpg homage!)
+  function drawFloatingShards(c, shardAmt, stepT) {
+    if (shardAmt <= 0.01) return;
+
+    const drift = smootherstep(0.0, 1.0, shardAmt);
+    const visAlpha = smoothstep(0.0, 0.26, shardAmt);
+
+    for (let i = 0; i < shards.length; i++) {
+      const sh = shards[i];
+      const bob = Math.sin(stepT * 2.4 + sh.seed) * 11;
+      const x = sh.x0 + sh.dx * drift;
+      const y = sh.y0 + sh.dy * drift + bob;
+      const rot = sh.r0 + sh.dr * drift + Math.cos(stepT * 1.9 + sh.seed) * 0.04;
+      const dw = sh.sprite.width * sh.scale;
+      const dh = sh.sprite.height * sh.scale;
+
+      c.save();
+      c.globalAlpha = clamp(visAlpha, 0, 1);
+
+      // Deep chiaroscuro drop shadow cast down-right onto stone wall
+      c.save();
+      c.translate(x + 28 * drift + 16, y + 36 * drift + 18);
+      c.rotate(rot);
+      c.drawImage(sh.shadowSprite, -dw * 0.5, -dh * 0.5, dw, dh);
+      c.restore();
+
+      // Photorealistic normal-mapped rocky shard + baked upward silver-mist halation!
+      c.translate(x, y);
+      c.rotate(rot);
+      c.drawImage(sh.sprite, -dw * 0.5, -dh * 0.5, dw, dh);
+
+      c.restore();
+    }
+  }
+
+  // 3. ORIGINAL MULTI-FACETED OCTAGONAL CRYSTAL FRAGRANCE FLACON (1080x1920)
+  // Diagonal fracture-emergence mask during Act II -> Full chiaroscuro crystal in Act III!
+  function drawCrystalFlacon(c, reveal, sweepT, t) {
+    if (reveal <= 0.01) return;
+
+    const cx = W * 0.5;
+    const liftY = (1 - smoothstep(0.0, 0.85, reveal)) * 18;
+
+    const yStopTop = H * 0.208 + liftY;
+    const yStopMid = H * 0.266 + liftY;
+    const yStopBot = H * 0.326 + liftY;
+    const yCollarBot = H * 0.376 + liftY;
+    const yShouldBot = H * 0.432 + liftY;
+    const yBodyBot = H * 0.722 + liftY;
+    const yBaseBot = H * 0.772 + liftY;
+
+    const wBodyTop = W * 0.162;
+    const wBodyBot = W * 0.138;
+    const wBase = W * 0.148;
+    const wNeck = W * 0.048;
+    const wStopMid = W * 0.092;
+    const wStopTop = W * 0.052;
+
+    const wFrontTop = wBodyTop * 0.60;
+    const wFrontBot = wBodyBot * 0.60;
+    const wBaseFront = wBase * 0.62;
+
+    const sweepPos = lerp(-0.12, 1.12, sweepT);
+    const shimmer = 0.90 + 0.10 * Math.sin(t * 4.2);
+
+    c.save();
+
+    // A. Deep velvety obsidian halo behind crystal bottle in Act III
+    const haloA = smoothstep(0.42, 1.0, reveal) * 0.86;
+    if (haloA > 0.01) {
+      const haloG = c.createRadialGradient(cx, H * 0.49, 65, cx, H * 0.49, 445);
+      haloG.addColorStop(0.0, `rgba(2, 2, 3, ${haloA.toFixed(3)})`);
+      haloG.addColorStop(0.60, `rgba(3, 3, 5, ${(haloA * 0.78).toFixed(3)})`);
+      haloG.addColorStop(1.0, 'rgba(3, 3, 5, 0)');
+      c.fillStyle = haloG;
+      c.fillRect(0, 0, W, H);
+    }
+
+    // Subtle atmospheric backlit champagne-silver rim aura behind shoulders & stopper
+    const backGlowA = smoothstep(0.18, 1.0, reveal) * 0.36 * shimmer;
+    const backG = c.createRadialGradient(cx - 24, H * 0.37, 12, cx, H * 0.48, 345);
+    backG.addColorStop(0.0, `rgba(240, 226, 198, ${backGlowA.toFixed(3)})`);
+    backG.addColorStop(0.45, `rgba(212, 208, 200, ${(backGlowA * 0.35).toFixed(3)})`);
+    backG.addColorStop(1.0, 'rgba(200, 196, 190, 0)');
+    c.save();
+    c.globalCompositeOperation = 'screen';
+    c.fillStyle = backG;
+    c.fillRect(cx - 380, H * 0.14, 760, H * 0.72);
+    c.restore();
+
+    function traceVesselBody(cc) {
+      cc.beginPath();
+      cc.moveTo(cx - wNeck, yCollarBot);
+      cc.lineTo(cx + wNeck, yCollarBot);
+      cc.lineTo(cx + wBodyTop, yShouldBot);
+      cc.lineTo(cx + wBodyBot, yBodyBot);
+      cc.lineTo(cx + wBase, yBaseBot - 16);
+      cc.lineTo(cx + wBase - 14, yBaseBot);
+      cc.lineTo(cx - wBase + 14, yBaseBot);
+      cc.lineTo(cx - wBase, yBaseBot - 16);
+      cc.lineTo(cx - wBodyBot, yBodyBot);
+      cc.lineTo(cx - wBodyTop, yShouldBot);
+      cc.closePath();
+    }
+
+    function traceStopper(cc) {
+      cc.beginPath();
+      cc.moveTo(cx - wStopTop, yStopTop);
+      cc.lineTo(cx + wStopTop, yStopTop);
+      cc.lineTo(cx + wStopMid, yStopMid);
+      cc.lineTo(cx + wNeck * 0.94, yStopBot);
+      cc.lineTo(cx - wNeck * 0.94, yStopBot);
+      cc.lineTo(cx - wStopMid, yStopMid);
+      cc.closePath();
+    }
+
+    // During Act II (reveal < 0.96), clip the emerging crystal with an angled jagged stone-fracture
+    // boundary so at t=6.0s the crystal crown, metallic collar & upper-right chamfered shoulder gleam
+    // vividly right out of the chiseled limestone torso!
+    c.save();
+    let fracPts = null;
+    if (reveal < 0.96) {
+      const cutProg = smoothstep(0.02, 0.95, reveal);
+      const cutY = lerp(yStopTop + 140, yBaseBot + 240, cutProg);
+      fracPts = [
+        { x: cx + 195, y: cutY + 155 },
+        { x: cx + 115, y: cutY + 118 },
+        { x: cx + 48, y: cutY + 46 },
+        { x: cx - 18, y: cutY + 72 },
+        { x: cx - 96, y: cutY - 8 },
+        { x: cx - 195, y: cutY - 46 }
+      ];
+      c.beginPath();
+      c.moveTo(0, 0);
+      c.lineTo(W, 0);
+      c.lineTo(W, cutY + 210);
+      for (const fp of fracPts) c.lineTo(fp.x, fp.y);
+      c.lineTo(0, cutY - 110);
+      c.closePath();
+      c.clip();
+    }
+
+    c.globalAlpha = smoothstep(0.02, 0.24, reveal);
+
+    // =========================================================================
+    // PART 1: VESSEL BODY & WEIGHTED CRYSTAL PLINTH
+    // =========================================================================
+    traceVesselBody(c);
+    c.save();
+    c.clip();
+
+    // Deep obsidian dark glass core (echoing r6.jpg's profound black glass chiaroscuro)
+    const glassBg = c.createLinearGradient(cx - wBodyTop, yCollarBot, cx + wBodyTop, yBaseBot);
+    glassBg.addColorStop(0.0, '#101013');
+    glassBg.addColorStop(0.20, '#040406');
+    glassBg.addColorStop(0.56, '#060608');
+    glassBg.addColorStop(0.84, '#18171a');
+    glassBg.addColorStop(1.0, '#08080a');
+    c.fillStyle = glassBg;
+    c.fillRect(cx - wBodyTop - 10, yCollarBot - 10, wBodyTop * 2 + 20, yBaseBot - yCollarBot + 20);
+
+    // Thick internal frosted luminous base glow (honoring r6.jpg's velvety silver-grain base)
+    const frostedY0 = yBodyBot - 235;
+    const frostedG = c.createLinearGradient(cx, frostedY0, cx, yBodyBot + 22);
+    frostedG.addColorStop(0.0, 'rgba(224, 214, 194, 0)');
+    frostedG.addColorStop(0.35, 'rgba(196, 188, 174, 0.14)');
+    frostedG.addColorStop(0.75, 'rgba(234, 226, 208, 0.46)');
+    frostedG.addColorStop(0.92, 'rgba(248, 240, 222, 0.60)');
+    frostedG.addColorStop(1.0, 'rgba(14, 13, 15, 0.88)');
+    c.fillStyle = frostedG;
+    c.beginPath();
+    c.moveTo(cx - wBodyTop * 0.84, frostedY0);
+    c.lineTo(cx + wBodyTop * 0.84, frostedY0);
+    c.lineTo(cx + wBodyBot * 0.84, yBodyBot + 14);
+    c.lineTo(cx - wBodyBot * 0.84, yBodyBot + 14);
+    c.closePath();
+    c.fill();
+
+    // Fine frosted silver grain inside the glowing base
+    c.save();
+    c.globalAlpha *= 0.28;
+    c.globalCompositeOperation = 'overlay';
+    c.drawImage(grainCanvas, cx - wBodyTop, yBodyBot - 265, wBodyTop * 2, 305);
+    c.restore();
+
+    // Subtle curved liquid essence meniscus inside dark crystal chamber
+    const menY = lerp(yShouldBot, yBodyBot, 0.26) + Math.sin(t * 2.1) * 3.2;
+    const menG = c.createLinearGradient(cx - wFrontTop, menY, cx + wFrontTop, menY);
+    menG.addColorStop(0.0, 'rgba(236, 220, 184, 0.04)');
+    menG.addColorStop(0.28, 'rgba(242, 228, 196, 0.36)');
+    menG.addColorStop(0.55, 'rgba(255, 250, 238, 0.56)');
+    menG.addColorStop(0.85, 'rgba(230, 212, 176, 0.24)');
+    menG.addColorStop(1.0, 'rgba(230, 212, 176, 0.02)');
+    c.strokeStyle = menG;
+    c.lineWidth = 2.0;
+    c.beginPath();
+    c.moveTo(cx - wBodyTop * 0.86, menY - 6);
+    c.quadraticCurveTo(cx, menY + 12, cx + wBodyTop * 0.86, menY - 6);
+    c.stroke();
+
+    // Delicate interior crystal vertical fluting reflections
+    for (let f = -3; f <= 3; f++) {
+      if (f === 0) continue;
+      const fxTop = cx + f * (wFrontTop * 0.26);
+      const fxBot = cx + f * (wFrontBot * 0.26);
+      const fg = c.createLinearGradient(fxTop, yShouldBot + 30, fxBot, yBodyBot - 15);
+      fg.addColorStop(0.0, 'rgba(240, 236, 228, 0)');
+      fg.addColorStop(0.45, 'rgba(240, 234, 220, 0.06)');
+      fg.addColorStop(0.85, 'rgba(246, 238, 220, 0.16)');
+      fg.addColorStop(1.0, 'rgba(240, 236, 228, 0)');
+      c.strokeStyle = fg;
+      c.lineWidth = 1.5;
+      c.beginPath();
+      c.moveTo(fxTop, yShouldBot + 24);
+      c.lineTo(fxBot, yBodyBot - 14);
+      c.stroke();
+    }
+
+    // Left thick optical glass wall chamfer (double-refraction bright silver rim + dark inner wall)
+    const leftFacG = c.createLinearGradient(cx - wBodyTop, yShouldBot, cx - wFrontTop, yShouldBot);
+    leftFacG.addColorStop(0.0, 'rgba(252, 250, 244, 0.92)');
+    leftFacG.addColorStop(0.14, 'rgba(218, 214, 206, 0.42)');
+    leftFacG.addColorStop(0.34, 'rgba(14, 14, 17, 0.72)');
+    leftFacG.addColorStop(0.66, 'rgba(232, 224, 208, 0.36)');
+    leftFacG.addColorStop(0.84, 'rgba(244, 238, 226, 0.52)');
+    leftFacG.addColorStop(1.0, 'rgba(10, 10, 12, 0.88)');
+    c.fillStyle = leftFacG;
+    c.beginPath();
+    c.moveTo(cx - wBodyTop, yShouldBot);
+    c.lineTo(cx - wFrontTop, yShouldBot + 16);
+    c.lineTo(cx - wFrontBot, yBodyBot - 8);
+    c.lineTo(cx - wBodyBot, yBodyBot);
+    c.closePath();
+    c.fill();
+
+    // Right thick optical glass wall chamfer (warm pale champagne-gold + razor silver edge)
+    const rightFacG = c.createLinearGradient(cx + wFrontTop, yShouldBot, cx + wBodyTop, yShouldBot);
+    rightFacG.addColorStop(0.0, 'rgba(10, 10, 12, 0.88)');
+    rightFacG.addColorStop(0.18, 'rgba(232, 214, 180, 0.44)');
+    rightFacG.addColorStop(0.46, 'rgba(14, 14, 18, 0.68)');
+    rightFacG.addColorStop(0.76, 'rgba(238, 228, 208, 0.56)');
+    rightFacG.addColorStop(1.0, 'rgba(255, 253, 246, 0.96)');
+    c.fillStyle = rightFacG;
+    c.beginPath();
+    c.moveTo(cx + wFrontTop, yShouldBot + 16);
+    c.lineTo(cx + wBodyTop, yShouldBot);
+    c.lineTo(cx + wBodyBot, yBodyBot);
+    c.lineTo(cx + wFrontBot, yBodyBot - 8);
+    c.closePath();
+    c.fill();
+
+    // Sculpted Chamfered Octagonal Shoulder Facets
+    const shLG = c.createLinearGradient(cx - wBodyTop, yShouldBot, cx - wNeck, yCollarBot);
+    shLG.addColorStop(0.0, 'rgba(248, 246, 240, 0.88)');
+    shLG.addColorStop(0.42, 'rgba(164, 160, 152, 0.30)');
+    shLG.addColorStop(1.0, 'rgba(250, 246, 238, 0.76)');
+    c.fillStyle = shLG;
+    c.beginPath();
+    c.moveTo(cx - wNeck, yCollarBot);
+    c.lineTo(cx - wNeck * 0.52, yCollarBot + 8);
+    c.lineTo(cx - wFrontTop, yShouldBot + 16);
+    c.lineTo(cx - wBodyTop, yShouldBot);
+    c.closePath();
+    c.fill();
+
+    const shRG = c.createLinearGradient(cx + wNeck, yCollarBot, cx + wBodyTop, yShouldBot);
+    shRG.addColorStop(0.0, 'rgba(246, 232, 200, 0.70)');
+    shRG.addColorStop(0.45, 'rgba(20, 20, 24, 0.82)');
+    shRG.addColorStop(0.84, 'rgba(226, 210, 178, 0.52)');
+    shRG.addColorStop(1.0, 'rgba(255, 252, 244, 0.94)');
+    c.fillStyle = shRG;
+    c.beginPath();
+    c.moveTo(cx + wNeck * 0.52, yCollarBot + 8);
+    c.lineTo(cx + wNeck, yCollarBot);
+    c.lineTo(cx + wBodyTop, yShouldBot);
+    c.lineTo(cx + wFrontTop, yShouldBot + 16);
+    c.closePath();
+    c.fill();
+
+    // Heavy Solid Crystal Plinth Base
+    const plinthG = c.createLinearGradient(cx - wBase, yBodyBot, cx + wBase, yBaseBot);
+    plinthG.addColorStop(0.0, 'rgba(238, 234, 226, 0.68)');
+    plinthG.addColorStop(0.24, 'rgba(54, 52, 52, 0.68)');
+    plinthG.addColorStop(0.50, 'rgba(132, 124, 110, 0.44)');
+    plinthG.addColorStop(0.76, 'rgba(36, 35, 38, 0.76)');
+    plinthG.addColorStop(1.0, 'rgba(250, 246, 236, 0.80)');
+    c.fillStyle = plinthG;
+    c.fillRect(cx - wBase - 4, yBodyBot, wBase * 2 + 8, yBaseBot - yBodyBot + 4);
+
+    // Dual Sweeping Oblique SILVER & PALE-GOLD Specular Caustic Ribbons
+    c.save();
+    c.globalCompositeOperation = 'screen';
+    const swX = cx + (sweepPos - 0.5) * 520;
+    const swY = lerp(yCollarBot, yBaseBot, 0.48);
+
+    c.save();
+    c.translate(swX, swY);
+    c.rotate(-0.46);
+    const silG = c.createLinearGradient(-110, 0, 110, 0);
+    silG.addColorStop(0.0, 'rgba(246, 246, 242, 0)');
+    silG.addColorStop(0.38, 'rgba(244, 244, 240, 0.09)');
+    silG.addColorStop(0.49, 'rgba(255, 255, 252, 0.60)');
+    silG.addColorStop(0.55, 'rgba(244, 242, 236, 0.14)');
+    silG.addColorStop(1.0, 'rgba(244, 242, 236, 0)');
+    c.fillStyle = silG;
+    c.fillRect(-110, -560, 220, 1120);
+    c.restore();
+
+    c.save();
+    c.translate(swX - 92, swY + 45);
+    c.rotate(-0.46);
+    const goldG = c.createLinearGradient(-85, 0, 85, 0);
+    goldG.addColorStop(0.0, 'rgba(234, 206, 152, 0)');
+    goldG.addColorStop(0.42, 'rgba(234, 206, 152, 0.16)');
+    goldG.addColorStop(0.50, 'rgba(248, 226, 178, 0.46)');
+    goldG.addColorStop(0.60, 'rgba(234, 206, 152, 0.11)');
+    goldG.addColorStop(1.0, 'rgba(234, 206, 152, 0)');
+    c.fillStyle = goldG;
+    c.fillRect(-85, -560, 170, 1120);
+    c.restore();
+    c.restore();
+
+    // Minimal geometric etched emblem inside dark front crystal facet (zero brand text)
+    const embY = lerp(yShouldBot, yBodyBot, 0.46);
+    const embA = smoothstep(0.58, 1.0, reveal) * 0.42;
+    if (embA > 0.01) {
+      c.strokeStyle = `rgba(238, 230, 212, ${embA.toFixed(3)})`;
+      c.lineWidth = 1.3;
+      c.beginPath();
+      c.moveTo(cx, embY - 38);
+      c.lineTo(cx + 22, embY);
+      c.lineTo(cx, embY + 38);
+      c.lineTo(cx - 22, embY);
+      c.closePath();
+      c.stroke();
+
+      c.strokeStyle = `rgba(238, 230, 212, ${(embA * 0.55).toFixed(3)})`;
+      c.beginPath();
+      c.arc(cx, embY, 9, 0, Math.PI * 2);
+      c.stroke();
+    }
+
+    c.restore(); // End vessel body clip
+
+    // Directional Chiaroscuro Rim Highlights (varying brightness like real studio glass!)
+    c.save();
+    c.globalCompositeOperation = 'screen';
+    c.lineCap = 'round';
+    c.lineJoin = 'round';
+
+    const rimG = c.createLinearGradient(cx - wBodyTop, yCollarBot, cx + wBodyTop, yBaseBot);
+    rimG.addColorStop(0.0, 'rgba(255, 254, 248, 0.96)');
+    rimG.addColorStop(0.24, 'rgba(220, 216, 208, 0.24)');
+    rimG.addColorStop(0.54, 'rgba(242, 224, 188, 0.76)');
+    rimG.addColorStop(0.78, 'rgba(210, 206, 200, 0.22)');
+    rimG.addColorStop(1.0, 'rgba(255, 252, 242, 0.94)');
+    c.strokeStyle = rimG;
+    c.lineWidth = 2.4;
+    traceVesselBody(c);
+    c.stroke();
+
+    // Crisp inner miter bevel reflections (softer on mid-panel, blazing on shoulder & base)
+    const ribG = c.createLinearGradient(cx, yCollarBot, cx, yBaseBot);
+    ribG.addColorStop(0.0, 'rgba(252, 248, 238, 0.78)');
+    ribG.addColorStop(0.22, 'rgba(240, 234, 222, 0.42)');
+    ribG.addColorStop(0.62, 'rgba(224, 218, 206, 0.16)');
+    ribG.addColorStop(0.88, 'rgba(246, 238, 220, 0.62)');
+    ribG.addColorStop(1.0, 'rgba(255, 252, 244, 0.82)');
+    c.strokeStyle = ribG;
+    c.lineWidth = 1.6;
+    c.beginPath();
+    c.moveTo(cx - wNeck * 0.52, yCollarBot + 8);
+    c.lineTo(cx - wFrontTop, yShouldBot + 16);
+    c.lineTo(cx - wFrontBot, yBodyBot - 8);
+    c.lineTo(cx - wBaseFront, yBaseBot - 4);
+    c.moveTo(cx + wNeck * 0.52, yCollarBot + 8);
+    c.lineTo(cx + wFrontTop, yShouldBot + 16);
+    c.lineTo(cx + wFrontBot, yBodyBot - 8);
+    c.lineTo(cx + wBaseFront, yBaseBot - 4);
+    c.moveTo(cx - wFrontTop, yShouldBot + 16);
+    c.lineTo(cx + wFrontTop, yShouldBot + 16);
+    c.moveTo(cx - wBodyBot, yBodyBot);
+    c.lineTo(cx - wFrontBot, yBodyBot - 8);
+    c.lineTo(cx + wFrontBot, yBodyBot - 8);
+    c.lineTo(cx + wBodyBot, yBodyBot);
+    c.stroke();
+    c.restore();
+
+    // =========================================================================
+    // PART 2: STEPPED ARCHITECTURAL COLLAR & NECK
+    // =========================================================================
+    const colY1 = yStopBot + 4;
+    const colH = yCollarBot - colY1;
+    const colW = wNeck * 1.14;
+    const colG = c.createLinearGradient(cx - colW, colY1, cx + colW, colY1);
+    colG.addColorStop(0.0, '#101013');
+    colG.addColorStop(0.14, '#f5f2eb');
+    colG.addColorStop(0.28, '#242326');
+    colG.addColorStop(0.46, '#050507');
+    colG.addColorStop(0.68, '#161518');
+    colG.addColorStop(0.82, '#ebd8b2');
+    colG.addColorStop(0.92, '#ffffff');
+    colG.addColorStop(1.0, '#121214');
+    c.fillStyle = colG;
+    c.fillRect(cx - colW, colY1, colW * 2, colH);
+
+    c.fillStyle = '#040406';
+    c.fillRect(cx - colW * 0.94, colY1 + colH * 0.34, colW * 1.88, 7);
+    c.fillRect(cx - colW * 0.98, colY1 + colH * 0.72, colW * 1.96, 6);
+
+    c.strokeStyle = 'rgba(252, 248, 240, 0.88)';
+    c.lineWidth = 2.0;
+    c.beginPath();
+    c.moveTo(cx - colW, colY1 + 2);
+    c.lineTo(cx + colW, colY1 + 2);
+    c.moveTo(cx - colW * 1.06, colY1 + colH * 0.62);
+    c.lineTo(cx + colW * 1.06, colY1 + colH * 0.62);
+    c.stroke();
+
+    // =========================================================================
+    // PART 3: ORIGINAL FACETED DIAMOND-PYRAMID CROWN STOPPER (r4.jpg homage!)
+    // =========================================================================
+    c.save();
+    traceStopper(c);
+    c.clip();
+
+    c.fillStyle = '#040406';
+    c.fillRect(cx - wStopMid - 10, yStopTop - 10, wStopMid * 2 + 20, yStopBot - yStopTop + 20);
+
+    const capLight = 0.74 + 0.26 * Math.sin(sweepT * Math.PI);
+
+    // Upper-left crisp frosted crystal plane
+    const capUL = c.createLinearGradient(cx - wStopMid, yStopTop, cx + 8, yStopMid);
+    capUL.addColorStop(0.0, `rgba(248, 246, 240, ${(0.90 * capLight).toFixed(3)})`);
+    capUL.addColorStop(0.50, `rgba(176, 172, 164, ${(0.44 * capLight).toFixed(3)})`);
+    capUL.addColorStop(1.0, 'rgba(12, 12, 14, 0.10)');
+    c.fillStyle = capUL;
+    c.beginPath();
+    c.moveTo(cx - wStopTop, yStopTop);
+    c.lineTo(cx + 4, yStopTop);
+    c.lineTo(cx - 14, yStopMid);
+    c.lineTo(cx - wStopMid, yStopMid);
+    c.closePath();
+    c.fill();
+
+    // Lower-right dramatic diagonal chiaroscuro light wedge (directly honoring r4.jpg!)
+    const capLR = c.createLinearGradient(cx - 14, yStopMid, cx + wStopMid, yStopBot);
+    capLR.addColorStop(0.0, 'rgba(12, 12, 14, 0.18)');
+    capLR.addColorStop(0.28, `rgba(242, 232, 208, ${(0.82 * capLight).toFixed(3)})`);
+    capLR.addColorStop(0.66, `rgba(255, 253, 246, ${(0.98 * capLight).toFixed(3)})`);
+    capLR.addColorStop(1.0, `rgba(196, 180, 152, ${(0.58 * capLight).toFixed(3)})`);
+    c.fillStyle = capLR;
+    c.beginPath();
+    c.moveTo(cx - 10, yStopMid);
+    c.lineTo(cx + wStopMid, yStopMid);
+    c.lineTo(cx + wNeck * 0.94, yStopBot);
+    c.lineTo(cx + 10, yStopBot);
+    c.closePath();
+    c.fill();
+
+    c.save();
+    c.globalAlpha *= 0.28;
+    c.globalCompositeOperation = 'overlay';
+    c.drawImage(grainCanvas, cx - wStopMid, yStopTop, wStopMid * 2, yStopBot - yStopTop);
+    c.restore();
+
+    c.save();
+    c.globalCompositeOperation = 'screen';
+    const cSwX = cx + (sweepPos - 0.52) * 320;
+    const cSwG = c.createLinearGradient(cSwX - 50, yStopTop, cSwX + 50, yStopBot);
+    cSwG.addColorStop(0.0, 'rgba(255, 252, 242, 0)');
+    cSwG.addColorStop(0.5, 'rgba(255, 250, 236, 0.65)');
+    cSwG.addColorStop(1.0, 'rgba(255, 252, 242, 0)');
+    c.fillStyle = cSwG;
+    c.fillRect(cx - wStopMid, yStopTop, wStopMid * 2, yStopBot - yStopTop);
+    c.restore();
+
+    c.restore(); // End stopper clip
+
+    // Razor stopper edges & pinpoint star glints
+    c.save();
+    c.globalCompositeOperation = 'screen';
+    const sRimG = c.createLinearGradient(cx - wStopMid, yStopTop, cx + wStopMid, yStopBot);
+    sRimG.addColorStop(0.0, 'rgba(255, 254, 248, 0.92)');
+    sRimG.addColorStop(0.45, 'rgba(220, 216, 208, 0.36)');
+    sRimG.addColorStop(1.0, 'rgba(255, 250, 236, 0.96)');
+    c.strokeStyle = sRimG;
+    c.lineWidth = 2.4;
+    traceStopper(c);
+    c.stroke();
+
+    c.strokeStyle = 'rgba(246, 238, 222, 0.62)';
+    c.lineWidth = 1.6;
+    c.beginPath();
+    c.moveTo(cx - wStopMid, yStopMid);
+    c.lineTo(cx + wStopMid, yStopMid);
+    c.moveTo(cx - wStopTop * 0.42, yStopTop);
+    c.lineTo(cx - wStopMid * 0.46, yStopMid);
+    c.lineTo(cx - wNeck * 0.45, yStopBot);
+    c.moveTo(cx + wStopTop * 0.42, yStopTop);
+    c.lineTo(cx + wStopMid * 0.46, yStopMid);
+    c.lineTo(cx + wNeck * 0.45, yStopBot);
+    c.stroke();
+
+    const glints = [
+      { x: cx - wStopMid, y: yStopMid, r: 34, warm: false, phase: 0.28 },
+      { x: cx + wStopMid, y: yStopMid, r: 44, warm: true, phase: 0.72 },
+      { x: cx - wBodyTop, y: yShouldBot, r: 38, warm: false, phase: 0.44 },
+      { x: cx + wBodyTop, y: yShouldBot, r: 46, warm: true, phase: 0.82 },
+      { x: cx + wBase - 14, y: yBaseBot, r: 30, warm: false, phase: 0.62 }
+    ];
+    for (const gl of glints) {
+      const dist = Math.abs(sweepPos - gl.phase);
+      const str = Math.exp(-dist * dist * 16) * smoothstep(0.32, 1.0, reveal);
+      if (str < 0.04) continue;
+      const col = gl.warm ? '248, 228, 184' : '255, 255, 252';
+      const gg = c.createRadialGradient(gl.x, gl.y, 0, gl.x, gl.y, gl.r);
+      gg.addColorStop(0.0, `rgba(${col}, ${(0.95 * str).toFixed(3)})`);
+      gg.addColorStop(0.28, `rgba(${col}, ${(0.35 * str).toFixed(3)})`);
+      gg.addColorStop(1.0, `rgba(${col}, 0)`);
+      c.fillStyle = gg;
+      c.beginPath();
+      c.arc(gl.x, gl.y, gl.r, 0, Math.PI * 2);
+      c.fill();
+
+      c.strokeStyle = `rgba(${col}, ${(0.82 * str).toFixed(3)})`;
+      c.lineWidth = 1.5;
+      c.beginPath();
+      c.moveTo(gl.x - gl.r * 1.15, gl.y);
+      c.lineTo(gl.x + gl.r * 1.15, gl.y);
+      c.moveTo(gl.x, gl.y - gl.r * 1.15);
+      c.lineTo(gl.x, gl.y + gl.r * 1.15);
+      c.stroke();
+    }
+    c.restore();
+
+    c.restore(); // End fracture-reveal clip + alpha
+
+    // Subtle luminous silver-gold tear seam along the active stone-to-crystal fracture line in Act II
+    if (fracPts && reveal > 0.10 && reveal < 0.92) {
+      const seamA = Math.sin(clamp((reveal - 0.10) / 0.82, 0, 1) * Math.PI) * 0.82;
+      c.save();
+      traceVesselBody(c);
+      c.clip();
+      c.globalCompositeOperation = 'screen';
+      c.strokeStyle = `rgba(244, 224, 182, ${(seamA * 0.45).toFixed(3)})`;
+      c.lineWidth = 10;
+      c.beginPath();
+      c.moveTo(fracPts[0].x, fracPts[0].y);
+      for (let i = 1; i < fracPts.length; i++) c.lineTo(fracPts[i].x, fracPts[i].y);
+      c.stroke();
+      c.strokeStyle = `rgba(255, 253, 246, ${(seamA * 0.92).toFixed(3)})`;
+      c.lineWidth = 2.2;
+      c.stroke();
+      c.restore();
+    }
+    c.restore();
+  }
+
+  // 4. Feathered Volumetric Diagonal Chiaroscuro Spotlight & Drifting Dust Motes (ZERO hard edges!)
+  function drawAtmosphere(c, t, state) {
+    c.save();
+    c.globalCompositeOperation = 'screen';
+
+    // Smoothly feathered diagonal spotlight shaft (perpendicular Gaussian-style alpha falloff!)
+    const coneA = lerp(0.11, 0.18, state.crystalReveal);
+    c.save();
+    c.translate(W * 0.44, H * 0.42);
+    c.rotate(-0.54);
+    const beamG = c.createLinearGradient(-460, 0, 460, 0);
+    beamG.addColorStop(0.0, 'rgba(238, 232, 220, 0)');
+    beamG.addColorStop(0.26, `rgba(238, 232, 220, ${(coneA * 0.32).toFixed(3)})`);
+    beamG.addColorStop(0.50, `rgba(246, 240, 226, ${(coneA * 0.92).toFixed(3)})`);
+    beamG.addColorStop(0.74, `rgba(236, 226, 206, ${(coneA * 0.30).toFixed(3)})`);
+    beamG.addColorStop(1.0, 'rgba(232, 222, 202, 0)');
+    c.fillStyle = beamG;
+    c.fillRect(-460, -1400, 920, 2800);
+    c.restore();
+
+    // Floating mineral dust motes catching oblique silver & pale gold light
+    const moteVis = 0.28 + state.crackAmt * 0.48 + state.crystalReveal * 0.56;
+    for (const m of dustMotes) {
+      const mx = ((m.x + m.vx * t) % (W + 80) + (W + 80)) % (W + 80) - 40;
+      const my = ((m.y + m.vy * t) % (H + 80) + (H + 80)) % (H + 80) - 40;
+      const tw = 0.45 + 0.55 * Math.sin(t * 2.6 + m.phase);
+      const diag = Math.abs((mx / W) * 0.85 - (my / H) * 0.65 - 0.08);
+      const inBeam = clamp(1.0 - diag * 2.1, 0.12, 1.0);
+      const a = m.bright * tw * inBeam * moteVis * 0.65;
+      if (a < 0.03) continue;
+      c.fillStyle = m.warm
+        ? `rgba(242, 222, 182, ${a.toFixed(3)})`
+        : `rgba(246, 246, 242, ${a.toFixed(3)})`;
+      c.beginPath();
+      c.arc(mx, my, m.r, 0, Math.PI * 2);
+      c.fill();
+    }
+    c.restore();
+
+    // Deep chiaroscuro outer theater vignette
+    const vigG = c.createRadialGradient(W * 0.5, H * 0.47, W * 0.24, W * 0.5, H * 0.49, H * 0.66);
+    vigG.addColorStop(0.0, 'rgba(0, 0, 0, 0)');
+    vigG.addColorStop(0.62, `rgba(2, 2, 4, ${lerp(0.24, 0.52, state.wallDim).toFixed(3)})`);
+    vigG.addColorStop(1.0, `rgba(2, 2, 3, ${lerp(0.76, 0.94, state.wallDim).toFixed(3)})`);
+    c.fillStyle = vigG;
+    c.fillRect(0, 0, W, H);
+  }
+
+  // 5. Restrained Two-Line Original Classical Serif Poetic Subtitle
+  function drawPoeticSubtitle(c, t, state) {
+    let line1 = '';
+    let line2 = '';
+    let alpha = 0;
+
+    if (t < 3.85) {
+      line1 = 'STONE REMEMBERS';
+      line2 = 'THE QUIET SHAPE OF WIND';
+      alpha = smoothstep(0.18, 0.58, t) * smoothstep(3.85, 3.35, t);
+    } else if (t < 8.15) {
+      line1 = 'FISSURE AND FOLD';
+      line2 = 'FORM AWAKENS IN RELIEF';
+      alpha = smoothstep(3.95, 4.55, t) * smoothstep(8.15, 7.65, t);
+    } else {
+      line1 = 'VESSEL OF LIGHT';
+      line2 = 'DISTILLED FROM SILENT STONE';
+      alpha = smoothstep(8.25, 8.95, t) * smoothstep(11.88, 11.45, t);
+    }
+
+    if (alpha <= 0.01) return;
+
+    const cx = W * 0.5;
+    const baseY = H * 0.822;
+
+    c.save();
+    c.textAlign = 'center';
+    c.textBaseline = 'middle';
+
+    const scrimG = c.createRadialGradient(cx, baseY + 20, 10, cx, baseY + 20, 340);
+    scrimG.addColorStop(0.0, `rgba(4, 4, 6, ${(0.58 * alpha).toFixed(3)})`);
+    scrimG.addColorStop(1.0, 'rgba(4, 4, 6, 0)');
+    c.fillStyle = scrimG;
+    c.fillRect(cx - 360, baseY - 65, 720, 180);
+
+    const ruleW = 48 * alpha;
+    const ruleG = c.createLinearGradient(cx - ruleW, baseY - 34, cx + ruleW, baseY - 34);
+    ruleG.addColorStop(0.0, 'rgba(232, 220, 196, 0)');
+    ruleG.addColorStop(0.5, `rgba(236, 224, 198, ${(0.58 * alpha).toFixed(3)})`);
+    ruleG.addColorStop(1.0, 'rgba(232, 220, 196, 0)');
+    c.strokeStyle = ruleG;
+    c.lineWidth = 1.2;
+    c.beginPath();
+    c.moveTo(cx - ruleW, baseY - 34);
+    c.lineTo(cx + ruleW, baseY - 34);
+    c.stroke();
+
+    function drawTrackedText(str, x, y, tracking, fontStr, fillStr) {
+      c.font = fontStr;
+      c.fillStyle = fillStr;
+      const chars = Array.from(str);
+      let totalW = 0;
+      const widths = [];
+      for (let i = 0; i < chars.length; i++) {
+        const w = c.measureText(chars[i]).width;
+        widths.push(w);
+        totalW += w + (i < chars.length - 1 ? tracking : 0);
+      }
+      let curX = x - totalW * 0.5;
+      for (let i = 0; i < chars.length; i++) {
+        c.fillText(chars[i], curX + widths[i] * 0.5, y);
+        curX += widths[i] + tracking;
+      }
+    }
+
+    const serifStack = '"Didot", "Bodoni 72", "Baskerville", "Georgia", "Times New Roman", serif';
+    const textBright = lerp(0.84, 0.96, state.crystalReveal);
+
+    drawTrackedText(
+      line1,
+      cx,
+      baseY,
+      11.5,
+      `300 28px ${serifStack}`,
+      `rgba(244, 240, 232, ${(alpha * textBright).toFixed(3)})`
+    );
+
+    drawTrackedText(
+      line2,
+      cx,
+      baseY + 42,
+      7.2,
+      `300 15px ${serifStack}`,
+      `rgba(210, 200, 180, ${(alpha * 0.78).toFixed(3)})`
+    );
+
+    c.restore();
+  }
+
+  // 6. Tactile 35mm Silver-Halide Film Grain Overlay
+  function drawFilmGrain(c, stepIdx) {
+    c.save();
+    c.globalCompositeOperation = 'overlay';
+    c.globalAlpha = 0.14;
+    const ox = -((stepIdx * 73) % 256);
+    const oy = -((stepIdx * 137) % 256);
+    for (let y = oy; y < H; y += 256) {
+      for (let x = ox; x < W; x += 256) {
+        c.drawImage(grainCanvas, x, y);
+      }
+    }
+    c.restore();
+  }
+
+  // =========================================================================
+  // MASTER CHOREOGRAPHY CURVES (12.0s LOOP)
+  // Shot checkpoints: 0.6s (5%), 6.0s (50%), 10.8s (90%)
+  // =========================================================================
+  function evaluateState(t) {
+    const morph = smootherstep(3.4, 7.0, t);
+    const draperyPresence = 1.0 - smoothstep(3.8, 7.2, t);
+
+    // Sharp fissures peak cleanly at t = 5.4..6.8s
+    const crackIn = smoothstep(3.7, 5.4, t);
+    const crackOut = 1.0 - smoothstep(7.4, 10.2, t);
+    const crackAmt = crackIn * crackOut;
+
+    // Floating chiseled shards peak at full crisp visibility around t = 6.0s
+    const shardIn = smoothstep(4.2, 5.8, t);
+    const shardOut = 1.0 - smoothstep(7.6, 10.0, t);
+    const shardAmt = shardIn * shardOut;
+
+    // Crystal fracture-emergence: ~0.48 at t=6.0s (half-stone, half-crystal!) -> 1.0 by t=9.2s
+    const crystalReveal = smootherstep(4.3, 9.2, t);
+
+    // Chiaroscuro wall recession into dark obsidian velvet (keeps ghostly relief at 10.8s)
+    const wallDim = smootherstep(5.6, 9.8, t);
+
+    const lightSweep = smoothstep(0.0, 12.0, t);
+    const crystalSweep = clamp((t - 5.0) / 6.8, 0, 1);
+    const loopFade = smoothstep(0.0, 0.28, t) * (1.0 - smoothstep(11.62, 12.0, t));
+
+    return {
+      morph,
+      draperyPresence,
+      crackAmt,
+      shardAmt,
+      crystalReveal,
+      wallDim,
+      lightSweep,
+      crystalSweep,
+      loopFade
+    };
+  }
+
+  // =========================================================================
+  // MAIN RENDER LOOP (Driven strictly by rAF / performance.now)
+  // =========================================================================
+  const startTs = performance.now();
+
+  function renderFrame(ts) {
+    const now = typeof ts === 'number' ? ts : performance.now();
+    const elapsedSec = Math.max(0, (now - startTs) / 1000);
+    const t = elapsedSec % DURATION;
+
+    const stepIdx = Math.floor(t * STOP_FPS);
+    const stepT = stepIdx / STOP_FPS;
+
+    const state = evaluateState(t);
+
+    if (stepIdx !== lastRenderedStep) {
+      const stepState = evaluateState(stepT);
+      renderReliefStep(stepIdx, stepT, stepState);
+      lastRenderedStep = stepIdx;
+    }
+
+    ctx.fillStyle = '#040405';
+    ctx.fillRect(0, 0, W, H);
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(rCanvas, 0, 0, W, H);
+
+    drawFissureGlow(ctx, state.crackAmt, t);
+    drawCrystalFlacon(ctx, state.crystalReveal, state.crystalSweep, t);
+    drawFloatingShards(ctx, state.shardAmt, stepT);
+    drawAtmosphere(ctx, t, state);
+    drawPoeticSubtitle(ctx, t, state);
+    drawFilmGrain(ctx, stepIdx);
+
+    if (state.loopFade < 0.999) {
+      ctx.fillStyle = `rgba(3, 3, 4, ${(1 - state.loopFade).toFixed(3)})`;
+      ctx.fillRect(0, 0, W, H);
+    }
+
+    window.requestAnimationFrame(renderFrame);
+  }
+
+  window.requestAnimationFrame(renderFrame);
+})();
+</script>
+</body>
+</html>

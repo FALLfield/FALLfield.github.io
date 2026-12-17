@@ -1,0 +1,1208 @@
+<!doctype html>
+<html lang="zh-CN" data-reduced-motion-t="10.8">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>POND · 浮萍倒放成形</title>
+  <style>
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html,
+body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #0d190b;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+#stage {
+  display: block;
+  width: min(100vw, calc(100vh * 9 / 16));
+  height: min(100vh, calc(100vw * 16 / 9));
+  aspect-ratio: 9 / 16;
+  background: #070d07;
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.55);
+}
+</style>
+  <script>
+/* FallArt 约定：URL 参数 ?t=<秒> 跳到该时间点并暂停；?t= 不带值或没有该参数时正常播放。
+   做法：接管 performance.now 与 requestAnimationFrame，用虚拟时钟从 0 快进到 t（不改 demo 自身逻辑）。 */
+(function () {
+  var q = new URLSearchParams(location.search);
+  if (!q.has('t')) return;
+  var raw = (q.get('t') || '').trim();
+  if (raw === '') return;
+  var target = parseFloat(raw);
+  if (!isFinite(target) || target < 0) return;
+  var STEP = 1000 / 30, targetMs = target * 1000;
+  var vnow = 0, frozen = false, cbs = new Map(), nextId = 1;
+  var nativeRAF = window.requestAnimationFrame.bind(window);
+  performance.now = function () { return vnow; };
+  if (window.Date) { var base = Date.now(); Date.now = function () { return base + vnow; }; }
+  window.requestAnimationFrame = function (cb) { var id = nextId++; cbs.set(id, cb); return id; };
+  window.cancelAnimationFrame = function (id) { cbs.delete(id); };
+  function runFrame() { var list = Array.from(cbs.values()); cbs.clear(); list.forEach(function (cb) { try { cb(vnow); } catch (e) { console.error(e); } }); }
+  function advance() {
+    if (vnow >= targetMs) { frozen = true; runFrame(); return; }
+    vnow = Math.min(targetMs, vnow + STEP);
+    runFrame();
+    setTimeout(advance, 0);
+  }
+  function start() { setTimeout(advance, 0); }
+  if (document.readyState === 'complete') start(); else window.addEventListener('load', start);
+})();
+</script>
+  <script>
+/* FallArt 约定：响应 prefers-reduced-motion。
+   系统开启「减弱动效」时：demo 停在代表帧（data-reduced-motion-t，默认 6 秒）并暂停；未开启时不改变 demo 行为。
+   做法与 seek.js 相同：接管 performance.now / requestAnimationFrame，用虚拟时钟从 0 快进到代表帧后冻结。
+   若 URL 带 ?t=<秒>（seek.js 接管），本脚本不介入。 */
+(function () {
+  var q = new URLSearchParams(location.search);
+  if (q.has('t') && (q.get('t') || '').trim() !== '') return;
+  var mq = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+  if (!mq || !mq.matches) return;
+  var attr = document.documentElement.getAttribute('data-reduced-motion-t');
+  var target = parseFloat(attr);
+  if (!isFinite(target) || target < 0) target = 6;
+  var STEP = 1000 / 30, targetMs = target * 1000;
+  var vnow = 0, cbs = new Map(), nextId = 1;
+  performance.now = function () { return vnow; };
+  window.requestAnimationFrame = function (cb) { var id = nextId++; cbs.set(id, cb); return id; };
+  window.cancelAnimationFrame = function (id) { cbs.delete(id); };
+  function runFrame() { var list = Array.from(cbs.values()); cbs.clear(); list.forEach(function (cb) { try { cb(vnow); } catch (e) { console.error(e); } }); }
+  function markPausedUI() {
+    // 统一把播放控件显示成暂停态（各 demo 的控件写法不同，这里按常见约定逐一设置）
+    try {
+      document.body.classList.add('paused');
+      var btns = document.querySelectorAll('#play, #playback, .play-toggle');
+      btns.forEach(function (b) {
+        b.classList.add('paused');
+        b.setAttribute('data-paused', 'true');
+        var zh = /[\u4e00-\u9fff]/.test(b.getAttribute('aria-label') || '');
+        var lab = zh ? '继续播放' : 'Play';
+        b.setAttribute('aria-label', lab); b.title = lab;
+      });
+      document.querySelectorAll('#status, .status, #live-label, #play-label').forEach(function (el) {
+        el.setAttribute('data-paused', '');
+        var leaf = el.children.length ? el.lastElementChild : el;
+        var t = (leaf.textContent || '').trim();
+        if (/^(Playing|Live|PLAYING)$/i.test(t)) leaf.textContent = 'Paused';
+        else if (/^(Pause|PAUSE)$/.test(t)) leaf.textContent = 'Still';
+      });
+    } catch (e) { console.error(e); }
+  }
+  function advance() {
+    if (vnow >= targetMs) { runFrame(); document.documentElement.setAttribute('data-reduced-motion', 'frozen'); markPausedUI(); return; }
+    vnow = Math.min(targetMs, vnow + STEP);
+    runFrame();
+    setTimeout(advance, 0);
+  }
+  function start() { setTimeout(advance, 0); }
+  if (document.readyState === 'complete') start(); else window.addEventListener('load', start);
+})();
+</script>
+</head>
+<body>
+  <canvas id="stage" width="1080" height="1920" aria-label="正俯拍沼泽水面上的厚层鲜绿浮萍与斑驳树影，浮萍在逆向流体涡旋中向四周退让聚拢，于暗黑水面负空间中逐渐拼合出 POND 字形。"></canvas>
+  <script>
+/* FA-109 · 浮萍倒放成形 (POND)
+ * Pure Canvas 2D procedural overhead marsh pond with reverse-played fluid dispersal.
+ */
+(function () {
+  'use strict';
+
+  var W = 1080;
+  var H = 1920;
+  var DURATION = 12.0;
+  var FILM_FPS = 18; // Subtle hand-timed practical-effects film cadence
+  var SDF_SCALE = 4; // 270 x 480 signed distance grid
+  var GW = W / SDF_SCALE;
+  var GH = H / SDF_SCALE;
+  var KNOTS = 17; // Pre-baked fluid trajectory knots (0 = formed, 16 = dispersed/closed)
+
+  var canvas = document.getElementById('stage');
+  var ctx = canvas.getContext('2d', { alpha: false });
+
+  // Deterministic PRNG (Mulberry32)
+  function mulberry32(seed) {
+    var a = seed >>> 0;
+    return function () {
+      a = (a + 0x6d2b79f5) >>> 0;
+      var t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+  var rng = mulberry32(1092027);
+
+  // Smooth value noise & curl field (seeded, fast, continuous)
+  var PERM = new Uint8Array(512);
+  (function initPerm() {
+    var p = new Uint8Array(256);
+    for (var i = 0; i < 256; i++) p[i] = i;
+    for (var j = 255; j > 0; j--) {
+      var k = Math.floor(rng() * (j + 1));
+      var tmp = p[j];
+      p[j] = p[k];
+      p[k] = tmp;
+    }
+    for (var m = 0; m < 512; m++) PERM[m] = p[m & 255];
+  })();
+
+  function fade(t) {
+    return t * t * t * (t * (t * 6 - 15) + 10);
+  }
+  function lerp(a, b, t) {
+    return a + (b - a) * t;
+  }
+  function clamp(v, lo, hi) {
+    return v < lo ? lo : v > hi ? hi : v;
+  }
+  function smoothstep(e0, e1, x) {
+    var t = clamp((x - e0) / (e1 - e0), 0, 1);
+    return t * t * (3 - 2 * t);
+  }
+
+  function grad2(hash, x, y) {
+    var h = hash & 7;
+    var u = h < 4 ? x : y;
+    var v = h < 4 ? y : x;
+    return ((h & 1) ? -u : u) + ((h & 2) ? -2 * v : 2 * v);
+  }
+
+  function noise2(x, y) {
+    var X = Math.floor(x) & 255;
+    var Y = Math.floor(y) & 255;
+    var xf = x - Math.floor(x);
+    var yf = y - Math.floor(y);
+    var u = fade(xf);
+    var v = fade(yf);
+    var aa = PERM[PERM[X] + Y];
+    var ab = PERM[PERM[X] + Y + 1];
+    var ba = PERM[PERM[X + 1] + Y];
+    var bb = PERM[PERM[X + 1] + Y + 1];
+    var x1 = lerp(grad2(aa, xf, yf), grad2(ba, xf - 1, yf), u);
+    var x2 = lerp(grad2(ab, xf, yf - 1), grad2(bb, xf - 1, yf - 1), u);
+    return lerp(x1, x2, v) * 0.5;
+  }
+
+  function fbm(x, y, oct) {
+    var sum = 0;
+    var amp = 0.55;
+    var freq = 1;
+    for (var i = 0; i < oct; i++) {
+      sum += amp * noise2(x * freq, y * freq);
+      freq *= 2.03;
+      amp *= 0.5;
+    }
+    return sum;
+  }
+
+  function curlVelocity(x, y, scale, phase) {
+    var eps = 0.015;
+    var nx = x * scale + phase;
+    var ny = y * scale - phase * 0.7;
+    var n1 = fbm(nx, ny + eps, 2);
+    var n2 = fbm(nx, ny - eps, 2);
+    var n3 = fbm(nx + eps, ny, 2);
+    var n4 = fbm(nx - eps, ny, 2);
+    return {
+      vx: (n1 - n2) / (2 * eps),
+      vy: -(n3 - n4) / (2 * eps)
+    };
+  }
+
+  // ---------------------------------------------------------------------------
+  // 1. Custom Hand-Crafted Bold "POND" Laser-Cut Stencil Mask + Signed Distance
+  // ---------------------------------------------------------------------------
+  function drawPondStencil(mctx) {
+    mctx.fillStyle = '#000000';
+    mctx.fillRect(0, 0, GW, GH);
+
+    mctx.save();
+    mctx.scale(1 / SDF_SCALE, 1 / SDF_SCALE);
+
+    // Subtle organic handmade tilt
+    mctx.translate(W * 0.5, H * 0.495);
+    mctx.rotate(-0.012);
+    mctx.translate(-W * 0.5, -H * 0.495);
+
+    mctx.fillStyle = '#ffffff';
+
+    // --- Letter P (x: 74..294, y: 744..1156) ---
+    mctx.beginPath();
+    mctx.moveTo(80, 750);
+    mctx.lineTo(196, 748);
+    mctx.bezierCurveTo(278, 748, 296, 808, 294, 874);
+    mctx.bezierCurveTo(292, 946, 264, 1002, 190, 1004);
+    mctx.lineTo(156, 1004);
+    mctx.lineTo(158, 1152);
+    mctx.lineTo(78, 1154);
+    mctx.closePath();
+    mctx.fill();
+
+    // P counter-island (lush green duckweed island inside bowl)
+    mctx.fillStyle = '#000000';
+    mctx.beginPath();
+    mctx.ellipse(186, 875, 35, 48, 0.04, 0, Math.PI * 2);
+    mctx.fill();
+
+    // --- Letter O (x: 306..534, y: 740..1160) ---
+    mctx.fillStyle = '#ffffff';
+    mctx.beginPath();
+    mctx.ellipse(420, 950, 115, 206, -0.018, 0, Math.PI * 2);
+    mctx.fill();
+
+    // O counter-island
+    mctx.fillStyle = '#000000';
+    mctx.beginPath();
+    mctx.ellipse(420, 950, 44, 112, -0.025, 0, Math.PI * 2);
+    mctx.fill();
+
+    // --- Letter N (x: 552..782, y: 748..1152) ---
+    // Slightly wider N with clear bold wedges so green duckweed triangles read crisply
+    mctx.fillStyle = '#ffffff';
+    mctx.beginPath();
+    mctx.moveTo(552, 750);
+    mctx.lineTo(620, 750);
+    mctx.lineTo(716, 1000);
+    mctx.lineTo(716, 748);
+    mctx.lineTo(780, 748);
+    mctx.lineTo(780, 1152);
+    mctx.lineTo(714, 1152);
+    mctx.lineTo(618, 902);
+    mctx.lineTo(618, 1152);
+    mctx.lineTo(552, 1152);
+    mctx.closePath();
+    mctx.fill();
+
+    // --- Letter D (x: 800..1010, y: 748..1152) ---
+    mctx.fillStyle = '#ffffff';
+    mctx.beginPath();
+    mctx.moveTo(800, 750);
+    mctx.lineTo(892, 750);
+    mctx.bezierCurveTo(992, 750, 1012, 842, 1010, 950);
+    mctx.bezierCurveTo(1008, 1066, 984, 1152, 888, 1152);
+    mctx.lineTo(800, 1152);
+    mctx.closePath();
+    mctx.fill();
+
+    // D counter-island
+    mctx.fillStyle = '#000000';
+    mctx.beginPath();
+    mctx.moveTo(868, 824);
+    mctx.lineTo(886, 824);
+    mctx.bezierCurveTo(930, 824, 938, 882, 938, 950);
+    mctx.bezierCurveTo(938, 1022, 928, 1078, 884, 1078);
+    mctx.lineTo(868, 1078);
+    mctx.closePath();
+    mctx.fill();
+
+    // Small natural organic marsh water pocket below POND (authentic wild swamp break)
+    mctx.fillStyle = '#ffffff';
+    mctx.beginPath();
+    mctx.moveTo(504, 1388);
+    mctx.bezierCurveTo(532, 1372, 560, 1396, 546, 1432);
+    mctx.bezierCurveTo(532, 1458, 492, 1442, 504, 1388);
+    mctx.closePath();
+    mctx.fill();
+
+    mctx.restore();
+  }
+
+  function edt1d(f, n, d, v, z) {
+    var k = 0;
+    v[0] = 0;
+    z[0] = -1e15;
+    z[1] = 1e15;
+    for (var q = 1; q < n; q++) {
+      var s;
+      while (true) {
+        var r = v[k];
+        s = ((f[q] + q * q) - (f[r] + r * r)) / (2 * q - 2 * r);
+        if (s <= z[k]) k--;
+        else break;
+      }
+      k++;
+      v[k] = q;
+      z[k] = s;
+      z[k + 1] = 1e15;
+    }
+    k = 0;
+    for (var q2 = 0; q2 < n; q2++) {
+      while (z[k + 1] < q2) k++;
+      var dx = q2 - v[k];
+      d[q2] = dx * dx + f[v[k]];
+    }
+  }
+
+  function computeEDT2D(binary, w, h, wantOne) {
+    var INF = 1e9;
+    var grid = new Float32Array(w * h);
+    for (var i = 0; i < w * h; i++) {
+      var isTarget = wantOne ? binary[i] > 127 : binary[i] <= 127;
+      grid[i] = isTarget ? 0 : INF;
+    }
+    var maxDim = Math.max(w, h);
+    var f = new Float32Array(maxDim);
+    var d = new Float32Array(maxDim);
+    var v = new Int32Array(maxDim);
+    var z = new Float32Array(maxDim + 1);
+
+    for (var x = 0; x < w; x++) {
+      for (var y = 0; y < h; y++) f[y] = grid[y * w + x];
+      edt1d(f, h, d, v, z);
+      for (var y2 = 0; y2 < h; y2++) grid[y2 * w + x] = d[y2];
+    }
+    for (var y3 = 0; y3 < h; y3++) {
+      var row = y3 * w;
+      for (var x2 = 0; x2 < w; x2++) f[x2] = grid[row + x2];
+      edt1d(f, w, d, v, z);
+      for (var x3 = 0; x3 < w; x3++) grid[row + x3] = Math.sqrt(d[x3]);
+    }
+    return grid;
+  }
+
+  var maskCanvas = document.createElement('canvas');
+  maskCanvas.width = GW;
+  maskCanvas.height = GH;
+  var maskCtx = maskCanvas.getContext('2d');
+  drawPondStencil(maskCtx);
+  var maskRaw = maskCtx.getImageData(0, 0, GW, GH).data;
+  var binMask = new Uint8Array(GW * GH);
+  for (var bi = 0; bi < GW * GH; bi++) binMask[bi] = maskRaw[bi * 4];
+
+  var distOutside = computeEDT2D(binMask, GW, GH, true);
+  var distInside = computeEDT2D(binMask, GW, GH, false);
+  var sdfGrid = new Float32Array(GW * GH);
+  for (var si = 0; si < GW * GH; si++) {
+    var gx = si % GW;
+    var gy = (si - gx) / GW;
+    var wobble = fbm(gx * 0.14 + 3.1, gy * 0.14 - 1.7, 2) * 3.6;
+    var rawDist = (binMask[si] > 127 ? -distInside[si] : distOutside[si]) * SDF_SCALE;
+    sdfGrid[si] = rawDist + wobble;
+  }
+
+  function sampleSDF(x, y) {
+    var fx = clamp(x / SDF_SCALE, 0, GW - 1.001);
+    var fy = clamp(y / SDF_SCALE, 0, GH - 1.001);
+    var x0 = Math.floor(fx);
+    var y0 = Math.floor(fy);
+    var tx = fx - x0;
+    var ty = fy - y0;
+    var idx = y0 * GW + x0;
+    var a = lerp(sdfGrid[idx], sdfGrid[idx + 1], tx);
+    var b = lerp(sdfGrid[idx + GW], sdfGrid[idx + GW + 1], tx);
+    return lerp(a, b, ty);
+  }
+
+  function sampleSDFGrad(x, y) {
+    var e = 4.0;
+    var dx = sampleSDF(x + e, y) - sampleSDF(x - e, y);
+    var dy = sampleSDF(x, y + e) - sampleSDF(x, y - e);
+    var len = Math.hypot(dx, dy) || 1;
+    return { gx: dx / len, gy: dy / len };
+  }
+
+  // ---------------------------------------------------------------------------
+  // 2. Pre-baked Bright Daylight Duckweed Sprites & Natural Marsh Detritus
+  // ---------------------------------------------------------------------------
+  // Vibrant sunlit golden-moss & bright lime-green duckweed palette
+  var FROND_PALETTE = [
+    { base: '#4d8a22', hi: '#74b838', rim: '#2a5210' },
+    { base: '#5f9e28', hi: '#8cce42', rim: '#346114' },
+    { base: '#74b430', hi: '#a4e052', rim: '#427319' },
+    { base: '#88c63a', hi: '#baee64', rim: '#4f851e' },
+    { base: '#9cd448', hi: '#d0f57e', rim: '#5e9625' },
+    { base: '#b0df5c', hi: '#e2fa9a', rim: '#70a42e' },
+    { base: '#99bd3a', hi: '#c9e664', rim: '#5b751d' },
+    { base: '#c5cf58', hi: '#ecee8c', rim: '#7d852c' } // warm sunlit golden-chartreuse
+  ];
+
+  function drawSingleLeaf(lctx, cx, cy, rx, ry, ang, pal, darkShadow) {
+    lctx.save();
+    lctx.translate(cx, cy);
+    lctx.rotate(ang);
+
+    // Contact shadow: subtle moss-green inside dense mats, deeper ink shadow for loose/edge fronds
+    lctx.fillStyle = darkShadow ? 'rgba(6, 13, 5, 0.62)' : 'rgba(22, 46, 10, 0.44)';
+    lctx.beginPath();
+    lctx.ellipse(0.7, 1.0, rx * 1.1, ry * 1.1, 0, 0, Math.PI * 2);
+    lctx.fill();
+
+    // Leaf rim
+    lctx.fillStyle = pal.rim;
+    lctx.beginPath();
+    lctx.ellipse(0, 0, rx * 1.04, ry * 1.04, 0, 0, Math.PI * 2);
+    lctx.fill();
+
+    // Juicy sunlit leaf body
+    var g = lctx.createRadialGradient(-rx * 0.25, -ry * 0.28, rx * 0.08, 0, 0, Math.max(rx, ry));
+    g.addColorStop(0, pal.hi);
+    g.addColorStop(0.72, pal.base);
+    g.addColorStop(1, pal.rim);
+    lctx.fillStyle = g;
+    lctx.beginPath();
+    lctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
+    lctx.fill();
+
+    // Wet daylight surface sheen
+    lctx.fillStyle = 'rgba(248, 255, 232, 0.36)';
+    lctx.beginPath();
+    lctx.ellipse(-rx * 0.24, -ry * 0.24, rx * 0.36, ry * 0.26, -0.3, 0, Math.PI * 2);
+    lctx.fill();
+    lctx.restore();
+  }
+
+  // 28 lush, solid-backed daylight duckweed mat clusters (each holds 16-20 tightly packed tiny leaves!)
+  var CLUSTER_COUNT = 28;
+  var CLUSTER_SIZE = 52;
+  var clusterSprites = [];
+  for (var ci = 0; ci < CLUSTER_COUNT; ci++) {
+    var c = document.createElement('canvas');
+    c.width = CLUSTER_SIZE;
+    c.height = CLUSTER_SIZE;
+    var cctx = c.getContext('2d');
+    var baseTone = ci % FROND_PALETTE.length;
+    var midC = CLUSTER_SIZE * 0.5;
+
+    // Lush mossy green under-mat (eliminates scattered dark pinholes inside the dense green carpet!)
+    var under = cctx.createRadialGradient(midC, midC, 3, midC, midC, 22);
+    under.addColorStop(0, 'rgba(72, 128, 30, 0.96)');
+    under.addColorStop(0.62, 'rgba(54, 102, 22, 0.88)');
+    under.addColorStop(0.88, 'rgba(34, 68, 14, 0.45)');
+    under.addColorStop(1, 'rgba(24, 50, 10, 0)');
+    cctx.fillStyle = under;
+    cctx.beginPath();
+    cctx.arc(midC, midC, 22, 0, Math.PI * 2);
+    cctx.fill();
+
+    // Tiny micro-crevice speckles so the mat retains real botanical depth
+    for (var spk = 0; spk < 5; spk++) {
+      var sa = rng() * Math.PI * 2;
+      var sr = 3 + rng() * 12;
+      cctx.fillStyle = 'rgba(14, 30, 7, 0.52)';
+      cctx.beginPath();
+      cctx.arc(midC + Math.cos(sa) * sr, midC + Math.sin(sa) * sr, 1.4 + rng() * 1.4, 0, Math.PI * 2);
+      cctx.fill();
+    }
+
+    // 17-21 densely overlapping tiny fronds for hyper-realistic granular macro carpet
+    var nLeaves = 17 + Math.floor(rng() * 5);
+    for (var li = 0; li < nLeaves; li++) {
+      var r = (li < 4 ? rng() * 5.0 : 4.2 + rng() * 14.5);
+      var a = (li / nLeaves) * Math.PI * 2 + (rng() - 0.5) * 0.85;
+      var lx = midC + Math.cos(a) * r;
+      var ly = midC + Math.sin(a) * r;
+      var rx = 2.4 + rng() * 2.4;
+      var ry = rx * (0.68 + rng() * 0.3);
+      var palIdx = clamp(baseTone + Math.floor((rng() - 0.42) * 3), 0, FROND_PALETTE.length - 1);
+      drawSingleLeaf(cctx, lx, ly, rx, ry, rng() * Math.PI, FROND_PALETTE[palIdx], false);
+    }
+    clusterSprites.push(c);
+  }
+
+  // 18 crisp individual / paired-rosette duckweed sprites (for razor-sharp edges & stray floating specks)
+  var FROND_COUNT = 18;
+  var FROND_SIZE = 22;
+  var frondSprites = [];
+  for (var fi = 0; fi < FROND_COUNT; fi++) {
+    var fc = document.createElement('canvas');
+    fc.width = FROND_SIZE;
+    fc.height = FROND_SIZE;
+    var fctx = fc.getContext('2d');
+    var pal = FROND_PALETTE[fi % FROND_PALETTE.length];
+    var pairCount = (fi % 3 === 0) ? 1 : (fi % 3 === 1 ? 2 : 3);
+    for (var pi = 0; pi < pairCount; pi++) {
+      var pa = pi * 2.15 + rng() * 0.7;
+      var pr = pairCount === 1 ? 0 : 2.3 + rng() * 1.5;
+      var rx2 = 2.3 + rng() * 2.1;
+      var ry2 = rx2 * (0.7 + rng() * 0.28);
+      var p2 = FROND_PALETTE[clamp((fi + pi) % FROND_PALETTE.length, 0, FROND_PALETTE.length - 1)];
+      drawSingleLeaf(fctx, 11 + Math.cos(pa) * pr, 11 + Math.sin(pa) * pr, rx2, ry2, pa + 0.5, pi === 0 ? pal : p2, true);
+    }
+    frondSprites.push(fc);
+  }
+
+  // 7 natural pond detritus sprites (larger bleached willow leaves, curled dried ochre leaves, fine marsh twigs)
+  var leafSprites = [];
+  var LEAF_STYLES = [
+    { body: '#dde4dc', vein: '#bac6b8', edge: '#a2afa0', w: 84, h: 20, bend: 6, kind: 'leaf' }, // long bleached willow
+    { body: '#d5ddd4', vein: '#b0bcb0', edge: '#96a396', w: 62, h: 17, bend: -4, kind: 'leaf' }, // pale silver leaf
+    { body: '#c8be9d', vein: '#9d9270', edge: '#7d7254', w: 56, h: 16, bend: 5, kind: 'leaf' },  // pale dried reed leaf
+    { body: '#ad8852', vein: '#7f5e30', edge: '#604520', w: 58, h: 19, bend: -7, kind: 'leaf' }, // curled golden brown
+    { body: '#e5ebe2', vein: '#c4cfc0', edge: '#adb8aa', w: 42, h: 13, bend: 3, kind: 'leaf' },  // small white-grey leaf
+    { body: '#99ab80', vein: '#6c7c57', edge: '#4f5c3e', w: 50, h: 15, bend: -4, kind: 'leaf' }, // olive fallen leaf
+    { body: '#28261b', vein: '#15140d', edge: '#0a0906', w: 74, h: 10, bend: 4, kind: 'twig' }   // dark submerged twig
+  ];
+  for (var lsi = 0; lsi < LEAF_STYLES.length; lsi++) {
+    var st = LEAF_STYLES[lsi];
+    var lc = document.createElement('canvas');
+    lc.width = st.w + 22;
+    lc.height = st.h + 26;
+    var lxctx = lc.getContext('2d');
+    var cx0 = lc.width * 0.5;
+    var cy0 = lc.height * 0.5;
+
+    lxctx.save();
+    lxctx.translate(cx0, cy0);
+    if (st.kind === 'leaf') {
+      // Soft ambient shadow
+      lxctx.fillStyle = 'rgba(18, 34, 12, 0.32)';
+      lxctx.beginPath();
+      lxctx.moveTo(-st.w * 0.48 + 2, 3);
+      lxctx.quadraticCurveTo(0, -st.h * 0.58 + st.bend + 3, st.w * 0.48 + 2, 2);
+      lxctx.quadraticCurveTo(0, st.h * 0.54 + st.bend * 0.5 + 3, -st.w * 0.48 + 2, 3);
+      lxctx.fill();
+
+      // Organic gently curved willow leaf
+      var lg = lxctx.createLinearGradient(-st.w * 0.5, 0, st.w * 0.5, 0);
+      lg.addColorStop(0, st.edge);
+      lg.addColorStop(0.28, st.body);
+      lg.addColorStop(0.75, st.body);
+      lg.addColorStop(1, st.edge);
+      lxctx.fillStyle = lg;
+      lxctx.beginPath();
+      lxctx.moveTo(-st.w * 0.48, 0.5);
+      lxctx.quadraticCurveTo(-st.w * 0.04, -st.h * 0.58 + st.bend, st.w * 0.48, -0.5);
+      lxctx.quadraticCurveTo(st.w * 0.04, st.h * 0.52 + st.bend * 0.5, -st.w * 0.48, 0.5);
+      lxctx.fill();
+
+      // Subtle central vein
+      lxctx.strokeStyle = st.vein;
+      lxctx.lineWidth = 1.2;
+      lxctx.beginPath();
+      lxctx.moveTo(-st.w * 0.44, 0.4);
+      lxctx.quadraticCurveTo(0, st.bend * 0.65, st.w * 0.44, -0.4);
+      lxctx.stroke();
+    } else {
+      lxctx.strokeStyle = 'rgba(12, 22, 8, 0.45)';
+      lxctx.lineWidth = 4.5;
+      lxctx.lineCap = 'round';
+      lxctx.beginPath();
+      lxctx.moveTo(-st.w * 0.45, 2.5);
+      lxctx.quadraticCurveTo(0, -st.bend + 2.5, st.w * 0.45, 1.5);
+      lxctx.stroke();
+
+      lxctx.strokeStyle = st.body;
+      lxctx.lineWidth = 2.8;
+      lxctx.beginPath();
+      lxctx.moveTo(-st.w * 0.45, 1);
+      lxctx.quadraticCurveTo(0, -st.bend, st.w * 0.45, 0);
+      lxctx.stroke();
+    }
+    lxctx.restore();
+    leafSprites.push(lc);
+  }
+
+  // ---------------------------------------------------------------------------
+  // 3. Pre-baked Swamp Water Base, Sky Reflection, Dappled Sunlight & Grain
+  // ---------------------------------------------------------------------------
+  // 3a. Pitch-black peat swamp water base (makes carved letters dramatically crisp!)
+  var waterCanvas = document.createElement('canvas');
+  waterCanvas.width = 540;
+  waterCanvas.height = 960;
+  var wctx = waterCanvas.getContext('2d');
+  wctx.fillStyle = '#030404';
+  wctx.fillRect(0, 0, 540, 960);
+
+  for (var wi = 0; wi < 90; wi++) {
+    var wx = rng() * 540;
+    var wy = rng() * 960;
+    var wr = 20 + rng() * 64;
+    var wgg = wctx.createRadialGradient(wx, wy, 1, wx, wy, wr);
+    wgg.addColorStop(0, 'rgba(11, 14, 13, 0.20)');
+    wgg.addColorStop(1, 'rgba(3, 4, 4, 0)');
+    wctx.fillStyle = wgg;
+    wctx.beginPath();
+    wctx.arc(wx, wy, wr, 0, Math.PI * 2);
+    wctx.fill();
+  }
+
+  // 3b. Subtle dark glassy sky reflection on sunlit right-side open water (N & D)
+  var skyWaterCanvas = document.createElement('canvas');
+  skyWaterCanvas.width = 540;
+  skyWaterCanvas.height = 960;
+  var swctx = skyWaterCanvas.getContext('2d');
+  var skyPatches = [
+    { x: 356, y: 446, rx: 108, ry: 74, rot: -0.45, a: 0.34 },
+    { x: 455, y: 462, rx: 88, ry: 86, rot: -0.30, a: 0.38 },
+    { x: 382, y: 412, rx: 68, ry: 50, rot: -0.55, a: 0.22 }
+  ];
+  for (var spi = 0; spi < skyPatches.length; spi++) {
+    var sp = skyPatches[spi];
+    swctx.save();
+    swctx.translate(sp.x, sp.y);
+    swctx.rotate(sp.rot);
+    swctx.scale(1, sp.ry / sp.rx);
+    var sg = swctx.createRadialGradient(0, 0, 4, 0, 0, sp.rx);
+    sg.addColorStop(0, 'rgba(142, 162, 170, ' + sp.a + ')');
+    sg.addColorStop(0.55, 'rgba(66, 82, 90, ' + (sp.a * 0.5) + ')');
+    sg.addColorStop(1, 'rgba(12, 18, 20, 0)');
+    swctx.fillStyle = sg;
+    swctx.beginPath();
+    swctx.arc(0, 0, sp.rx, 0, Math.PI * 2);
+    swctx.fill();
+    swctx.restore();
+  }
+
+  // 3c. Dappled Tree Canopy Shadow Map (multiply) + Organic Leaf-Filtered Sunlight Glare (screen)
+  var LIGHT_W = 660;
+  var LIGHT_H = 1120;
+  var shadowCanvas = document.createElement('canvas');
+  shadowCanvas.width = LIGHT_W;
+  shadowCanvas.height = LIGHT_H;
+  var shctx = shadowCanvas.getContext('2d');
+  shctx.fillStyle = '#ffffff';
+  shctx.fillRect(0, 0, LIGHT_W, LIGHT_H);
+
+  var canopyMask = document.createElement('canvas');
+  canopyMask.width = LIGHT_W;
+  canopyMask.height = LIGHT_H;
+  var cmctx = canopyMask.getContext('2d');
+  cmctx.clearRect(0, 0, LIGHT_W, LIGHT_H);
+  cmctx.save();
+  cmctx.filter = 'blur(14px)';
+
+  function drawBranchStroke(cctx2, x0, y0, cx1, cy1, x1, y1, width, alpha) {
+    cctx2.strokeStyle = 'rgba(255, 255, 255, ' + alpha + ')';
+    cctx2.lineWidth = width;
+    cctx2.lineCap = 'round';
+    cctx2.beginPath();
+    cctx2.moveTo(x0, y0);
+    cctx2.quadraticCurveTo(cx1, cy1, x1, y1);
+    cctx2.stroke();
+  }
+
+  function drawLeafCluster(cctx2, cx, cy, count, spreadX, spreadY, rotBase, alpha) {
+    cctx2.fillStyle = 'rgba(255, 255, 255, ' + alpha + ')';
+    for (var i = 0; i < count; i++) {
+      var a = rotBase + (rng() - 0.5) * 1.1;
+      var ox = (rng() - 0.5) * spreadX;
+      var oy = (rng() - 0.5) * spreadY;
+      var rx = 24 + rng() * 44;
+      var ry = 14 + rng() * 24;
+      cctx2.save();
+      cctx2.translate(cx + ox, cy + oy);
+      cctx2.rotate(a);
+      cctx2.beginPath();
+      cctx2.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
+      cctx2.fill();
+      cctx2.restore();
+    }
+  }
+
+  // Diagonal left-to-lower-center leafy canopy shade (keeps P & O & lower-center water pitch-black!)
+  drawBranchStroke(cmctx, -40, 290, 145, 445, 245, 760, 72, 0.85);
+  drawBranchStroke(cmctx, -30, 740, 165, 670, 390, 765, 86, 0.82);
+  drawLeafCluster(cmctx, 130, 470, 14, 190, 260, -0.45, 0.52);
+  drawLeafCluster(cmctx, 290, 695, 16, 250, 210, 0.20, 0.55);
+  drawLeafCluster(cmctx, 85, 175, 10, 180, 180, -0.35, 0.45);
+  drawLeafCluster(cmctx, 70, 960, 12, 200, 220, 0.30, 0.50);
+
+  // Diagonal upper-right & lower-right slender branches casting natural slanted stripes
+  drawBranchStroke(cmctx, 435, -30, 525, 215, 610, 480, 36, 0.85);
+  drawBranchStroke(cmctx, 560, -20, 615, 250, 680, 540, 54, 0.88);
+  drawBranchStroke(cmctx, 515, 580, 595, 765, 455, 1090, 82, 0.84);
+  drawLeafCluster(cmctx, 560, 780, 14, 180, 260, 0.18, 0.52);
+  drawLeafCluster(cmctx, 445, 1020, 12, 240, 160, -0.15, 0.48);
+  cmctx.restore();
+
+  var shadeLayer = document.createElement('canvas');
+  shadeLayer.width = LIGHT_W;
+  shadeLayer.height = LIGHT_H;
+  var slctx = shadeLayer.getContext('2d');
+  slctx.fillStyle = 'rgba(104, 144, 86, 0.72)';
+  slctx.fillRect(0, 0, LIGHT_W, LIGHT_H);
+  slctx.globalCompositeOperation = 'destination-in';
+  slctx.drawImage(canopyMask, 0, 0);
+  shctx.drawImage(shadeLayer, 0, 0);
+
+  var glareCanvas = document.createElement('canvas');
+  glareCanvas.width = LIGHT_W;
+  glareCanvas.height = LIGHT_H;
+  var glctx = glareCanvas.getContext('2d');
+
+  var sunGrad = glctx.createLinearGradient(80, 140, 580, 960);
+  sunGrad.addColorStop(0, 'rgba(222, 244, 198, 0.36)');
+  sunGrad.addColorStop(0.32, 'rgba(246, 255, 238, 0.62)');
+  sunGrad.addColorStop(0.62, 'rgba(232, 250, 212, 0.48)');
+  sunGrad.addColorStop(1, 'rgba(210, 238, 184, 0.30)');
+  glctx.fillStyle = sunGrad;
+  glctx.fillRect(0, 0, LIGHT_W, LIGHT_H);
+
+  glctx.save();
+  glctx.filter = 'blur(26px)';
+  glctx.fillStyle = 'rgba(250, 255, 244, 0.48)';
+  glctx.beginPath();
+  glctx.moveTo(235, 120);
+  glctx.lineTo(445, 70);
+  glctx.lineTo(540, 520);
+  glctx.lineTo(360, 560);
+  glctx.closePath();
+  glctx.fill();
+
+  glctx.fillStyle = 'rgba(244, 254, 236, 0.42)';
+  glctx.beginPath();
+  glctx.moveTo(135, 765);
+  glctx.lineTo(335, 795);
+  glctx.lineTo(295, 975);
+  glctx.lineTo(105, 920);
+  glctx.closePath();
+  glctx.fill();
+  glctx.restore();
+
+  glctx.globalCompositeOperation = 'destination-out';
+  glctx.drawImage(canopyMask, 0, 0);
+  glctx.globalCompositeOperation = 'source-over';
+
+  // 3d. Fine 16mm photographic film grain tile (256x256)
+  var grainCanvas = document.createElement('canvas');
+  grainCanvas.width = 256;
+  grainCanvas.height = 256;
+  var grctx = grainCanvas.getContext('2d');
+  var gImg = grctx.createImageData(256, 256);
+  for (var gi = 0; gi < 256 * 256 * 4; gi += 4) {
+    var v = Math.floor(rng() * 255);
+    gImg.data[gi] = v;
+    gImg.data[gi + 1] = v;
+    gImg.data[gi + 2] = Math.min(255, v + 6);
+    gImg.data[gi + 3] = 16;
+  }
+  grctx.putImageData(gImg, 0, 0);
+
+  // ---------------------------------------------------------------------------
+  // 4. Generate Dense Unbroken Duckweed Carpet + Cohesive Infill Rafts + Fronds
+  // ---------------------------------------------------------------------------
+  var particles = [];
+
+  function addParticle(hx, hy, kind, scale, phaseLag, role) {
+    // role: 0 = permanent outer carpet (swirls gently, NEVER creates an empty moat!)
+    //       1 = rim-heaped infill raft (tucked densely along rim at knot 0, swirls into POND cavity at knot KNOTS-1!)
+    //       2 = stray clinging micro-frond inside dark water
+    var p = {
+      kind: kind,
+      spriteIdx: kind === 0
+        ? Math.floor(rng() * CLUSTER_COUNT)
+        : Math.floor(rng() * FROND_COUNT),
+      scale: scale,
+      phaseLag: phaseLag,
+      wobbleAmp: 1.5 + rng() * 2.8,
+      wobblePhase: rng() * Math.PI * 2,
+      role: role,
+      tx: new Float32Array(KNOTS),
+      ty: new Float32Array(KNOTS)
+    };
+    p.tx[0] = hx;
+    p.ty[0] = hy;
+    particles.push(p);
+  }
+
+  // 4a. Dense unbroken outer duckweed carpet (cell = 20px with 52px clusters -> zero dark pinholes!)
+  var cellW = 20;
+  var cellH = 20;
+  for (var gy = -24; gy <= H + 24; gy += cellH) {
+    for (var gx = -24; gx <= W + 24; gx += cellW) {
+      var px = gx + (rng() - 0.5) * cellW * 0.85;
+      var py = gy + (rng() - 0.5) * cellH * 0.85;
+      var d = sampleSDF(px, py);
+      if (d > 6) {
+        var lag = fbm(px * 0.0028 + 1.4, py * 0.0028 - 0.8, 2) * 0.14;
+        var sc = d < 28 ? (0.76 + rng() * 0.28) : (0.98 + rng() * 0.36);
+        addParticle(px, py, 0, sc, lag, 0);
+      }
+    }
+  }
+
+  // 4b. Cohesive Rim-Heaped Infill Rafts (~2,150 clusters that start tucked into the heaped rim
+  //     at sdf = 4..105 and glide smoothly INTO the POND water strokes as dispersal goes 0 -> 1!)
+  //     Crucially: outer carpet (role=0) stays right where it is + swirls slightly, so ZERO dark moat!
+  var infillCount = 2650;
+  var attempts = 0;
+  while (infillCount > 0 && attempts < 75000) {
+    attempts++;
+    var ix = 30 + rng() * (W - 60);
+    var iy = 650 + rng() * 620;
+    var id = sampleSDF(ix, iy);
+    if (id > 5 && id < 108) {
+      var ilag = fbm(ix * 0.0032 - 2.1, iy * 0.0032 + 1.3, 2) * 0.22 + (rng() - 0.5) * 0.06;
+      addParticle(ix, iy, 0, 0.76 + rng() * 0.40, ilag, 1);
+      infillCount--;
+    }
+  }
+
+  // 4c. Crisp individual & paired frond rosettes along the POND edges & counter-islands
+  var edgeFronds = 2400;
+  attempts = 0;
+  while (edgeFronds > 0 && attempts < 65000) {
+    attempts++;
+    var ex = 40 + rng() * (W - 80);
+    var ey = 690 + rng() * 540;
+    var ed = sampleSDF(ex, ey);
+    if (ed > -5 && ed < 48) {
+      var elag = fbm(ex * 0.0035 + 0.5, ey * 0.0035 - 1.2, 2) * 0.19 + (rng() - 0.5) * 0.08;
+      var roleFlag = (ed < 28 && rng() < 0.62) ? 1 : 0;
+      addParticle(ex, ey, 1, 0.68 + rng() * 0.58, elag, roleFlag);
+      edgeFronds--;
+    }
+  }
+
+  // Global micro-fronds across the full pond for crisp photographic grain
+  for (var gf = 0; gf < 1400; gf++) {
+    var gx2 = rng() * W;
+    var gy2 = rng() * H;
+    if (sampleSDF(gx2, gy2) > 4) {
+      var glag = fbm(gx2 * 0.0028, gy2 * 0.0028, 2) * 0.12;
+      addParticle(gx2, gy2, 1, 0.64 + rng() * 0.54, glag, 0);
+    }
+  }
+
+  // Stray clinging micro-fronds inside the dark water letters (heavier in sunlit right letters)
+  var strayCount = 360;
+  attempts = 0;
+  while (strayCount > 0 && attempts < 28000) {
+    attempts++;
+    var sx = 76 + rng() * 940;
+    var sy = 738 + rng() * 425;
+    var sd = sampleSDF(sx, sy);
+    if (sd < -2 && sd > -48) {
+      var keepProb = sd > -12 ? 0.86 : (sx > 560 ? 0.68 : 0.14);
+      if (rng() < keepProb) {
+        var slag = fbm(sx * 0.004 + 2.0, sy * 0.004 - 0.4, 2) * 0.15;
+        addParticle(sx, sy, 1, 0.42 + rng() * 0.44, slag, 2);
+        strayCount--;
+      }
+    }
+  }
+
+  // 4d. Pre-bake Cohesive 2D Fluid-Advection Trajectories (knot 0 = formed -> knot KNOTS-1 = closed)
+  // Because outer carpet (role=0) only undergoes gentle divergence-free curl swirl + tiny inward creep,
+  // the outer carpet stays 100% solid & unbroken at t=0.6s, while role=1 rafts flow cohesively into
+  // the POND cavity to seal ~90% of it with swirling organic clumps & ragged dark swamp fissures!
+  (function prebakeTrajectories() {
+    var dt = 1.0 / (KNOTS - 1);
+    for (var i = 0; i < particles.length; i++) {
+      var p = particles[i];
+      var x = p.tx[0];
+      var y = p.ty[0];
+      var d0 = sampleSDF(x, y);
+
+      // Give each infill raft a slight seeded organic swirl bias so they don't all stop on the same medial axis
+      var clusterBias = fbm(x * 0.006 + 5.2, y * 0.006 - 2.3, 2);
+
+      for (var k = 1; k < KNOTS; k++) {
+        var u = k * dt;
+        var d = sampleSDF(x, y);
+        var grad = sampleSDFGrad(x, y);
+
+        var cLarge = curlVelocity(x, y, 0.0030, u * 0.5 + 1.2);
+        var cMed = curlVelocity(x, y, 0.0074, -u * 0.8 + 4.7);
+
+        var vx = 0;
+        var vy = 0;
+
+        if (p.role === 0) {
+          // Outer carpet: gentle divergence-free swirl + very mild inward edge creep (never tears a moat!)
+          var nearEdge = smoothstep(140, 0, Math.max(0, d0));
+          var swirl0 = (26 + 38 * nearEdge) * (1 - 0.35 * u);
+          vx = (cLarge.vx * 0.78 + cMed.vx * 0.22) * swirl0;
+          vy = (cLarge.vy * 0.78 + cMed.vy * 0.22) * swirl0;
+
+          if (d > -8 && d < 52) {
+            var gentleCreep = 26 * smoothstep(52, 0, Math.max(0, d));
+            vx -= grad.gx * gentleCreep;
+            vy -= grad.gy * gentleCreep;
+          }
+        } else if (p.role === 1) {
+          // Infill rafts: slide smoothly out of the heaped rim into POND cavity along curling streamlines!
+          var insideDamp = smoothstep(-32, 16, d);
+          var swirl1 = 104 * (0.26 + 0.74 * insideDamp) * (1 - 0.45 * u);
+          vx = (cLarge.vx * 0.68 + cMed.vx * 0.32) * swirl1;
+          vy = (cLarge.vy * 0.68 + cMed.vy * 0.32) * swirl1;
+
+          var targetDepth = -34 + clusterBias * 18;
+          var pullStrength = smoothstep(targetDepth - 10, targetDepth + 50, d);
+          var pull = (122 + 74 * smoothstep(0.15, 0.85, u)) * pullStrength;
+          vx -= grad.gx * pull;
+          vy -= grad.gy * pull;
+        } else {
+          // Stray micro-fronds inside water: drift freely with local vortex eddy
+          vx = (cLarge.vx * 0.6 + cMed.vx * 0.4) * 95 * (1 - 0.3 * u);
+          vy = (cLarge.vy * 0.6 + cMed.vy * 0.4) * 95 * (1 - 0.3 * u);
+        }
+
+        // Subtle marsh breeze drift
+        vx += 14 * Math.sin(u * Math.PI + y * 0.0028);
+        vy += 10 * Math.cos(u * Math.PI * 0.8 + x * 0.0025);
+
+        x += vx * dt;
+        y += vy * dt;
+        p.tx[k] = x;
+        p.ty[k] = y;
+      }
+    }
+  })();
+
+  // 4e. Floating Marsh Detritus (36 bleached willow leaves, dried ochre leaves & twigs)
+  var detritus = [];
+  for (var di = 0; di < 36; di++) {
+    var dx = 40 + rng() * (W - 80);
+    var dy = 45 + rng() * (H - 90);
+    var tries = 0;
+    while (sampleSDF(dx, dy) < 34 && tries < 24) {
+      dx = 40 + rng() * (W - 80);
+      dy = 45 + rng() * (H - 90);
+      tries++;
+    }
+    var sprite = leafSprites[di % leafSprites.length];
+    var dc = curlVelocity(dx, dy, 0.003, 0.8);
+    detritus.push({
+      sprite: sprite,
+      hx: dx,
+      hy: dy,
+      vx: dc.vx * 36 + (rng() - 0.5) * 16,
+      vy: dc.vy * 36 + (rng() - 0.5) * 16,
+      scale: 0.78 + rng() * 0.62,
+      rot: rng() * Math.PI * 2,
+      dRot: (rng() - 0.5) * 0.48,
+      phase: rng() * Math.PI * 2
+    });
+  }
+
+  // ---------------------------------------------------------------------------
+  // 5. Temporal Curve (12s seamless loop)
+  // ---------------------------------------------------------------------------
+  //   t = 0.6s  (5%)  -> dispersal ≈ 0.94 (almost-closed lush carpet with jagged dark swamp fissures)
+  //   t = 6.0s  (50%) -> dispersal ≈ 0.42 (mid reverse-vortex parting, POND emerging through frond bridges)
+  //   t = 10.8s (90%) -> dispersal ≈ 0.01 (peak crisp POND negative-space hold & gentle breathing)
+  function getDispersalAt(tSec) {
+    var u = ((tSec % DURATION) + DURATION) % DURATION;
+    if (u < 0.85) {
+      return lerp(0.98, 0.93, smoothstep(0, 0.85, u));
+    }
+    if (u < 8.9) {
+      var p = (u - 0.85) / (8.9 - 0.85);
+      var eased = p < 0.5
+        ? 2.15 * p * p
+        : 1 - Math.pow(-2 * p + 2, 2.3) * 0.46;
+      eased = clamp(eased, 0, 1);
+      return lerp(0.93, 0.008, eased);
+    }
+    if (u < 11.15) {
+      var hp = (u - 8.9) / (11.15 - 8.9);
+      return 0.008 + 0.012 * Math.sin(hp * Math.PI);
+    }
+    var cp = (u - 11.15) / (DURATION - 11.15);
+    return lerp(0.008, 0.98, smoothstep(0, 1, cp));
+  }
+
+  function sampleTrajectory(p, disp) {
+    var u = clamp(disp, 0, 1) * (KNOTS - 1);
+    var k0 = Math.floor(u);
+    var k1 = Math.min(KNOTS - 1, k0 + 1);
+    var f = u - k0;
+    return {
+      x: lerp(p.tx[k0], p.tx[k1], f),
+      y: lerp(p.ty[k0], p.ty[k1], f)
+    };
+  }
+
+  // ---------------------------------------------------------------------------
+  // 6. Main Render Pass (Pure deterministic function of rawSec)
+  // ---------------------------------------------------------------------------
+  function render(rawSec) {
+    var loopT = ((rawSec % DURATION) + DURATION) % DURATION;
+    var frameIdx = Math.floor(loopT * FILM_FPS);
+    var tSec = frameIdx / FILM_FPS;
+    var loopAngle = (tSec / DURATION) * Math.PI * 2;
+    var baseDisp = getDispersalAt(tSec);
+
+    // 1. Pitch-Black Peat Swamp Water Base
+    ctx.drawImage(waterCanvas, 0, 0, W, H);
+
+    // 2. Subtle Dark Glassy Sky Reflection on Sunlit Right-Side Open Water (N & D)
+    ctx.save();
+    ctx.globalAlpha = 0.62 + 0.06 * Math.sin(loopAngle);
+    ctx.drawImage(skyWaterCanvas, Math.sin(loopAngle) * 12, Math.cos(loopAngle) * 8, W, H);
+
+    // Subtle soft elliptical water-surface glints (organic, no sharp linear streaks)
+    var glintAlpha = 0.06 + 0.06 * (1 - baseDisp);
+    for (var gi2 = 0; gi2 < 6; gi2++) {
+      var gxx = 620 + gi2 * 64 + Math.sin(loopAngle + gi2 * 1.4) * 14;
+      var gyy = 830 + ((gi2 * 73) % 240) + Math.cos(loopAngle * 2 + gi2) * 8;
+      var gr = 22 + (gi2 % 3) * 12;
+      var gg2 = ctx.createRadialGradient(gxx, gyy, 1, gxx, gyy, gr);
+      gg2.addColorStop(0, 'rgba(205, 226, 232, ' + glintAlpha.toFixed(3) + ')');
+      gg2.addColorStop(1, 'rgba(180, 205, 212, 0)');
+      ctx.fillStyle = gg2;
+      ctx.beginPath();
+      ctx.arc(gxx, gyy, gr, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+
+    // 3. Draw Multi-Scale Living Duckweed Carpet (Dense clusters + sharp foreground fronds)
+    var swayFactor = 0.5 + 0.5 * baseDisp;
+    var midWeight = 4 * baseDisp * (1 - baseDisp);
+
+    for (var i = 0; i < particles.length; i++) {
+      var p = particles[i];
+      var localDisp = clamp(baseDisp + p.phaseLag * midWeight, 0, 1);
+      var pos = sampleTrajectory(p, localDisp);
+      var wx = Math.sin(loopAngle * 2 + p.wobblePhase) * p.wobbleAmp * swayFactor;
+      var wy = Math.cos(loopAngle * 2 + p.wobblePhase * 1.3) * p.wobbleAmp * swayFactor;
+      var px = pos.x + wx;
+      var py = pos.y + wy;
+
+      if (px < -48 || px > W + 48 || py < -48 || py > H + 48) continue;
+
+      if (p.kind === 0) {
+        var sprC = clusterSprites[p.spriteIdx];
+        var drawSz = CLUSTER_SIZE * p.scale;
+        ctx.drawImage(sprC, px - drawSz * 0.5, py - drawSz * 0.5, drawSz, drawSz);
+      } else {
+        var sprF = frondSprites[p.spriteIdx];
+        var drawFz = FROND_SIZE * p.scale;
+        ctx.drawImage(sprF, px - drawFz * 0.5, py - drawFz * 0.5, drawFz, drawFz);
+      }
+    }
+
+    // 4. Floating Marsh Detritus (Bleached willow leaves, dried reeds, fine dark twigs)
+    for (var j = 0; j < detritus.length; j++) {
+      var dItem = detritus[j];
+      var dPosX = dItem.hx + dItem.vx * baseDisp + Math.sin(loopAngle + dItem.phase) * 7;
+      var dPosY = dItem.hy + dItem.vy * baseDisp + Math.cos(loopAngle + dItem.phase * 1.2) * 5;
+      var dAng = dItem.rot + dItem.dRot * baseDisp + Math.sin(loopAngle + dItem.phase) * 0.05;
+
+      ctx.save();
+      ctx.translate(dPosX, dPosY);
+      ctx.rotate(dAng);
+      ctx.scale(dItem.scale, dItem.scale);
+      ctx.drawImage(dItem.sprite, -dItem.sprite.width * 0.5, -dItem.sprite.height * 0.5);
+      ctx.restore();
+    }
+
+    // 5. Gently Drifting Dappled Tree Canopy Shadows (Komorebi — Multiply)
+    var canopySwayX = Math.sin(loopAngle) * 24 - 60;
+    var canopySwayY = Math.cos(loopAngle * 2) * 12 - 80;
+    ctx.save();
+    ctx.globalCompositeOperation = 'multiply';
+    ctx.globalAlpha = 0.86;
+    ctx.drawImage(shadowCanvas, canopySwayX, canopySwayY, W + 120, H + 160);
+    ctx.restore();
+
+    // 6. Sun-Bleached Specular Daylight Glare (overlay + soft-light + subtle screen: blooms bright
+    //    green duckweed into dazzling sun-bleached cream-mint while keeping dark water crisp & ink-black!)
+    ctx.save();
+    ctx.globalCompositeOperation = 'overlay';
+    ctx.globalAlpha = 0.88 + 0.05 * Math.sin(loopAngle * 2 + 0.5);
+    ctx.drawImage(glareCanvas, canopySwayX, canopySwayY, W + 120, H + 160);
+    ctx.globalCompositeOperation = 'soft-light';
+    ctx.globalAlpha = 0.78;
+    ctx.drawImage(glareCanvas, canopySwayX, canopySwayY, W + 120, H + 160);
+    ctx.globalCompositeOperation = 'screen';
+    ctx.globalAlpha = 0.24;
+    ctx.drawImage(glareCanvas, canopySwayX, canopySwayY, W + 120, H + 160);
+    ctx.restore();
+
+    // 7. Subtle Macro Depth-of-Field Peripheral Softness (Light daylight edge bloom, never murky)
+    ctx.save();
+    var topGlow = ctx.createLinearGradient(0, 0, 0, 220);
+    topGlow.addColorStop(0, 'rgba(182, 220, 148, 0.16)');
+    topGlow.addColorStop(1, 'rgba(182, 220, 148, 0)');
+    ctx.fillStyle = topGlow;
+    ctx.fillRect(0, 0, W, 220);
+
+    var botGlow = ctx.createLinearGradient(0, H - 220, 0, H);
+    botGlow.addColorStop(0, 'rgba(160, 204, 128, 0)');
+    botGlow.addColorStop(1, 'rgba(160, 204, 128, 0.15)');
+    ctx.fillStyle = botGlow;
+    ctx.fillRect(0, H - 220, W, 220);
+
+    var vig = ctx.createRadialGradient(W * 0.5, H * 0.5, W * 0.42, W * 0.5, H * 0.5, H * 0.65);
+    vig.addColorStop(0, 'rgba(0, 0, 0, 0)');
+    vig.addColorStop(1, 'rgba(12, 26, 8, 0.16)');
+    ctx.fillStyle = vig;
+    ctx.fillRect(0, 0, W, H);
+    ctx.restore();
+
+    // 8. Fine Analog 16mm Photographic Film Grain
+    ctx.save();
+    ctx.globalCompositeOperation = 'overlay';
+    ctx.globalAlpha = 0.30;
+    var gox = -((frameIdx * 53) % 256);
+    var goy = -((frameIdx * 97) % 256);
+    for (var gyTile = goy; gyTile < H; gyTile += 256) {
+      for (var gxTile = gox; gxTile < W; gxTile += 256) {
+        ctx.drawImage(grainCanvas, gxTile, gyTile);
+      }
+    }
+    ctx.restore();
+  }
+
+  // ---------------------------------------------------------------------------
+  // 7. Playback Loop (Compatible with seek.js ?t= and motion.js reduced-motion)
+  // ---------------------------------------------------------------------------
+  var seekTargetMs = null;
+  (function detectStaticTarget() {
+    var q = new URLSearchParams(location.search);
+    if (q.has('t')) {
+      var raw = (q.get('t') || '').trim();
+      if (raw !== '') {
+        var parsed = parseFloat(raw);
+        if (isFinite(parsed) && parsed >= 0) {
+          seekTargetMs = parsed * 1000;
+          return;
+        }
+      }
+    }
+    var mq = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+    if (mq && mq.matches) {
+      var attr = document.documentElement.getAttribute('data-reduced-motion-t');
+      var rmT = parseFloat(attr);
+      seekTargetMs = (isFinite(rmT) && rmT >= 0 ? rmT : 6) * 1000;
+    }
+  })();
+
+  var startTime = null;
+  var lastDrawnFrame = -1;
+
+  function tick(now) {
+    if (seekTargetMs !== null) {
+      if (now < seekTargetMs - 0.5) {
+        requestAnimationFrame(tick);
+        return;
+      }
+      render(now * 0.001);
+      requestAnimationFrame(tick);
+      return;
+    }
+
+    if (startTime === null) startTime = now;
+    var elapsedMs = Math.max(0, now - startTime);
+    var sec = elapsedMs * 0.001;
+    var fIdx = Math.floor((((sec % DURATION) + DURATION) % DURATION) * FILM_FPS);
+    if (fIdx !== lastDrawnFrame) {
+      lastDrawnFrame = fIdx;
+      render(sec);
+    }
+
+    requestAnimationFrame(tick);
+  }
+
+  if (seekTargetMs === null) {
+    render(0);
+  }
+  requestAnimationFrame(tick);
+})();
+</script>
+</body>
+</html>
