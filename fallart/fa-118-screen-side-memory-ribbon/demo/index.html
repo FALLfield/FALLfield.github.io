@@ -1,0 +1,563 @@
+<!doctype html>
+<html lang="zh-CN" data-reduced-motion-t="1.1">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>FA-118 · 转过棱角的光</title>
+  <style>
+html, body {
+  margin: 0;
+  height: 100%;
+  background: #030608;
+}
+body {
+  display: grid;
+  place-items: center;
+}
+canvas {
+  width: min(100vw, 56.25vh);
+  aspect-ratio: 9 / 16;
+  display: block;
+  touch-action: manipulation;
+}
+</style>
+</head>
+<body>
+  <canvas id="scene" width="1080" height="1920" role="img" aria-label="两支机械臂在立柱上写下金色与青色粒子，光迹转入右侧窄屏，逐层退远。"></canvas>
+  <script>
+/* FallArt 约定：URL 参数 ?t=<秒> 跳到该时间点并暂停；?t= 不带值或没有该参数时正常播放。
+   做法：接管 performance.now 与 requestAnimationFrame，用虚拟时钟从 0 快进到 t（不改 demo 自身逻辑）。 */
+(function () {
+  var q = new URLSearchParams(location.search);
+  if (!q.has('t')) return;
+  var raw = (q.get('t') || '').trim();
+  if (raw === '') return;
+  var target = parseFloat(raw);
+  if (!isFinite(target) || target < 0) return;
+  var STEP = 1000 / 30, targetMs = target * 1000;
+  var vnow = 0, frozen = false, cbs = new Map(), nextId = 1;
+  var nativeRAF = window.requestAnimationFrame.bind(window);
+  performance.now = function () { return vnow; };
+  if (window.Date) { var base = Date.now(); Date.now = function () { return base + vnow; }; }
+  window.requestAnimationFrame = function (cb) { var id = nextId++; cbs.set(id, cb); return id; };
+  window.cancelAnimationFrame = function (id) { cbs.delete(id); };
+  function runFrame() { var list = Array.from(cbs.values()); cbs.clear(); list.forEach(function (cb) { try { cb(vnow); } catch (e) { console.error(e); } }); }
+  function advance() {
+    if (vnow >= targetMs) { frozen = true; runFrame(); return; }
+    vnow = Math.min(targetMs, vnow + STEP);
+    runFrame();
+    setTimeout(advance, 0);
+  }
+  function start() { setTimeout(advance, 0); }
+  if (document.readyState === 'complete') start(); else window.addEventListener('load', start);
+})();
+</script>
+  <script>
+/* FallArt 约定：响应 prefers-reduced-motion。
+   系统开启「减弱动效」时：demo 停在代表帧（data-reduced-motion-t，默认 6 秒）并暂停；未开启时不改变 demo 行为。
+   做法与 seek.js 相同：接管 performance.now / requestAnimationFrame，用虚拟时钟从 0 快进到代表帧后冻结。
+   若 URL 带 ?t=<秒>（seek.js 接管），本脚本不介入。 */
+(function () {
+  var q = new URLSearchParams(location.search);
+  if (q.has('t') && (q.get('t') || '').trim() !== '') return;
+  var mq = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+  if (!mq || !mq.matches) return;
+  var attr = document.documentElement.getAttribute('data-reduced-motion-t');
+  var target = parseFloat(attr);
+  if (!isFinite(target) || target < 0) target = 6;
+  var STEP = 1000 / 30, targetMs = target * 1000;
+  var vnow = 0, cbs = new Map(), nextId = 1;
+  performance.now = function () { return vnow; };
+  window.requestAnimationFrame = function (cb) { var id = nextId++; cbs.set(id, cb); return id; };
+  window.cancelAnimationFrame = function (id) { cbs.delete(id); };
+  function runFrame() { var list = Array.from(cbs.values()); cbs.clear(); list.forEach(function (cb) { try { cb(vnow); } catch (e) { console.error(e); } }); }
+  function markPausedUI() {
+    // 统一把播放控件显示成暂停态（各 demo 的控件写法不同，这里按常见约定逐一设置）
+    try {
+      document.body.classList.add('paused');
+      var btns = document.querySelectorAll('#play, #playback, .play-toggle');
+      btns.forEach(function (b) {
+        b.classList.add('paused');
+        b.setAttribute('data-paused', 'true');
+        var zh = /[\u4e00-\u9fff]/.test(b.getAttribute('aria-label') || '');
+        var lab = zh ? '继续播放' : 'Play';
+        b.setAttribute('aria-label', lab); b.title = lab;
+      });
+      document.querySelectorAll('#status, .status, #live-label, #play-label').forEach(function (el) {
+        el.setAttribute('data-paused', '');
+        var leaf = el.children.length ? el.lastElementChild : el;
+        var t = (leaf.textContent || '').trim();
+        if (/^(Playing|Live|PLAYING)$/i.test(t)) leaf.textContent = 'Paused';
+        else if (/^(Pause|PAUSE)$/.test(t)) leaf.textContent = 'Still';
+      });
+    } catch (e) { console.error(e); }
+  }
+  function advance() {
+    if (vnow >= targetMs) { runFrame(); document.documentElement.setAttribute('data-reduced-motion', 'frozen'); markPausedUI(); return; }
+    vnow = Math.min(targetMs, vnow + STEP);
+    runFrame();
+    setTimeout(advance, 0);
+  }
+  function start() { setTimeout(advance, 0); }
+  if (document.readyState === 'complete') start(); else window.addEventListener('load', start);
+})();
+</script>
+  <script>
+/* FA-118 · 转过棱角的光 */
+(() => {
+  'use strict';
+  const canvas = document.getElementById('scene');
+  const W = 1080, H = 1920, cycle = 12;
+  const { sin, cos, sqrt, hypot, atan2, PI, exp, min, max, floor } = Math;
+  const tau = 2 * PI;
+  const mix = (a,b,t) => a + (b-a)*t;
+  const clamp = x => max(0,min(1,x));
+  function smooth(x) {
+    x = clamp(x);
+    return x*x*(3-2*x);
+  }
+  function buffer(w = W,h = H) {
+    const c = document.createElement('canvas');
+    c.width = w;
+    c.height = h;
+    return c.getContext('2d');
+  }
+  const output = canvas.getContext('2d',{alpha:false});
+  const room = buffer(), grain = buffer(480,480);
+  let ctx = room, seed = 118;
+  function random() {
+    seed = (Math.imul(1664525,seed)+1013904223) >>> 0;
+    return seed / 4294967296;
+  }
+  function grad(x,y,u,v,colors) {
+    const g = ctx.createLinearGradient(x,y,u,v);
+    colors.forEach((c,i) => g.addColorStop(i/(colors.length-1),c));
+    return g;
+  }
+  function rect(x,y,w,h,c) {
+    ctx.fillStyle = c;
+    ctx.fillRect(x,y,w,h);
+  }
+  function line(x,y,u,v,c,w=1) {
+    ctx.strokeStyle=c;
+    ctx.lineWidth=w;
+    ctx.beginPath();
+    ctx.moveTo(x,y);
+    ctx.lineTo(u,v);
+    ctx.stroke();
+  }
+  function shape(points,c) {
+    ctx.beginPath();
+    for (const p of points) ctx.lineTo(...p);
+    ctx.closePath();
+    if (c) {
+      ctx.fillStyle=c;
+      ctx.fill();
+    }
+  }
+  function oval(x,y,w,h,c) {
+    ctx.fillStyle=c;
+    ctx.beginPath();
+    ctx.ellipse(x,y,w,h,0,0,tau);
+    ctx.fill();
+  }
+  function glow(x,y,w,h,c,a=1) {
+    ctx.save();
+    ctx.translate(x,y);
+    ctx.scale(w,h);
+    ctx.globalCompositeOperation='lighter';
+    ctx.globalAlpha*=a;
+    const g=ctx.createRadialGradient(0,0,0,0,0,1);
+    g.addColorStop(0,c);
+    g.addColorStop(1,c+'00');
+    rect(-1,-1,2,2,g);
+    ctx.restore();
+  }
+
+  // Coordinates on the unfolded display. Both faces use the same corner.
+  const top=[[171,259],[694,81],[892,205]];
+  const foot=[[67,1556],[772,1650],[992,1534]];
+  function project(x,y) {
+    const i=x>600?1:0;
+    const u=i?(x-600)/300:x/600;
+    const v=y/1400;
+    return [mix(mix(top[i][0],top[i+1][0],u),mix(foot[i][0],foot[i+1][0],u),v),
+            mix(mix(top[i][1],top[i+1][1],u),mix(foot[i][1],foot[i+1][1],u),v)];
+  }
+  function setDesign() {
+    rect(0,0,W,H,grad(0,0,0,1700,['#030609','#162632','#3d5058','#13232a']));
+    glow(130,1010,430,990,'#307da1',.42);
+    glow(960,1290,630,960,'#cf703d',.45);
+    for (let i=0;i<16;i++) {
+      const x=i*85-65;
+      rect(x,300,14,1230,'#02070c48');
+      rect(x+14,300,2,1230,'#b4edff16');
+      rect(x-32,300,30,1230,'#00040714');
+    }
+    for (let i=0;i<8;i++) {
+      const y=555-i*86;
+      shape([[0,y],[1080,y-448],[1080,y-570],[0,y-86]],'#060d13');
+      line(0,y,1080,y-448,'#17242b',6);
+      line(0,y-16,1080,y-466,'#0f191f',10);
+      if (i%3===1) {
+        line(0,y-42,1080,y-493,'#c1eef39b',4);
+        line(0,y-42,1080,y-493,'#82c3ff18',16);
+      }
+    }
+    for (let i=0;i<4;i++) {
+      line(955+i*46,0,1040+i*46,1470,'#02080ea0',6);
+    }
+    rect(0,520,1080,930,grad(0,530,0,1470,['#06101700','#04152040','#050913ce']));
+    glow(5,636,295,790,'#407b97',.43);
+    glow(1030,900,320,790,'#42657a',.53);
+    rect(0,1450,W,470,grad(0,1450,0,H,['#0d171d','#24323a','#0d151a','#04070a']));
+    glow(182,1650,530,250,'#2496ba',.32);
+    glow(822,1670,372,250,'#b35029',.46);
+    for (let i=0;i<12500;i++) {
+      const x=random()*W, y=1450+random()*470;
+      rect(x,y,1+random()**4*64,random()*1.8,random()<.53?'#01040656':'#9bcede11');
+    }
+    for (let i=-5;i<=5;i++) line(540+95*i,1450,540+430*i,H,'#00000059',2);
+    for (let y of [1490,1540,1620,1764]) line(0,y,W,y+18,'#04060891',2);
+    oval(502,1575,546,62,'#010304c9');
+    oval(190,1747,300,23,'#010304af');
+    oval(219,1744,138,19,'#010304df');
+    shape([foot[0],foot[1],foot[2],[992,1558],[773,1682],[66,1585]],'#020407');
+    for(let i=0;i<2;i++) {
+      shape([top[i],top[i+1],foot[i+1],foot[i]],i?'#071016':'#030609');
+      line(...top[i],...top[i+1],'#7496a4',2);
+      line(...foot[i],...foot[i+1],'#697577',2);
+      for(let j=1;j<7;j++) line(...project(i*600,j*200),...project(i?900:600,j*200),'#0000008a',2);
+    }
+    line(...top[0],...foot[0],'#0c171d',6);
+    line(...top[2],...foot[2],'#10181b',7);
+    glow(690,150,445,540,'#274e67',.18);
+    const noise = grain.createImageData(480,480);
+    for(let i=0;i<noise.data.length;i+=4) {
+      noise.data[i]=noise.data[i+1]=noise.data[i+2]=random()*255;
+      noise.data[i+3]=18;
+    }
+    grain.putImageData(noise,0,0);
+  }
+  setDesign();
+
+  // A pair of strokes. Slow the phase between gestures and lift the nib.
+  function stroke(t,k) {
+    const s=t*tau/cycle + k*1.46;
+    const p=2*s+.46*sin(3*s+.35)+k*.48;
+    const lift=smooth((cos(s-2.6)-.912)*13);
+    return {
+      x:322+166*sin(p)+53*sin(2*p+1.2),
+      y:(k?449:951)+(k?-1:1)*(225*cos(p+.35)+82*sin(s+.44)),
+      ink:1-.94*lift
+    };
+  }
+
+  // Stable emission slots allow arbitrary playback times without a simulation warmup.
+  const screen=buffer(), light=buffer(270,480), bloom=buffer(270,480);
+  const frame=screen.createImageData(W,H), pixels=frame.data;
+  const dots=Array.from({length:48000},()=>({
+    phase:random(), strand:random()*2-1, spray:(random()-.5)*random()**3,
+    scatter:(random()-.5)*random()**3, heat:random(), size:random()**7,
+    flutter:random()*tau
+  }));
+  const warm=[[255,28,36],[255,85,22],[255,175,72],[255,225,172]];
+  const cool=[[76,38,255],[11,147,255],[54,235,255],[189,252,255]];
+  function add(i,c,b) {
+    pixels[i]+=c[0]*b;
+    pixels[i+1]+=c[1]*b;
+    pixels[i+2]+=c[2]*b;
+    pixels[i+3]=255;
+  }
+  function point(x,y,c,b,r) {
+    if (x<=1||x>=899||y<1||y>=1399||b<.016) return;
+    const [u,v]=project(x,y);
+    const i=4*((u|0)+(v|0)*W);
+    add(i,c,b);
+    if (r>.25) {
+      add(i+4,c,b*r);
+      add(i+4*W,c,b*r);
+      add(i+4*W+4,c,b*r*.76);
+      if (r>.83) {
+        add(i-4,c,b*.48);
+        add(i-4*W,c,b*.43);
+      }
+    }
+  }
+
+  function field(t,k) {
+    const palette=k?cool:warm;
+    // Quantize only the birth times. During flight the age varies continuously.
+    const steps=600, life=6, n=steps/life;
+    const phase=k*3+sin(t*tau/cycle)*.8;
+    const clock=t*n;
+    for(let j=0;j<steps;j++) {
+      const birth=floor(clock)-j;
+      const age=(clock-birth)/n;
+      const pos=stroke(birth/n,k);
+      const q=age/life, spread=sqrt(q);
+      const angle=age*2.1+phase;
+      const drift=(k?1:-1)*age*131;
+      const amplitude=spread*(142+67*cos(angle*.85));
+      const start=((birth+1200)%steps)*80;
+      for(let h=0;h<80;h++) {
+        const d=dots[start+h];
+        const f=h<46?Math.round(d.strand*9)/9:d.strand;
+        const density=h<46 ? .4:1.22;
+        const theta=angle+f*1.9+sin(f*6+angle*.7)*.4;
+        const wind=sin(theta*1.5+q*7);
+        const fog=spread*(1+cos(theta*3)*.4);
+        const x=pos.x+amplitude*(sin(theta)+.52*wind)+
+          d.spray*510*fog*density+q*q*(325+290*d.phase);
+        const y=pos.y+drift+amplitude*(cos(theta)*.78+.36*sin(theta*2.1))+
+          d.scatter*505*fog*density+q*47*sin(d.flutter+age)*density;
+        const heat=d.heat+.29*cos(theta*3)+.15*wind-.23*q;
+        const c=palette[heat>.9?3:heat>.52?2:heat>.2?1:0];
+        const sparkle=.69+.31*sin(d.flutter+age*6);
+        const b=(1-q*q)*(.51+.49*smooth(age))*pos.ink*(.37+d.size+sparkle*.64)*(x>600 ? .54:1);
+        point(x,y,c,b,d.size+.23);
+      }
+    }
+    // The brightest strands are drawn continuously through the particle cloud.
+    for (let j=0;j<1380;j++) {
+      const age=j/310, q=age/life, spread=sqrt(q);
+      const pos=stroke(t-age,k);
+      const angle=age*2.1+phase;
+      const amplitude=spread*(142+67*cos(angle*.85));
+      const fade=pos.ink*(1-j/1380)*(.32+.68*smooth(age))*smooth((4-age)/1.6);
+      for (let strand=0;strand<17;strand++) {
+        const f=sin(43*strand);
+        const theta=angle+f*1.9+sin(f*6+angle*.7)*.4;
+        const x=pos.x+amplitude*(sin(theta)+.52*sin(theta*1.5+q*7))+
+          q*q*(485+120*f)+7*spread*sin(19*age+6*f);
+        const y=pos.y+(k?1:-1)*age*131+amplitude*(cos(theta)*.78+.36*sin(theta*2.1))+
+          9*spread*sin(11*age+4*f);
+        const b=fade*(.53+.38*cos(age*5+strand))*(x>600 ? .32:1);
+        point(x,y,palette[strand%4],b,.62);
+      }
+    }
+    // On the return face each record is an older, foreshortened copy of the path.
+    const interval=cycle/20;
+    for(let j=0;j<8;j++) {
+      const slot=floor(t/interval)-j;
+      const delay=t-slot*interval;
+      const depth=1-exp(-delay*.48);
+      const attenuation=(1-depth)**1.54*smooth(delay/.31)*smooth((4.8-delay)/1.3);
+      const start=((slot+20)%10)*3300;
+      for (let i=0;i<650;i++) {
+        const age=i/164;
+        const p=stroke(t-delay-age,k);
+        const x=561+311*depth+(p.x-300)*.43*(1-depth);
+        const y=700+(p.y-700)*(1-depth*.85);
+        for(let h=0;h<5;h++) {
+          const d=dots[i*5+h+start];
+          const u=x+d.spray*94, v=y+d.scatter*139;
+          const b=p.ink*attenuation*(1-age/4)*(.39+d.size)*smooth((u-590)/23);
+          point(u,v,palette[h%4],b,d.heat);
+          point(u+2,v,palette[h%4],b*.72,d.heat);
+          point(u+4,v-.9,palette[h%4],b*.46,d.heat);
+        }
+      }
+    }
+  }
+  function emission(t) {
+    pixels.fill(0);
+    field(t,0);
+    field(t,1);
+    screen.putImageData(frame,0,0);
+    ctx.save();
+    ctx.globalCompositeOperation='lighter';
+    ctx.drawImage(screen.canvas,0,0);
+    light.clearRect(0,0,270,480);
+    light.drawImage(screen.canvas,0,0,270,480);
+    ctx.globalAlpha=.41;
+    ctx.drawImage(light.canvas,0,0,W,H);
+    bloom.clearRect(0,0,270,480);
+    bloom.filter='blur(3px)';
+    bloom.drawImage(light.canvas,0,0);
+    ctx.globalAlpha=.75;
+    ctx.drawImage(bloom.canvas,0,0,W,H);
+    ctx.restore();
+    line(...top[1],...foot[1],'#010307bc',4);
+    line(top[1][0]+3,top[1][1],foot[1][0]+3,foot[1][1],'#82c7dc30',1);
+  }
+
+  // Turned metal, ceramic fairings and rubber boots. Work in the local joint frame.
+  const dark=['#505864','#121b24','#05090e','#0c1319','#020507','#485357'];
+  const chrome=['#485354','#fafff6','#526471','#10151e','#030509','#455363','#141b23','#b68260'];
+  const shell=['#c4e1ea','#698392','#435866','#273844','#141d26','#0b1117','#080e15','#3b3733'];
+  function barrel(x,l,r,colors) {
+    rect(x,-r,l,r*2,grad(0,-r,0,r,colors));
+  }
+  function pivot(x,y,r,angle,color) {
+    ctx.save();
+    ctx.translate(x,y);
+    ctx.scale(r/70,r/70);
+    oval(0,0,72,72,'#05080e');
+    for(const [s,colors] of [[70,shell],[64,dark],[56,chrome],[53,dark],[44,shell],[42,dark],[24,chrome],[22,dark]]) {
+      oval(0,0,s,s,grad(-.43*s,-s,.48*s,s,colors));
+    }
+    ctx.rotate(angle);
+    for(let i=0;i<10;i++) {
+      ctx.rotate(tau/10);
+      oval(48,0,3.7,3.7,'#7a8285');
+      oval(47.8,.3,3,3,'#03070a');
+      rect(46,-1,3,1,'#414951');
+    }
+    ctx.strokeStyle=color;
+    ctx.lineWidth=2;
+    ctx.beginPath();
+    ctx.arc(0,0,58,-.44,.48);
+    ctx.stroke();
+    ctx.restore();
+  }
+  function link(a,b,r,color) {
+    ctx.save();
+    ctx.translate(...a);
+    const dx=b[0]-a[0], dy=b[1]-a[1], l=hypot(dx,dy);
+    ctx.rotate(atan2(dy,dx));
+    for(const [w,c] of [[14,'#030507'],[4,'#425160'],[3,'#131821']]) {
+      ctx.beginPath();
+      ctx.moveTo(0,0);
+      ctx.bezierCurveTo(l*.09,-2.23*r,l*.83,-1.04*r,l,0);
+      ctx.strokeStyle=c;
+      ctx.lineWidth=w;
+      ctx.stroke();
+    }
+    barrel(0,l,.67*r,dark);
+    for(let i=0;i<7;i++) barrel(l-104+i*8,6,.72*r,dark);
+    const end=min(l-76,194);
+    barrel(end,l-end-62,.56*r,chrome);
+    barrel(end+13,7,.68*r,dark);
+    shape([[0,-r],[60,-r],[111,-r*.77],[end,-.75*r],[end,r*.75],
+           [116,r*.85],[56,r],[0,r]],grad(0,-r,0,r,shell));
+    line(66,-r*.95,112,-r*.74,'#dae8e7',2);
+    line(112,-r*.74,end,-r*.71,'#b4d0da',1.6);
+    line(100,r*.8,end,r*.72,color,2);
+    line(65,-.32*r,end,-.3*r,'#1b2a35',2);
+    for (const x of [88,end-12]) {
+      oval(x,-.53*r,3.6,3.6,'#071019');
+      oval(x,-.54*r,1.7,1.7,'#88979e');
+    }
+    barrel(end,12,.79*r,chrome);
+    barrel(end-7,6,.78*r,dark);
+    barrel(l-63,10,.78*r,chrome);
+    for(let i=0;i<6;i++) rect(116+6*i,-r*.22,3,r*.32,'#040b13');
+    ctx.restore();
+  }
+  function tool(wrist,tip,color) {
+    ctx.save();
+    ctx.translate(...wrist);
+    const dx=tip[0]-wrist[0], dy=tip[1]-wrist[1];
+    ctx.rotate(atan2(dy,dx));
+    const l=hypot(dx,dy);
+    barrel(0,66,27,dark);
+    barrel(34,20,29,chrome);
+    barrel(55,5,29,dark);
+    barrel(61,5,28,chrome);
+    barrel(67,22,22,dark);
+    for (let i=0;i<4;i++) barrel(69+i*4,1,22,chrome);
+    shape([[89,-20],[108,-7],[108,7],[89,20]],grad(0,-20,0,20,chrome));
+    barrel(108,l-108,6,chrome);
+    barrel(106,6,10,dark);
+    rect(91,-16,3,32,color);
+    line(110,-5,l,0,color,1.8);
+    ctx.restore();
+  }
+  function arm(t,k) {
+    const p=stroke(t,k);
+    const tip=project(p.x,p.y);
+    const color=k?'#51dfff':'#ff9a52';
+    const sign=k?-1:1;
+    const a=k?[838,18]:[219,1620];
+    const angle=-.45+.21*sin(t*tau/6+k);
+    const b=[tip[0]-sign*(170*cos(angle)+32*(1-p.ink)),tip[1]-sign*170*sin(angle)];
+    const dx=b[0]-a[0],dy=b[1]-a[1],l=hypot(dx,dy);
+    const offset=min(sqrt(max(0,451*451-l*l/4)),208);
+    const elbow=[a[0]+dx*.5+dy*offset/l,a[1]+dy*.5-dx*offset/l];
+    ctx.save();
+    ctx.translate(...a);
+    ctx.scale(sign,sign);
+    for (const [y,w,h,mat] of [[0,83,100,dark],[72,106,36,shell],[106,120,18,dark],[39,84,10,chrome]]) {
+      rect(-w,y,w*2,h,grad(-w,0,w,0,mat));
+      oval(0,y,w,11,'#111b22');
+    }
+    ctx.restore();
+    link(a,elbow,63,color);
+    link(elbow,b,45,color);
+    pivot(...a,82,atan2(dy,dx),color);
+    pivot(...elbow,61,atan2(b[1]-elbow[1],b[0]-elbow[0]),color);
+    tool(b,tip,color);
+    pivot(...b,39,angle,color);
+    const [x,y]=tip, power=p.ink*(.93+.07*sin(t*tau*3));
+    glow(x,y,183,190,color,power*.24);
+    glow(x,y,64,70,color,power*.68);
+    glow(x,y,144,2.4,color,power*.84);
+    glow(x,y,20,22,'#fffcd8',power);
+    glow(x,y,11,11,'#ffffff',power);
+    for (let i=0;i<220;i++) {
+      const d=dots[i];
+      const q=(t*1.5+d.phase)%1;
+      const r=126*q*(.28+d.heat);
+      const u=cos(d.flutter)*r, v=sin(d.flutter)*r+38*q*q;
+      ctx.globalAlpha=power*(1-q);
+      line(x+u,y+v,x+u*1.08,y+v*1.08,i%4?color:'#ffffff',d.size*2+.85);
+    }
+    ctx.globalAlpha=1;
+  }
+  const texture=output.createPattern(grain.canvas,'repeat');
+  function render(t) {
+    ctx=output;
+    ctx.drawImage(room.canvas,0,0);
+    emission(t);
+    ctx.save();
+    ctx.globalCompositeOperation='lighter';
+    ctx.globalAlpha=.8;
+    ctx.translate(0,2220);
+    ctx.scale(1,-.34);
+    ctx.drawImage(bloom.canvas,0,0,W,H);
+    ctx.restore();
+    oval(219,1744,120,13,'#060a0e');
+    arm(t,1);
+    arm(t,0);
+    const shade=ctx.createRadialGradient(540,925,425,540,925,1100);
+    shade.addColorStop(0,'#00000000');
+    shade.addColorStop(1,'#000308cd');
+    rect(0,0,W,H,shade);
+    ctx.globalCompositeOperation='overlay';
+    rect(0,0,W,H,texture);
+    ctx.globalCompositeOperation='source-over';
+  }
+  const requested=parseFloat(new URLSearchParams(location.search).get('t'));
+  const fixed=Number.isFinite(requested)&&requested>=0;
+  if (fixed || matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    render((fixed?requested:Number(document.documentElement.dataset.reducedMotionT))%cycle);
+    return;
+  }
+  let raf;
+  let origin=performance.now(), pausedAt=null;
+  function tick(now) {
+    if(pausedAt!==null) return;
+    render((now-origin)/1000%cycle);
+    raf=requestAnimationFrame(tick);
+  }
+  function toggle() {
+    if(pausedAt===null) {
+      cancelAnimationFrame(raf);
+      pausedAt=performance.now();
+    }
+    else {
+      origin+=performance.now()-pausedAt;
+      pausedAt=null;
+      raf=requestAnimationFrame(tick);
+    }
+  }
+  canvas.addEventListener('click',toggle);
+  window.addEventListener('keydown',e=>{
+    if(e.code==='Space'&&!e.repeat) toggle();
+  });
+  raf=requestAnimationFrame(tick);
+})();
+</script>
+</body>
+</html>

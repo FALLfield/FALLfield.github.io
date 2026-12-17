@@ -1,0 +1,547 @@
+<!doctype html>
+<html lang="zh-CN" data-reduced-motion-t="6">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>FA-122 · 藏在 B 里的河湾</title>
+  <style>
+body {
+  margin: 0;
+  height: 100vh;
+  display: grid;
+  place-items: center;
+  background: #131931;
+}
+canvas {
+  display: block;
+  width: min(100vw, 56.25vh);
+  aspect-ratio: 9 / 16;
+}
+</style>
+  <script>
+/* FallArt 约定：URL 参数 ?t=<秒> 跳到该时间点并暂停；?t= 不带值或没有该参数时正常播放。
+   做法：接管 performance.now 与 requestAnimationFrame，用虚拟时钟从 0 快进到 t（不改 demo 自身逻辑）。 */
+(function () {
+  var q = new URLSearchParams(location.search);
+  if (!q.has('t')) return;
+  var raw = (q.get('t') || '').trim();
+  if (raw === '') return;
+  var target = parseFloat(raw);
+  if (!isFinite(target) || target < 0) return;
+  var STEP = 1000 / 30, targetMs = target * 1000;
+  var vnow = 0, frozen = false, cbs = new Map(), nextId = 1;
+  var nativeRAF = window.requestAnimationFrame.bind(window);
+  performance.now = function () { return vnow; };
+  if (window.Date) { var base = Date.now(); Date.now = function () { return base + vnow; }; }
+  window.requestAnimationFrame = function (cb) { var id = nextId++; cbs.set(id, cb); return id; };
+  window.cancelAnimationFrame = function (id) { cbs.delete(id); };
+  function runFrame() { var list = Array.from(cbs.values()); cbs.clear(); list.forEach(function (cb) { try { cb(vnow); } catch (e) { console.error(e); } }); }
+  function advance() {
+    if (vnow >= targetMs) { frozen = true; runFrame(); return; }
+    vnow = Math.min(targetMs, vnow + STEP);
+    runFrame();
+    setTimeout(advance, 0);
+  }
+  function start() { setTimeout(advance, 0); }
+  if (document.readyState === 'complete') start(); else window.addEventListener('load', start);
+})();
+</script>
+  <script>
+/* FallArt 约定：响应 prefers-reduced-motion。
+   系统开启「减弱动效」时：demo 停在代表帧（data-reduced-motion-t，默认 6 秒）并暂停；未开启时不改变 demo 行为。
+   做法与 seek.js 相同：接管 performance.now / requestAnimationFrame，用虚拟时钟从 0 快进到代表帧后冻结。
+   若 URL 带 ?t=<秒>（seek.js 接管），本脚本不介入。 */
+(function () {
+  var q = new URLSearchParams(location.search);
+  if (q.has('t') && (q.get('t') || '').trim() !== '') return;
+  var mq = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+  if (!mq || !mq.matches) return;
+  var attr = document.documentElement.getAttribute('data-reduced-motion-t');
+  var target = parseFloat(attr);
+  if (!isFinite(target) || target < 0) target = 6;
+  var STEP = 1000 / 30, targetMs = target * 1000;
+  var vnow = 0, cbs = new Map(), nextId = 1;
+  performance.now = function () { return vnow; };
+  window.requestAnimationFrame = function (cb) { var id = nextId++; cbs.set(id, cb); return id; };
+  window.cancelAnimationFrame = function (id) { cbs.delete(id); };
+  function runFrame() { var list = Array.from(cbs.values()); cbs.clear(); list.forEach(function (cb) { try { cb(vnow); } catch (e) { console.error(e); } }); }
+  function markPausedUI() {
+    // 统一把播放控件显示成暂停态（各 demo 的控件写法不同，这里按常见约定逐一设置）
+    try {
+      document.body.classList.add('paused');
+      var btns = document.querySelectorAll('#play, #playback, .play-toggle');
+      btns.forEach(function (b) {
+        b.classList.add('paused');
+        b.setAttribute('data-paused', 'true');
+        var zh = /[\u4e00-\u9fff]/.test(b.getAttribute('aria-label') || '');
+        var lab = zh ? '继续播放' : 'Play';
+        b.setAttribute('aria-label', lab); b.title = lab;
+      });
+      document.querySelectorAll('#status, .status, #live-label, #play-label').forEach(function (el) {
+        el.setAttribute('data-paused', '');
+        var leaf = el.children.length ? el.lastElementChild : el;
+        var t = (leaf.textContent || '').trim();
+        if (/^(Playing|Live|PLAYING)$/i.test(t)) leaf.textContent = 'Paused';
+        else if (/^(Pause|PAUSE)$/.test(t)) leaf.textContent = 'Still';
+      });
+    } catch (e) { console.error(e); }
+  }
+  function advance() {
+    if (vnow >= targetMs) { runFrame(); document.documentElement.setAttribute('data-reduced-motion', 'frozen'); markPausedUI(); return; }
+    vnow = Math.min(targetMs, vnow + STEP);
+    runFrame();
+    setTimeout(advance, 0);
+  }
+  function start() { setTimeout(advance, 0); }
+  if (document.readyState === 'complete') start(); else window.addEventListener('load', start);
+})();
+</script>
+</head>
+<body>
+  <canvas width="1080" height="1920" role="img" aria-label="虚构水城 Bogen。字母 B 上半部的河湾舒展成明黄色字标丝带，掠过夕阳下的拱桥与河面。"></canvas>
+  <script>
+// Paint the view once. Keep the bright water facets separate for the moving light.
+function makeRiver() {
+  const view = document.createElement('canvas');
+  view.width = 1080;
+  view.height = 1920;
+  const ctx = view.getContext('2d', { willReadFrequently: true });
+  let seed = 122;
+  const rand = () => (seed = Math.imul(seed, 1664525) + 1013904223 >>> 0) / 4294967296;
+  const pick = list => list[Math.floor(rand() * list.length)];
+  const sunX = 763, sunY = 884, bank = 1270;
+  const rect = (c,x,y,w,h) => {
+    ctx.fillStyle = c;
+    ctx.fillRect(x,y,w,h);
+  };
+  function ellipse(c,x,y,rx,ry) {
+    ctx.fillStyle = c;
+    ctx.beginPath();
+    ctx.ellipse(x,y,rx,ry,0,0,Math.PI*2);
+    ctx.fill();
+  }
+  function poly(c,...v) {
+    ctx.beginPath();
+    for (let i=0; i<v.length; i+=2) ctx.lineTo(v[i], v[i+1]);
+    ctx.fillStyle = c;
+    ctx.fill();
+  }
+  function gradient(g,stops) {
+    for (const [p,c] of stops) g.addColorStop(p,c);
+    return g;
+  }
+  const sky = gradient(ctx.createLinearGradient(0,0,0,1120), [
+    [0,'#1055a3'],[.36,'#4889ca'],[.68,'#a4c9db'],[.86,'#f5d3ad'],[1,'#ffc18b']
+  ]);
+  rect(sky,0,0,1080,bank);
+  for (let i=0; i<55; i++) {
+    const x = rand()*1200-120, y = rand()*590+300;
+    for (let j=0; j<18; j++) {
+      const u = rand()*160;
+      ellipse('#fff8e809', x+u,y-u*.06+rand()*5,rand()*75,rand()*2.8);
+    }
+  }
+  for (let j=0; j<3; j++) {
+    let height = 0;
+    for (let x=0; x<1080; x++) {
+      height = height*.985 + (rand()-.5)*4;
+      const y = 938 + j*39 + 40*Math.sin(x*.005+j) + 11*Math.sin(x*.022+j) + height;
+      rect(['#b5a6a0','#918e92','#616878'][j],x,y,1,bank-y);
+    }
+  }
+  function house(x,y,w,wall,roof) {
+    const h = w*(.2+rand()*.41);
+    rect(wall,x,y,w,bank-y);
+    rect('#2a274456',x,y,w*.23,bank-y);
+    poly(roof,x-3,y,x+w*.21,y-h,x+w*.85,y-h,x+w+3,y);
+    poly('#382f448a',x-3,y,x+w*.21,y-h,x+w*.24,y);
+    rect('#ffc177',x+w*.21,y-h,w*.64,1);
+    rect(roof,x+w*.66,y-h-7,4,14);
+    rect('#352643a8',x,y,w,3);
+    for (let j=y+7;j<bank;j+=17) {
+      for (let i=x+5;i<x+w-3;i+=10) {
+        rect(rand()>.84?'#ffcf90':'#252444c9',i,j,4,9);
+        rect('#f0ba86',i,j+9,5,1);
+      }
+    }
+  }
+  for (let x=-8; x<1080;) {
+    const w = 25+rand()*48;
+    house(x, 986+Math.sin(x*.011+2)*50+rand()*45, w,
+      pick(['#bd8874','#d5aa87','#786073','#cb8262']),pick(['#684658','#85413c','#554352']));
+    x+=w;
+  }
+
+  // Slender bell tower on the high bank, lit on one face.
+  const clay='#693e42', gold='#f29953', slate='#283045';
+  ctx.save();
+  ctx.translate(218,747);
+  rect(clay,-32,0,64,305);
+  rect('#cd7041',13,0,19,305);
+  rect(slate,-36,0,72,7);
+  for (const y of [8,75,84,141,204]) {
+    rect('#452f40',-35,y,70,5);
+    rect(gold,13,y,22,3);
+  }
+  for (const x of [-22,-6,22]) {
+    ellipse('#232033',x,34,5,11);
+    rect('#232033',x-5,34,10,32);
+    rect(gold,x-5,33,1,32);
+  }
+  ellipse('#e0a563',-10,115,17,17);
+  ellipse('#3b2b3c',-10,115,15,15);
+  poly(gold,-20,109,-10,114,-7,101,-9,117);
+  poly(slate,-39,0,-17,-52,-9,-123,1,-178,12,-60,38,0);
+  poly('#806354',1,-178,12,-60,38,0,14,0);
+  rect(slate,0,-203,1.6,40);
+  ellipse(gold,1,-180,3,3);
+  ctx.restore();
+  for (let x=-10;x<1100;) {
+    const w=40+rand()*60;
+    house(x,984+Math.sin(x*.006-2.9)*59+rand()*46,w,
+      pick(['#b65d40','#d69c68','#dd995c','#9e604d','#534052']),pick([clay,slate,'#973d30']));
+    x+=w;
+  }
+  for (let i=0;i<130;i++) {
+    const x=rand()*1080, y=1010+Math.sin(x*.006-2.9)*58+rand()*56;
+    const r=rand()*34+9;
+    ellipse('#273039',x,y,r,r*1.25);
+    for (let k=0;k<220;k++) {
+      const a=rand()*6.28, d=Math.sqrt(rand())*r;
+      const lit=Math.cos(a)*d>r*(.44+rand()*.5);
+      ellipse(lit?pick(['#956432','#ba8438','#6f5531']):pick(['#263139','#303635','#424435']),
+        x+d*Math.cos(a),y+d*1.3*Math.sin(a),rand()*5,rand()*6);
+    }
+  }
+  rect('#684f4a',0,1140,1080,130);
+  rect('#ffc998',0,1142,1080,4);
+  const reach=gradient(ctx.createLinearGradient(0,1163,0,1270),[
+    [0,'#cf9f78'],[1,'#565775']
+  ]);
+  rect(reach,0,1163,1080,107);
+  for (let i=0;i<6900;i++) {
+    const x=rand()*1080, y=1163+rand()*107;
+    const gold=Math.abs(x-sunX)<rand()*92;
+    rect(gold?'#ffe4a1aa':pick(['#ffd69250','#19233b36']),x,y,rand()*23,rand()*1.7);
+  }
+  // Distant ferry and its broken reflection.
+  poly('#483944',585,1199,690,1199,681,1206,596,1206);
+  rect('#efb379',602,1190,68,9);
+  rect('#483944',599,1188,72,2);
+  for(let x=605;x<664;x+=9) rect('#3f3541',x,1192,7,5);
+  rect('#453442',625,1175,2,14);
+  for(let i=0;i<52;i++) rect('#43314388',591+rand()*86,1207+rand()*8,rand()*12,1);
+  const haze = gradient(ctx.createRadialGradient(sunX,sunY,26,sunX,sunY,558),[
+    [0,'#ffe595'],[.15,'#ffbf67cc'],[.4,'#ffb35780'],[1,'#ffad4300']
+  ]);
+  rect(haze,0,0,1080,bank);
+  ellipse('#fffde2',sunX,sunY,46,46);
+  for (let i=0;i<9;i++) {
+    const x=342+rand()*185, y=722+rand()*96, w=4+rand()*8;
+    poly('#282c42',x-w,y-3,x,y,x+w,y-5,x+1,y+2);
+  }
+
+  // A near pier with two adjacent arches, receding toward the left.
+  const deck = x => 1098-.088*x;
+  function span(c,dy,offset) {
+    ctx.save();
+    ctx.translate(offset,dy);
+    ctx.fillStyle=c;
+    ctx.fill(new Path2D('M-80 1105 L1170 995 V1320 H1090 C1070 958 443 1035 410 1320 H304 C275 1100 -100 1110 -142 1320 H-160Z'));
+    ctx.restore();
+  }
+  span('#482d38',20,-23);
+  span('#131c31',0,0);
+  for (let x=-1;x<1080;x+=3) {
+    const y = deck(x);
+    rect('#251f30',x,y-7,3,17);
+    rect('#c47742',x,y-8,3,2);
+    rect('#3e3036',x,y+13,3,3);
+    rect('#ffe89d',x,y-12,3,1);
+    rect('#171729',x,y-40,3,3);
+    if (x%9===8) rect('#131a2a',x,y-40,2,34);
+  }
+  for(let x=30;x<1120;x+=156) {
+    const y=deck(x);
+    rect('#1c1929',x,y-44,9,40);
+    rect('#492e34',x-2,y-45,13,4);
+    if(x%312!==30) continue;
+    rect('#14172a',x+3,y-111,3,76);
+    poly('#14172a',x-5,y-128,x+14,y-128,x+9,y-107,x,y-107);
+    rect('#ffd699',x,y-125,8,13);
+    poly('#14172a',x-8,y-129,x+4,y-140,x+17,y-129);
+  }
+  for (const x of [119,142,265,501,526,539,863,886,932]) {
+    const y=deck(x), h=49+rand()*13;
+    const coat=pick(['#201c2b','#251d28','#3e2627']);
+    const stride=rand()*6;
+    ctx.save();
+    ctx.translate(x,y-h);
+    ellipse(coat,0,0,4.7,6);
+    poly(coat,-2,4,2,4,7,9,9,28,6,26,5,16,6,33,-7,33,-6,18,-10,25,-7,10);
+    for(const side of [-1,1]) {
+      const foot=side*(3+stride);
+      poly(coat,0,31,side*6,31,foot,h-9,foot-5,h-9,foot-4,h-12);
+    }
+    ctx.restore();
+  }
+  poly('#1e2130',295,1310,301,1150,363,1141,375,1310);
+  poly('#393040',375,1310,363,1141,404,1150,415,1310);
+  rect('#141729',285,1250,140,32);
+  for (let i=0;i<260;i++) {
+    const x=rand()*1080;
+    rect('#c7937930',x,deck(x)+19+rand()*38,rand()*16,1);
+  }
+  const flare = gradient(ctx.createRadialGradient(sunX,sunY,30,sunX,sunY,280),[
+    [0,'#fff3afaa'],[.47,'#ff8d3a55'],[1,'#ff713900']
+  ]);
+  rect(flare,0,0,1080,bank);
+
+  // Displace the reflected bank in broken horizontal facets. Increasing
+  // the wavelength toward the camera gives the water a vanishing plane.
+  const pixels=ctx.getImageData(0,0,1080,1920);
+  const rgba=pixels.data, sparkles=[];
+  for (let y=bank;y<1920;y++) {
+    const depth=(y-bank)/650;
+    const fade=Math.min(1,(y-bank)/58);
+    const swell=rand()*22+75*depth, phase=rand()*40;
+    let dx=0, dy=0, light=0;
+    for (let x=0;x<1080;x++) {
+      if (x===0 || rand()<.12/(.5+depth*3)) {
+        dx=(rand()-.5)*swell*2;
+        dy=(rand()-.5)*swell*2.4;
+        light=rand();
+      }
+      const u = Math.min(1079,Math.max(0,Math.floor(x+dx+16*Math.sin(x/54+phase))));
+      const v = Math.min(bank-1, Math.floor(bank-2-(y-bank)*.81+dy+11*Math.cos(phase+x/21)));
+      const a=(y*1080+x)*4, b=(v*1080+u)*4;
+      const glitter=Math.exp(-(((x-sunX)/(64+depth*160))**2))*Math.pow(1-depth,1.5);
+      const tint=light*glitter*2;
+      const mix=(.74-depth*.67)*(.88+light*.24);
+      const near=rgba[b]<55?1:fade;
+      const far=((bank-1-Math.floor(light*10))*1080+x)*4;
+      rgba[a]=rgba[far]*(1-near)+near*(rgba[b]*mix+12+220*tint);
+      rgba[a+1]=rgba[far+1]*(1-near)+near*(rgba[b+1]*mix+28+136*tint);
+      rgba[a+2]=rgba[far+2]*(1-near)+near*(rgba[b+2]*mix+46+36*tint);
+      rgba[a+3]=255;
+    }
+  }
+  for(let i=0;i<rgba.length;i+=4) {
+    const noise=(rand()+rand()-1)*20;
+    for(let j=0;j<3;j++) rgba[i+j]+=noise;
+  }
+  ctx.putImageData(pixels,0,0);
+  for(let i=0;i<1600;i++) {
+    const d=rand()**1.6;
+    sparkles.push([sunX+(rand()+rand()-1)*(175+d*350), bank+d*570,
+      (3+rand()*25)*(.5+d), .8+rand()*2.7, rand()*6.28, 1-d]);
+  }
+  return function drawRiver(c,t) {
+    c.drawImage(view,0,0);
+    c.fillStyle='#fffcd4';
+    for (const [x,y,w,h,p,a] of sparkles) {
+      const f=Math.sin(t*3+p+y*.15);
+      c.globalAlpha=a*Math.max(0,f);
+      if (f>0) c.fillRect(x+f*6,y,w*f,h);
+    }
+    c.globalAlpha=1;
+  };
+}
+</script>
+  <script>
+(() => {
+  'use strict';
+  const ctx = document.querySelector('canvas').getContext('2d', {alpha:false});
+  const ink = '#2032c2', paper = '#fff9e9', lemon = '#ffed43';
+  const river = makeRiver();
+  const mix = (a,b,u) => a+(b-a)*u;
+  function ramp(t,a,b) {
+    const u=Math.max(0,Math.min(1,(t-a)/(b-a)));
+    return u*u*(3-2*u);
+  }
+
+  // A single rising bend. Both banks in the B and the moving ribbon
+  // use these same cubic control points in their own coordinate systems.
+  function bend(x,y,w,h) {
+    return [x,y, x+w*.89,y, x+w*.11,y-h, x+w,y-h];
+  }
+  const top=bend(4,34,46,17), bottom=bend(4,50,46,17);
+  const glyphs = [
+    new Path2D(`M0 0H47C68 0 80 9 80 25C80 36 74 43 65 46
+      C78 49 85 57 85 71C85 89 71 100 49 100H0V50H4C${bottom.slice(2)}
+      C62 33 62 17 50 17C${[...top.slice(4,6),...top.slice(2,4),4,34]}H0Z
+      M22 59V82H48C66 82 66 59 48 59Z`),
+    new Path2D('M38 24C61 24 76 40 76 63S61 102 38 102S0 86 0 63S15 24 38 24Z M38 41C27 41 21 49 21 63S27 85 38 85S55 77 55 63S49 41 38 41Z'),
+    new Path2D('M53 26H74V94C74 116 60 127 36 127C17 127 4 118 2 103H23C25 109 30 111 37 111C48 111 53 106 53 95V86C48 93 41 97 31 97C12 97 0 82 0 61S12 24 31 24C41 24 49 29 53 36Z M37 41C27 41 21 49 21 61S27 81 37 81S54 73 54 61S47 41 37 41Z'),
+    new Path2D('M73 69H21C22 80 28 86 39 86C46 86 51 83 53 78H73C69 94 56 102 38 102C15 102 0 86 0 63C0 41 15 24 37 24C61 24 74 41 73 69Z M21 55H52C51 45 46 40 37 40C28 40 23 45 21 55Z'),
+    new Path2D('M0 26H20V37C25 29 33 24 44 24C60 24 69 35 69 52V100H48V58C48 47 45 42 36 42C27 42 21 49 21 60V100H0Z')
+  ];
+  const offsets=[0,88,167,244,322], widths=[85,76,74,73,69];
+  const scale = 972/391;
+  function mark(x,y,s,amount,color) {
+    ctx.save();
+    ctx.translate(x,y);
+    ctx.scale(s,s);
+    ctx.fillStyle=color;
+    ctx.fill(glyphs[0],'evenodd');
+    if (amount>0) {
+      ctx.beginPath();
+      ctx.rect(85,0,307*amount,129);
+      ctx.clip();
+      for(let i=1;i<5;i++) {
+        ctx.translate(offsets[i]-offsets[i-1],0);
+        ctx.fill(glyphs[i],'evenodd');
+      }
+    }
+    ctx.restore();
+  }
+
+  // Tabulate distance rather than distributing letters by cubic parameter.
+  // The two ends are straight so the band can bleed beyond the trim.
+  function route(points) {
+    const [x,y,a,b,c,d,endX,endY]=points;
+    const samples=[];
+    let length=0;
+    function add(px,py) {
+      const prev=samples.at(-1);
+      if(prev) length+=Math.hypot(px-prev.x,py-prev.y);
+      samples.push({x:px,y:py,s:length});
+    }
+    add(-200,y);
+    for(let i=0;i<=320;i++) {
+      const t=i/320, q=1-t;
+      add(q**3*x+3*q*q*t*a+3*q*t*t*c+t**3*endX,
+          q**3*y+3*q*q*t*b+3*q*t*t*d+t**3*endY);
+    }
+    add(1280,endY);
+    function at(s) {
+      let lo=0, hi=samples.length-1;
+      while (hi-lo>1) {
+        const m=(lo+hi)>>1;
+        if (samples[m].s<s) lo=m;
+        else hi=m;
+      }
+      const u=samples[lo], v=samples[hi], t=(s-u.s)/(v.s-u.s);
+      return {x:mix(u.x,v.x,t),y:mix(u.y,v.y,t),angle:Math.atan2(v.y-u.y,v.x-u.x)};
+    }
+    return {length,at};
+  }
+
+  function ribbon(t) {
+    const open=ramp(t,2.15,4.45);
+    const leave=ramp(t,7.45,8.85);
+    const points=bend(mix(100,82,open),mix(872,1510,open),mix(526,916,open),mix(194,839,open));
+    const curve=route(points);
+    const start=curve.length*leave;
+    const end=curve.length-(1280-points[6])*(1-open);
+    const band=mix(174,85,open);
+    const p=curve.at(start);
+    ctx.beginPath();
+    ctx.moveTo(p.x,p.y);
+    for(let i=start+3;i<end;i+=3) {
+      const v=curve.at(i);
+      ctx.lineTo(v.x,v.y);
+    }
+    const last=curve.at(end);
+    ctx.lineTo(last.x,last.y);
+    ctx.strokeStyle=lemon;
+    ctx.lineJoin=ctx.lineCap='round';
+    ctx.lineWidth=band;
+    ctx.stroke();
+    const reveal=ramp(t,3.5,4.45);
+    if (!reveal) return;
+    ctx.fillStyle='#171b49';
+    const s=.49, step=457*s;
+    for(let base=(t*109+27)%step-step;base<curve.length;base+=step) {
+      for(let i=0;i<5;i++) {
+        const half=widths[i]/2;
+        const dist=base+(offsets[i]+i*3+half)*s;
+        if(dist<start+half*s || dist>end-half*s) continue;
+        const pos=curve.at(dist);
+        ctx.save();
+        ctx.translate(pos.x,pos.y);
+        ctx.rotate(pos.angle);
+        ctx.scale(s,s*reveal);
+        ctx.translate(-half,-61);
+        ctx.fill(glyphs[i],'evenodd');
+        ctx.restore();
+      }
+    }
+  }
+
+
+  function render(t) {
+    ctx.fillStyle=paper;
+    ctx.fillRect(0,0,1080,1920);
+    const title=ramp(t,2.28,4.12), bleed=ramp(t,7.85,9.28);
+    const close=ramp(t,10.35,11.12);
+    const scene=ramp(t,2.95,4.34);
+    if(scene>0 && close<1) {
+      const margin=54*(1-bleed);
+      const y=mix(1866,432,scene)*(1-bleed);
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(margin,y,1080-2*margin,(1920-margin-y)*(1-close));
+      ctx.clip();
+      ctx.translate(540,1050);
+      const zoom=1+.048*ramp(t,3,10.8);
+      ctx.scale(zoom,zoom);
+      ctx.translate(-540,-1050);
+      river(ctx,t);
+      ctx.restore();
+    }
+    if(!bleed) {
+      ctx.save();
+      ctx.globalAlpha=ramp(t,-.32,.68);
+      mark(54,mix(389,54,title),mix(972/85,scale,title),ramp(t,3.24,4.22),ink);
+      ctx.restore();
+    } else if(bleed<1) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(0,0,1080,432*(1-bleed));
+      ctx.clip();
+      mark(54,54-432*bleed,scale,1,ink);
+      ctx.restore();
+    }
+    if(t>8.5 && t<10.53) {
+      ctx.save();
+      ctx.globalAlpha=ramp(t,8.5,9.3)*(1-ramp(t,10.35,10.53));
+      mark(54,1550+70*(1-bleed),scale,1,paper);
+      ctx.restore();
+    }
+    if(t<2.15) {
+      ctx.save();
+      ctx.translate(54,389);
+      ctx.scale(972/85,972/85);
+      ctx.clip(new Path2D(`M-200 34H4C${top.slice(2)}C62 17 62 33 50 33C${[...bottom.slice(4,6),...bottom.slice(2,4),4,50]}H-200Z`));
+      ctx.resetTransform();
+      const path=new Path2D();
+      const [x,y,...control]=bend(100,872,526,194);
+      path.moveTo(-100,y);
+      path.lineTo(x,y);
+      path.bezierCurveTo(...control);
+      ctx.strokeStyle=lemon;
+      ctx.lineWidth=20+191*ramp(t,-.44,.68);
+      ctx.lineCap='round';
+      ctx.setLineDash([1+850*ramp(t,-.88,.47),1100]);
+      ctx.globalAlpha=1-ramp(t,.85,1.58);
+      ctx.stroke(path);
+      ctx.restore();
+    } else if(t<8.85) {
+      ctx.globalAlpha=ramp(t,2.15,2.6);
+      ribbon(t);
+      ctx.globalAlpha=1;
+    }
+  }
+  const start=performance.now();
+  function frame(now) {
+    // The stroke begins before the loop boundary and finishes after it.
+    const t=Math.max(0,now-start)%12000/1000;
+    render(t>=11.12?t-12:t);
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>

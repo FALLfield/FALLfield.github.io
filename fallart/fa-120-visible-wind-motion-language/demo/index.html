@@ -1,0 +1,584 @@
+<!doctype html>
+<html lang="zh-CN" data-reduced-motion-t="6.1">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>FA-120 · 页间</title>
+  <style>
+html, body {
+  margin: 0;
+  height: 100%;
+  background: #191918;
+}
+body {
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+}
+canvas {
+  display: block;
+  width: min(100vw, 56.25vh);
+  aspect-ratio: 9 / 16;
+}
+</style>
+  <script>
+/* FallArt 约定：URL 参数 ?t=<秒> 跳到该时间点并暂停；?t= 不带值或没有该参数时正常播放。
+   做法：接管 performance.now 与 requestAnimationFrame，用虚拟时钟从 0 快进到 t（不改 demo 自身逻辑）。 */
+(function () {
+  var q = new URLSearchParams(location.search);
+  if (!q.has('t')) return;
+  var raw = (q.get('t') || '').trim();
+  if (raw === '') return;
+  var target = parseFloat(raw);
+  if (!isFinite(target) || target < 0) return;
+  var STEP = 1000 / 30, targetMs = target * 1000;
+  var vnow = 0, frozen = false, cbs = new Map(), nextId = 1;
+  var nativeRAF = window.requestAnimationFrame.bind(window);
+  performance.now = function () { return vnow; };
+  if (window.Date) { var base = Date.now(); Date.now = function () { return base + vnow; }; }
+  window.requestAnimationFrame = function (cb) { var id = nextId++; cbs.set(id, cb); return id; };
+  window.cancelAnimationFrame = function (id) { cbs.delete(id); };
+  function runFrame() { var list = Array.from(cbs.values()); cbs.clear(); list.forEach(function (cb) { try { cb(vnow); } catch (e) { console.error(e); } }); }
+  function advance() {
+    if (vnow >= targetMs) { frozen = true; runFrame(); return; }
+    vnow = Math.min(targetMs, vnow + STEP);
+    runFrame();
+    setTimeout(advance, 0);
+  }
+  function start() { setTimeout(advance, 0); }
+  if (document.readyState === 'complete') start(); else window.addEventListener('load', start);
+})();
+</script>
+  <script>
+/* FallArt 约定：响应 prefers-reduced-motion。
+   系统开启「减弱动效」时：demo 停在代表帧（data-reduced-motion-t，默认 6 秒）并暂停；未开启时不改变 demo 行为。
+   做法与 seek.js 相同：接管 performance.now / requestAnimationFrame，用虚拟时钟从 0 快进到代表帧后冻结。
+   若 URL 带 ?t=<秒>（seek.js 接管），本脚本不介入。 */
+(function () {
+  var q = new URLSearchParams(location.search);
+  if (q.has('t') && (q.get('t') || '').trim() !== '') return;
+  var mq = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+  if (!mq || !mq.matches) return;
+  var attr = document.documentElement.getAttribute('data-reduced-motion-t');
+  var target = parseFloat(attr);
+  if (!isFinite(target) || target < 0) target = 6;
+  var STEP = 1000 / 30, targetMs = target * 1000;
+  var vnow = 0, cbs = new Map(), nextId = 1;
+  performance.now = function () { return vnow; };
+  window.requestAnimationFrame = function (cb) { var id = nextId++; cbs.set(id, cb); return id; };
+  window.cancelAnimationFrame = function (id) { cbs.delete(id); };
+  function runFrame() { var list = Array.from(cbs.values()); cbs.clear(); list.forEach(function (cb) { try { cb(vnow); } catch (e) { console.error(e); } }); }
+  function markPausedUI() {
+    // 统一把播放控件显示成暂停态（各 demo 的控件写法不同，这里按常见约定逐一设置）
+    try {
+      document.body.classList.add('paused');
+      var btns = document.querySelectorAll('#play, #playback, .play-toggle');
+      btns.forEach(function (b) {
+        b.classList.add('paused');
+        b.setAttribute('data-paused', 'true');
+        var zh = /[\u4e00-\u9fff]/.test(b.getAttribute('aria-label') || '');
+        var lab = zh ? '继续播放' : 'Play';
+        b.setAttribute('aria-label', lab); b.title = lab;
+      });
+      document.querySelectorAll('#status, .status, #live-label, #play-label').forEach(function (el) {
+        el.setAttribute('data-paused', '');
+        var leaf = el.children.length ? el.lastElementChild : el;
+        var t = (leaf.textContent || '').trim();
+        if (/^(Playing|Live|PLAYING)$/i.test(t)) leaf.textContent = 'Paused';
+        else if (/^(Pause|PAUSE)$/.test(t)) leaf.textContent = 'Still';
+      });
+    } catch (e) { console.error(e); }
+  }
+  function advance() {
+    if (vnow >= targetMs) { runFrame(); document.documentElement.setAttribute('data-reduced-motion', 'frozen'); markPausedUI(); return; }
+    vnow = Math.min(targetMs, vnow + STEP);
+    runFrame();
+    setTimeout(advance, 0);
+  }
+  function start() { setTimeout(advance, 0); }
+  if (document.readyState === 'complete') start(); else window.addEventListener('load', start);
+})();
+</script>
+</head>
+<body>
+  <canvas width="1080" height="1920" aria-label="朱红到象牙白的纸页在展台上叠成螺旋，被风卷向海面上空，又一层层落回原位。"></canvas>
+  <script>
+// 《页间》 / FA-120
+(() => {
+  'use strict';
+  const {sin, cos, min, max, abs, floor, sqrt, exp, PI} = Math;
+  const clamp = x => min(1, max(0, x));
+  const mix = (a, b, t) => a + (b - a) * t;
+  function ease(a, b, x) {
+    const t = clamp((x - a) / (b - a));
+    return t * t * (3 - 2 * t);
+  }
+  const query = (new URLSearchParams(location.search).get('t') || '').trim();
+  const target = query ? parseFloat(query) : matchMedia('(prefers-reduced-motion: reduce)').matches
+    ? +document.documentElement.dataset.reducedMotionT : NaN;
+  const still = Number.isFinite(target) && target >= 0;
+  const canvas = document.querySelector('canvas');
+  const output = canvas.getContext('2d', {alpha:false});
+  // Resolve stills at double linear resolution. Keep the animated mesh at screen density.
+  const scale = still ? 2 : min(1, max(.5, Math.ceil(canvas.clientWidth * devicePixelRatio / 180) / 6));
+  const W = 1080 * scale, H = 1920 * scale;
+  function layer(w = 1080, h = 1920) {
+    const c = document.createElement('canvas');
+    c.width = w;
+    c.height = h;
+    return c.getContext('2d');
+  }
+
+  let seed = 81721;
+  function random() {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return seed / 4294967296;
+  }
+  function gradient(g, stops) {
+    for (const [u, color] of stops) g.addColorStop(u, color);
+    return g;
+  }
+  function ramp(c, x, y, a, b, ...stops) {
+    return gradient(c.createLinearGradient(x,y,a,b), stops);
+  }
+  function oval(c, x, y, a, b, color) {
+    c.fillStyle = color;
+    c.beginPath();
+    c.ellipse(x,y,a,b,0,0,2*PI);
+    c.fill();
+  }
+  function falloff(c, x, y, a, b, tint) {
+    c.save();
+    c.translate(x,y);
+    c.scale(a,b);
+    c.fillStyle = gradient(c.createRadialGradient(0,0,0,0,0,1),
+      [[0,tint],[1,tint.slice(0,7)+'00']]);
+    c.fillRect(-1,-1,2,2);
+    c.restore();
+  }
+  function poly(c, color, ...points) {
+    c.fillStyle = color;
+    c.beginPath();
+    for (let i=0; i<points.length; i+=2) c.lineTo(points[i],points[i+1]);
+    c.closePath();
+    c.fill();
+  }
+
+  // Pale plaster, a recessed skylight, raking afternoon light and its floor bounce.
+  function gallery() {
+    const c = layer();
+    c.fillStyle = ramp(c, 0,0,245,1320,[0,'#b0afac'],[.21,'#dfded9'],[.7,'#e9e5df'],[1,'#cac6be']);
+    c.fillRect(0,0,1080,1920);
+    falloff(c,370,515,690,760,'#fffef7c0');
+    c.fillStyle = ramp(c,0,0,235,0,[0,'#67696988'],[1,'#76777a00']);
+    c.fillRect(0,0,235,1250);
+    poly(c,ramp(c,0,0,115,0,[0,'#b9b7b1'],[1,'#a8a7a3']),0,0,114,0,114,1250,0,1320);
+    poly(c,ramp(c,965,0,1080,0,[0,'#afada7'],[.06,'#bbb9b4'],[1,'#c1bfba']),
+      965,0,1080,0,1080,1310,965,1250);
+    poly(c,ramp(c,0,0,0,186,[0,'#d0cdc6'],[1,'#a3a29f']),0,0,1080,0,1080,56,965,166,114,166,0,56);
+    poly(c,'#f3f2ef',58,0,1022,0,899,113,181,113);
+    poly(c,'#faf9f5',58,0,1022,0,912,94,168,94);
+    poly(c,'#bcbab4',58,0,167,94,181,113);
+    // A narrow return on the skylight and the shadow gap at the wall.
+    poly(c,'#5f5d593d',58,0,181,113,899,113,1022,0,900,115,180,115);
+    poly(c,'#fffffba1',181,113,899,113,900,114,180,114);
+    for (const x of [96, 245, 835, 984]) {
+      const y=(x<120 || x>950)?36:139;
+      oval(c,x,y,8,2.6,'#f2efe772');
+      oval(c,x,y-1,8,2.5,'#777570');
+      oval(c,x,y-.6,5.9,1.6,'#fbf8ef');
+    }
+    c.fillStyle = ramp(c,0,166,0,235,[0,'#4b474333'],[.1,'#625c5415'],[1,'#53504e00']);
+    c.fillRect(114,166,851,69);
+    // The light changes angle at the corner of the wall.
+    c.filter='blur(9px)';
+    poly(c,ramp(c,500,290,900,1120,[0,'#fffdf536'],[1,'#fffef8c6']),
+      975,286,975,1254,109,1254,109,1022);
+    c.filter='none';
+    poly(c,ramp(c,965,0,1080,0,[0,'#ede7df'],[1,'#faf7ee']),965,296,1080,102,1080,1310,965,1250);
+    c.fillStyle = ramp(c,0,1190,0,1250,[0,'#665c5100'],[.88,'#665c511a'],[1,'#403c3777']);
+    c.fillRect(114,1190,851,60);
+    poly(c,ramp(c,0,1250,0,1920,[0,'#d4d0c9'],[.11,'#e6e3de'],[.46,'#d9d6cf'],[1,'#c2beb7']),
+      0,1320,114,1250,965,1250,1080,1310,1080,1920,0,1920);
+    c.filter='blur(15px)';
+    poly(c,'#fffcf19a',104,1253,970,1253,1130,1356,1130,1554,-30,1735,-30,1330);
+    poly(c,'#fffdf390',780,1255,964,1255,1140,1430,1140,1990,992,1990);
+    c.filter='none';
+    falloff(c,510,1740,715,181,'#6252435c');
+    falloff(c,465,1720,544,123,'#433a328c');
+    falloff(c,215,1658,581,156,'#4a423843');
+    c.filter='blur(6px)';
+    oval(c,536,1676,369,126,'#47372b83');
+    c.filter='none';
+    return c.canvas;
+  }
+
+  // Fluctuations on a lattice, shared by distant cloud banks and the honed stone.
+  const values = Float32Array.from({length:65536}, random);
+  function noise(x,y) {
+    const x0=floor(x), y0=floor(y);
+    const a=ease(0,1,x-x0), b=ease(0,1,y-y0), k=x0+256*y0;
+    return mix(mix(values[k&65535],values[(k+1)&65535],a),
+               mix(values[(k+256)&65535],values[(k+257)&65535],a),b);
+  }
+  function cloud(x,y) {
+    let value=0, weight=.52;
+    for (let i=0; i<6; i++) {
+      value += weight*noise(x,y);
+      x=x*2.03+1.5;
+      y=y*2.11+1;
+      weight *= .5;
+    }
+    return value;
+  }
+  function coast() {
+    const c=layer();
+    const horizon=1510;
+    c.fillStyle=ramp(c,0,0,0,horizon,[0,'#5596b7'],[.45,'#9ac6d5'],[.88,'#e3eaeb'],[1,'#f8efe3']);
+    c.fillRect(0,0,1080,horizon);
+    falloff(c,1030,700,1140,1450,'#fffffa70');
+    const vapor=layer(540,755);
+    const pixels=vapor.createImageData(540,755);
+    for (let y=0,k=0; y<755; y++) {
+      for (let x=0; x<540; x++,k+=4) {
+        const f=cloud(x/195+34,y/70+14);
+        const bank=ease(250,695,y)*.17 + .11*ease(200,510,x);
+        pixels.data[k]=255;
+        pixels.data[k+1]=254;
+        pixels.data[k+2]=249;
+        pixels.data[k+3]=190*ease(.62,.89,f+bank);
+      }
+    }
+    vapor.putImageData(pixels,0,0);
+    c.drawImage(vapor.canvas,0,0,1080,horizon);
+    for(let j=0;j<3;j++){
+      c.fillStyle=['#bdcdd045','#a7bec457','#90acb554'][j];
+      for(let x=0;x<1080;x++) {
+        const ridge=cloud(x/450,j*17+73);
+        const h=max(0, (ridge-.18)*210-30*j + (j===1 ? x : 1080-x)*.12 - 90);
+        c.fillRect(x,horizon-h,1,h+1);
+      }
+    }
+    c.fillStyle=ramp(c,0,horizon,0,1920,[0,'#b9cfd1'],[.2,'#a3c2c8'],[1,'#699ba8']);
+    c.fillRect(0,horizon,1080,410);
+    falloff(c,995,horizon,745,932,'#fff5e8ad');
+    for(let i=0;i<37000;i++){
+      const x=random()*1080, d=random()**1.6;
+      const w=1+random()*(7+30*d);
+      c.fillStyle=random()<.48?'#44738719':x>730?'#fffdf46c':'#faf5eb33';
+      c.fillRect(x,horizon+d*410,w,.3+random()*d*1.8);
+    }
+    return c.canvas;
+  }
+
+  function plinth() {
+    const c=layer();
+    c.beginPath();
+    c.ellipse(540,1672,370,127,0,0,PI);
+    c.lineTo(170,1450);
+    c.lineTo(910,1450);
+    c.closePath();
+    c.fillStyle=ramp(c,170,0,910,0,[0,'#928c83'],[.09,'#a9a298'],[.28,'#beb6ac'],[.6,'#dcd6cb'],[.88,'#faf4e8'],[1,'#e5e1d8']);
+    c.fill();
+    c.fillStyle=ramp(c,0,1480,0,1800,[0,'#54433400'],[.86,'#614e4212'],[1,'#392a1c38']);
+    c.fill();
+    oval(c,540,1452,370,106,'#fff8e9');
+    oval(c,540,1450,370,106,ramp(c,170,1480,910,1390,
+      [0,'#d4cfc5'],[.4,'#eae4d8'],[1,'#fffdf5']));
+    const stone=c.getImageData(169,1340,742,462);
+    for(let y=0,k=0;y<462;y++) {
+      for(let x=0;x<742;x++,k+=4) {
+        if(!stone.data[k+3])continue;
+        const porous=noise(x/42,y/6)+noise(x/13,y/4);
+        const d=(porous-1)*6+(random()-.5)*10 - (random()>.994 ? random()*55 : 0);
+        for(let ch=0;ch<3;ch++)stone.data[k+ch]+=d;
+      }
+    }
+    c.putImageData(stone,169,1340);
+    return c.canvas;
+  }
+  const room=gallery(), sea=coast(), base=plinth();
+  const grain=layer(384,384);
+  const film=grain.createImageData(384,384);
+  for(let k=0;k<film.data.length;k+=4){
+    const g=(random()+random()-1)*9;
+    film.data[k]=film.data[k+1]=film.data[k+2]=g>0?255:0;
+    film.data[k+3]=abs(g);
+  }
+  grain.putImageData(film,0,0);
+  const stipple=output.createPattern(grain.canvas,'repeat');
+
+  const count=21;
+  const tones=[
+    [146,15,31], [203,19,30], [236,43,26], [254,80,31], [255,128,55],
+    [255,179,109], [255,211,166], [255,234,207], [255,249,229]
+  ];
+  const pages=Array.from({length:count},(_,i)=>{
+    const s=i/(count-1), f=s*(tones.length-1), n=min(floor(f),tones.length-2);
+    return {s, phase:random()*2*PI, offset:random()-.5, spin:random()-.5,
+      pigment:tones[n].map((v,k)=>mix(v,tones[n+1][k],f-n))};
+  });
+  function position(page,t,open) {
+    const {s,phase,offset,spin}=page;
+    const age=t-1.45-(1-s)*1.28;
+    const landing=8.85+s*1.9+.2*offset;
+    const release=ease(.5,2.8,age), returnTime=t-landing;
+    const flight=release*(1-ease(-1.95,0,returnTime));
+    const flex=ease(0,1.55,age)*(1-ease(-1.16,.64,returnTime))*(.46+.54*ease(0,.14,s+flight));
+    const recoil=sin(7*returnTime)*exp(-max(0,returnTime)*3)*ease(-.25,0,returnTime)*(1-ease(.6,1.2,returnTime));
+    const turn=8.05*s-1.81+.88*(t-5.6)+offset*.66;
+    const run=ease(.1,1.4,age)*(1-ease(1.3,3.4,age));
+    const drift=sin(turn)*565+offset*455+65*sin(.92*(t-5.6))-30;
+    const lane=sin(s*40+1.6);
+    const yaw=.22+s*3.85+flight*(spin*3+.68*(t-4))+.35*flex*sin(phase+2*t);
+    const pitch=flight*(1.17*sin(phase+t*1.44)+.23)+.12*flex*cos(phase+t*3);
+    const roll=flight*(spin*2.48+.82*sin(2*turn+phase))-.36*run+.14*recoil;
+    return {
+      x:flight*((1-.14*open)*(drift+120*cos(phase)*(1-ease(.1,.3,s)))-90*open*ease(250,720,drift))+run*124+17*recoil,
+      y:1391-976*s+flight*(open*(910-1300*s)+offset*245+82*sin(phase+t*2)-175*(1-open))+recoil*13-70*run,
+      z:flight*(532*cos(turn)+lane*742+spin*345)*(open*.38+.62),
+      yaw, pitch, roll, flight, flex, run,
+      wave:2.8*t-4*s+phase*.3, phase, pigment:page.pigment,
+      zoom:1-.508*open
+    };
+  }
+
+  // A bent, twisted strip. Integrate unit tangents along the long fibre so the
+  // free edge can curl back on itself without stretching the paper's length.
+  const U=still?54:32, V=still?22:14, stride=U+1;
+  const meshes=pages.map(()=>Array.from({length:stride*(V+1)},()=>({})));
+  const horizon=745, focal=2010;
+  function shape(p,grid) {
+    const {yaw,pitch,roll,flex,phase,wave,run,zoom}=p;
+    const cy=cos(yaw), sy=sin(yaw), cp=cos(pitch), sp=sin(pitch), cr=cos(roll), sr=sin(roll);
+    const bend=flex*(.85*sin(wave)+.41*cos(phase))+.52*run;
+    const twist=flex*(.48*cos(wave*.74+phase));
+    for(let j=0;j<=V;j++) {
+      const v=2*j/V-1;
+      const z=v*166;
+      let x=0, y=0;
+      for(let i=0; i<=U; i++) {
+        const u=2*i/U-1;
+        const theta=u*.054 + bend*(u-.14) + v*twist
+          + flex*(.61*sin(3.72*u-wave+v*.41)+.107*sin(8*u-wave*1.8+v*.68))
+          + run*.62*ease(.3,1,u);
+        const dx=514/U*cos(theta), dy=514/U*sin(theta);
+        const q=grid[j*stride+i];
+        q.a=x+dx*.5;
+        q.b=y+dy*.5;
+        x+=dx;
+        y+=dy;
+      }
+      const center=grid[j*stride+U/2];
+      const xMid=center.a, yMid=center.b;
+      for(let i=0; i<=U; i++) {
+        const q=grid[j*stride+i], u=2*i/U-1;
+        const a=q.a-xMid, b=q.b-yMid+v*v*(3+flex*11*cos(wave+u))
+          +1.4*flex*sin(8*v+wave+3*u)+.5*flex*sin(15*v+wave+2*u);
+        const X=cy*a-sy*z, Z=sy*a+cy*z;
+        const Y=cp*b-sp*Z;
+        q.x=p.x+cr*X-sr*Y;
+        q.y=p.y+sr*X+cr*Y;
+        q.z=p.z+cp*Z+sp*b;
+        const mag=zoom*focal/(focal-q.z*zoom);
+        q.sx=(540+q.x*mag)*scale;
+        q.sy=(horizon+(q.y-horizon)*mag)*scale;
+        q.depth=mag;
+        q.edge=min((1-abs(u))*257,(1-abs(v))*166);
+      }
+    }
+  }
+
+  function shoulder(v) {
+    return v<219?v:255-36*exp((219-v)/36);
+  }
+  // A sparse set of patches on nearby leaves blocks part of the diffuse sky.
+  // Weight by solid angle, using a finite patch radius to soften close contacts.
+  function nearby(poses,index) {
+    const samples=[];
+    const p=poses[index];
+    for(let i=0;i<count;i++) {
+      if(i===index) continue;
+      const m=poses[i];
+      if((m.x-p.x)**2+(m.y-p.y)**2+(m.z-p.z)**2>570**2) continue;
+      for(let a=0;a<5;a++) for(let b=0;b<3;b++) {
+        samples.push(meshes[i][Math.round((a+.5)*U/5)+stride*Math.round((b+.5)*V/3)]);
+      }
+    }
+    return samples;
+  }
+  function shade(q,nx,ny,nz,samples) {
+    let blocked=0;
+    for(let i=0;i<samples.length;i++){
+      const patch=samples[i];
+      const x=patch.x-q.x, y=patch.y-q.y, z=patch.z-q.z;
+      const dot=x*nx+y*ny+z*nz;
+      if(dot<=0) continue;
+      const r=x*x+y*y+z*z;
+      if(r>145000) continue;
+      const inv=1/(r+7400);
+      blocked+=(dot*dot+1800)*inv*inv*(1-r/145000);
+    }
+    return 1-exp(-3100*blocked);
+  }
+  function illuminate(p,grid,samples) {
+    const {pigment,flight}=p;
+    for(let j=0;j<=V;j++) {
+      for(let i=0;i<=U;i++) {
+        const k=j*stride+i, q=grid[k];
+        const l=grid[i===0?k:k-1], r=grid[i===U?k:k+1];
+        const a=grid[j===0?k:k-stride], b=grid[j===V?k:k+stride];
+        const ux=r.x-l.x,uy=r.y-l.y,uz=r.z-l.z;
+        const vx=b.x-a.x,vy=b.y-a.y,vz=b.z-a.z;
+        let nx=uy*vz-uz*vy,ny=uz*vx-ux*vz,nz=ux*vy-uy*vx;
+        const front=(focal/p.zoom-q.z)*nz-q.x*nx-(q.y-horizon)*ny>0;
+        const inv=(front?1:-1)/sqrt(nx*nx+ny*ny+nz*nz);
+        nx*=inv;ny*=inv;nz*=inv;
+        const lit=.64*nx-.715*ny+.28*nz;
+        const ao=shade(q,nx,ny,nz,samples);
+        const diffuse=.762+.29*lit+.136*abs(lit)+.048*flight;
+        const rim=1-ease(0,49,q.edge);
+        const bright=diffuse*(1-.47*ao)+.065*rim+.125*max(0,ny)*(1-flight);
+        const gloss=40*max(0,.48*nx-.51*ny+.71*nz)**14+rim*5;
+        const fog=.18*ease(150,860,-q.z);
+        q.r=mix(shoulder(pigment[0]*(bright+.072*ao)+gloss),217,fog);
+        q.g=mix(shoulder(pigment[1]*bright+gloss),228,fog);
+        q.b=mix(shoulder(pigment[2]*bright+gloss*.9),235,fog);
+      }
+    }
+  }
+
+  // Rasterise one row at a time with a common depth buffer for all leaves.
+  const paper=layer(W,H), frame=paper.createImageData(W,H);
+  const depth=new Float32Array(W*H);
+  const rgba=frame.data, packed=new Uint32Array(rgba.buffer);
+  function triangle(a,b,c) {
+    if (b.sy<a.sy) [a,b]=[b,a];
+    if (c.sy<b.sy) [b,c]=[c,b];
+    if (b.sy<a.sy) [a,b]=[b,a];
+    const y0=max(0,Math.ceil(a.sy-.5)), y1=min(H,Math.ceil(c.sy-.5));
+    if (y1<=y0) return;
+    const ac=1/(c.sy-a.sy);
+    const ratio=(b.sy-a.sy)*ac;
+    const dx=b.sx-mix(a.sx,c.sx,ratio);
+    if (abs(dx)<1e-6) return;
+    const dz=(b.depth-mix(a.depth,c.depth,ratio))/dx;
+    const dr=(b.r-mix(a.r,c.r,ratio))/dx;
+    const dg=(b.g-mix(a.g,c.g,ratio))/dx;
+    const db=(b.b-mix(a.b,c.b,ratio))/dx;
+    for(let y=y0;y<y1;y++) {
+      const h=y+.5;
+      const t=(h-a.sy)*ac;
+      const x=mix(a.sx,c.sx,t);
+      const other=h<b.sy ? mix(a.sx,b.sx,(h-a.sy)/(b.sy-a.sy)) : mix(b.sx,c.sx,(h-b.sy)/(c.sy-b.sy));
+      const start=max(0,Math.ceil(min(x,other)-.5)), end=min(W,Math.ceil(max(x,other)-.5));
+      const offset=start+.5-x;
+      let z=mix(a.depth,c.depth,t)+offset*dz;
+      let red=mix(a.r,c.r,t)+offset*dr, green=mix(a.g,c.g,t)+offset*dg, blue=mix(a.b,c.b,t)+offset*db;
+      for(let k=y*W+start,stop=y*W+end;k<stop;k++){
+        if(z>depth[k]){
+          depth[k]=z;
+          rgba[k*4]=red;
+          rgba[k*4+1]=green;
+          rgba[k*4+2]=blue;
+          rgba[k*4+3]=255;
+        }
+        z+=dz;
+        red+=dr;
+        green+=dg;
+        blue+=db;
+      }
+    }
+  }
+  // A fine exposed cut face catches a little more of the skylight.
+  function edge(a,b) {
+    const thickness=1.82*scale*a.depth;
+    const edgePoint=q=>({sx:q.sx,sy:q.sy+thickness,depth:q.depth,
+      r:q.r*.76+62, g:q.g*.8+45, b:q.b*.8+39});
+    const c=edgePoint(a),d=edgePoint(b);
+    triangle(a,b,d);
+    triangle(a,c,d);
+  }
+  function leaf(p,grid,samples) {
+    illuminate(p,grid,samples);
+    for(let j=0;j<V;j++){
+      for(let i=0;i<U;i++){
+        const k=j*stride+i;
+        triangle(grid[k],grid[k+1],grid[k+stride]);
+        triangle(grid[k+1],grid[k+stride+1],grid[k+stride]);
+        if (j===0) edge(grid[k],grid[k+1]);
+        if (i===0) edge(grid[k],grid[k+stride]);
+        if (j===V-1) edge(grid[k+stride],grid[k+stride+1]);
+        if (i===U-1) edge(grid[k+1],grid[k+stride+1]);
+      }
+    }
+  }
+
+  // Project the bent silhouette onto the plinth. The two penumbras soften
+  // as the bottom sheet lifts away from the stone.
+  function castShadow(first,grid) {
+    if(first.flight>=1) return;
+    const c=output;
+    c.save();
+    c.beginPath();
+    c.ellipse(540,1450,370,106,0,0,2*PI);
+    c.clip();
+    c.globalAlpha=(1-first.flight)**2;
+    falloff(c,509+first.x,1455,341,87,'#81240e66');
+    c.beginPath();
+    function project(q) {
+      const height=max(0,1450-q.y);
+      const z=q.z-height*.29;
+      const mag=focal/(focal-z);
+      c.lineTo(540+(q.x-height*.6)*mag,1450+z*mag*.28);
+    }
+    for(let i=0;i<U;i++) project(grid[i]);
+    for(let j=0;j<V;j++) project(grid[j*stride+U]);
+    for(let i=U;i>0;i--) project(grid[V*stride+i]);
+    for(let j=V;j>0;j--) project(grid[j*stride]);
+    c.closePath();
+    c.filter='blur(32px)';
+    c.fillStyle='#55211452';
+    c.fill();
+    c.filter='blur(12px)';
+    c.fillStyle='#41190637';
+    c.fill();
+    c.restore();
+  }
+
+  function draw(t) {
+    const open=ease(2.7,4.85,t)*(1-ease(7.15,9.42,t));
+    const sky=ease(3.21,3.85,t)*(1-ease(7.96,8.57,t));
+    const poses=pages.map(page=>position(page,t,open));
+    for(let i=0;i<count;i++) shape(poses[i],meshes[i]);
+    if(sky<1) {
+      output.drawImage(room,0,0);
+      output.drawImage(base,0,0);
+      castShadow(poses[0],meshes[0]);
+    }
+    if(sky>0) {
+      output.globalAlpha=sky;
+      output.drawImage(sea,0,0);
+      output.globalAlpha=1;
+    }
+    depth.fill(0);
+    packed.fill(0);
+    for(let i=0;i<count;i++) leaf(poses[i],meshes[i],nearby(poses,i));
+    paper.putImageData(frame,0,0);
+    output.drawImage(paper.canvas,0,0,1080,1920);
+    output.fillStyle=stipple;
+    output.fillRect(0,0,1080,1920);
+  }
+  const start=performance.now();
+  function tick(now) {
+    if(!still || now-start>=target*1000-.0001) {
+      draw((still?target:(now-start)/1000)%12);
+      if(still) return;
+    }
+    requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+})();
+</script>
+</body>
+</html>
