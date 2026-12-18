@@ -1,0 +1,502 @@
+<!doctype html>
+<html lang="zh" data-reduced-motion-t="10">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>锦鲤游过相纸</title>
+<style>
+  body { margin:0; background:#e9e6df; display:grid; place-items:center; height:100dvh }
+  canvas { width:min(100vw,56.25dvh); height:auto; display:block }
+</style>
+<script>
+/* FallArt 约定：URL 参数 ?t=<秒> 跳到该时间点并暂停；?t= 不带值或没有该参数时正常播放。
+   做法：接管 performance.now 与 requestAnimationFrame，用虚拟时钟从 0 快进到 t（不改 demo 自身逻辑）。 */
+(function () {
+  var q = new URLSearchParams(location.search);
+  if (!q.has('t')) return;
+  var raw = (q.get('t') || '').trim();
+  if (raw === '') return;
+  var target = parseFloat(raw);
+  if (!isFinite(target) || target < 0) return;
+  var STEP = 1000 / 30, targetMs = target * 1000;
+  var vnow = 0, frozen = false, cbs = new Map(), nextId = 1;
+  var nativeRAF = window.requestAnimationFrame.bind(window);
+  performance.now = function () { return vnow; };
+  if (window.Date) { var base = Date.now(); Date.now = function () { return base + vnow; }; }
+  window.requestAnimationFrame = function (cb) { var id = nextId++; cbs.set(id, cb); return id; };
+  window.cancelAnimationFrame = function (id) { cbs.delete(id); };
+  function runFrame() { var list = Array.from(cbs.values()); cbs.clear(); list.forEach(function (cb) { try { cb(vnow); } catch (e) { console.error(e); } }); }
+  function advance() {
+    if (vnow >= targetMs) { frozen = true; runFrame(); return; }
+    vnow = Math.min(targetMs, vnow + STEP);
+    runFrame();
+    setTimeout(advance, 0);
+  }
+  function start() { setTimeout(advance, 0); }
+  if (document.readyState === 'complete') start(); else window.addEventListener('load', start);
+})();
+</script>
+<script>
+/* FallArt 约定：响应 prefers-reduced-motion。
+   系统开启「减弱动效」时：demo 停在代表帧（data-reduced-motion-t，默认 6 秒）并暂停；未开启时不改变 demo 行为。
+   做法与 seek.js 相同：接管 performance.now / requestAnimationFrame，用虚拟时钟从 0 快进到代表帧后冻结。
+   若 URL 带 ?t=<秒>（seek.js 接管），本脚本不介入。 */
+(function () {
+  var q = new URLSearchParams(location.search);
+  if (q.has('t') && (q.get('t') || '').trim() !== '') return;
+  var mq = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+  if (!mq || !mq.matches) return;
+  var attr = document.documentElement.getAttribute('data-reduced-motion-t');
+  var target = parseFloat(attr);
+  if (!isFinite(target) || target < 0) target = 6;
+  var STEP = 1000 / 30, targetMs = target * 1000;
+  var vnow = 0, cbs = new Map(), nextId = 1;
+  performance.now = function () { return vnow; };
+  window.requestAnimationFrame = function (cb) { var id = nextId++; cbs.set(id, cb); return id; };
+  window.cancelAnimationFrame = function (id) { cbs.delete(id); };
+  function runFrame() { var list = Array.from(cbs.values()); cbs.clear(); list.forEach(function (cb) { try { cb(vnow); } catch (e) { console.error(e); } }); }
+  function markPausedUI() {
+    // 统一把播放控件显示成暂停态（各 demo 的控件写法不同，这里按常见约定逐一设置）
+    try {
+      document.body.classList.add('paused');
+      var btns = document.querySelectorAll('#play, #playback, .play-toggle');
+      btns.forEach(function (b) {
+        b.classList.add('paused');
+        b.setAttribute('data-paused', 'true');
+        var zh = /[\u4e00-\u9fff]/.test(b.getAttribute('aria-label') || '');
+        var lab = zh ? '继续播放' : 'Play';
+        b.setAttribute('aria-label', lab); b.title = lab;
+      });
+      document.querySelectorAll('#status, .status, #live-label, #play-label').forEach(function (el) {
+        el.setAttribute('data-paused', '');
+        var leaf = el.children.length ? el.lastElementChild : el;
+        var t = (leaf.textContent || '').trim();
+        if (/^(Playing|Live|PLAYING)$/i.test(t)) leaf.textContent = 'Paused';
+        else if (/^(Pause|PAUSE)$/.test(t)) leaf.textContent = 'Still';
+      });
+    } catch (e) { console.error(e); }
+  }
+  function advance() {
+    if (vnow >= targetMs) { runFrame(); document.documentElement.setAttribute('data-reduced-motion', 'frozen'); markPausedUI(); return; }
+    vnow = Math.min(targetMs, vnow + STEP);
+    runFrame();
+    setTimeout(advance, 0);
+  }
+  function start() { setTimeout(advance, 0); }
+  if (document.readyState === 'complete') start(); else window.addEventListener('load', start);
+})();
+</script>
+<canvas width="1080" height="1920" aria-label="俯拍池水里的锦鲤，彩色棉线逐针绣出鱼鳞与涟漪"></canvas>
+<script>
+// A silver print in two exposures: the pond bed and fish, then the reflecting surface.
+const canvas = document.querySelector('canvas');
+const ctx = canvas.getContext('2d', {alpha:false});
+const W = canvas.width, H = canvas.height;
+const {sin,cos,abs,sqrt,PI,floor,exp,min,max} = Math;
+const tau = 2*PI;
+let seed = 125;
+function rand() {
+  seed = (Math.imul(seed,1664525)+1013904223)>>>0;
+  return seed/4294967296;
+}
+const jitter = () => rand()*2-1;
+const mix = (a,b,t) => a+(b-a)*t;
+const sat = t => min(1,max(0,t));
+const smooth = t => t*t*(3-2*t);
+const ramp = (a,b,t) => smooth(sat((t-a)/(b-a)));
+const lattice = Float32Array.from({length:65536}, jitter);
+function n(x,y) {
+  const i=floor(x), j=floor(y), a=smooth(x-i), b=smooth(y-j);
+  const k=(i+317*j)&65535;
+  return mix(mix(lattice[k],lattice[(k+1)&65535],a),
+             mix(lattice[(k+317)&65535],lattice[(k+318)&65535],a),b);
+}
+function fb(x,y) {
+  return n(x,y)+.52*n(1.77*x+y,1.77*y-x)+.26*n(x*4.1,y*4.1)+.12*n(8.3*x,8.3*y);
+}
+function layer() {
+  const c=document.createElement('canvas');
+  c.width=W; c.height=H;
+  return c.getContext('2d',{willReadFrequently:true});
+}
+const fish=layer();
+const angle=.57;
+function pond(x,y) {
+  return [540+x*cos(angle)-y*sin(angle),960+y*cos(angle)+x*sin(angle)];
+}
+function oval(g,x,y,w,h,color,a=0) {
+  g.beginPath(); g.ellipse(x,y,w,h,a,0,tau); g.fillStyle=color; g.fill();
+}
+function line(g,path,color,width) {
+  g.strokeStyle=color; g.lineWidth=width; g.stroke(path);
+}
+
+// Local coordinates follow the spine from snout to caudal peduncle.
+const spine = y => 17-58*cos((y+196)*.0065);
+const sections=[[-500,0],[-495,24],[-470,53],[-410,88],[-340,108],
+  [-225,127],[-120,125],[0,108],[125,77],[214,46],[284,32],[310,28]];
+function girth(y) {
+  let k=1;
+  while(k<sections.length-1 && sections[k][0]<y) k++;
+  const [a,w]=sections[k-1], [b,v]=sections[k];
+  const u=(y-a)/(b-a);
+  return mix(w,v,k===1?sqrt(u):u);
+}
+
+function fins(g) {
+  // The membrane and rays fan out from a common joint.
+  function fan(a,b,c,d,count,opacity) {
+    for(let i=0;i<count;i++) {
+      const f=i/count, t=f+.009*jitter();
+      const p=new Path2D();
+      p.moveTo(...a(t));
+      p.bezierCurveTo(...b(t),...c(t),...d(t));
+      const light=.67+.29*cos(2*f)+.11*jitter();
+      line(g,p,`rgba(245,224,182,${opacity*.19*light})`,4.2);
+      line(g,p,`rgba(255,248,215,${opacity*(i%5===0?.52:.14)*light})`,i%5===0?2.1:1);
+    }
+  }
+  for(const s of [-1,1]) {
+    fan(t=>[-40+72*s,-278+82*t], t=>[-40+s*(194-60*t),-293+154*t],
+        t=>[-40+s*(248-94*t),-199+162*t],
+        t=>[-40+s*(256-114*t+19*sin(PI*t))+6*jitter(),-126+115*sin(2.1*t)+7*jitter()],107,.76);
+    fan(t=>[spine(60)+s*49,50+40*t],t=>[spine(109)+s*107,104+25*t],
+        t=>[spine(126)+s*(137-57*t),161],
+        t=>[spine(130)+s*(143-76*t),179-18*t+5*jitter()],56,.49);
+    fan(t=>[spine(240)+s*24*(1-t),240],
+        t=>[spine(290)+s*(22-16*t),345],
+        t=>[100+s*98*(1-t),474+41*sin(t*PI)],
+        t=>[167+s*124*(1-t)-55*t+8*jitter(),668-151*t-45*s*(1-t)+12*sin(t*5)+10*jitter()],144,.45);
+  }
+}
+function koi() {
+  const g=fish;
+  g.save(); g.translate(540,960); g.rotate(angle);
+  fins(g);
+  g.restore();
+  const im=g.getImageData(0,0,W,H), pixels=im.data;
+  // Mosaic of pigments under a translucent layer of overlapping cycloid scales.
+  for(let j=300;j<1380;j++) for(let i=70;i<1010;i++) {
+    const y=(j-960)*cos(angle)-(i-540)*sin(angle);
+    if(y< -500 || y>310) continue;
+    const x=(i-540)*cos(angle)+(j-960)*sin(angle)-spine(y), u=x/girth(y);
+    if(abs(u)>1) continue;
+    const row=(y+5*cos(u*2))/22;
+    const sx=Math.asin(u)*5.1+floor(row)*.5, a=sx-floor(sx)-.5;
+    const edge=row-floor(row)-.93+1.32*a*a;
+    const scales=ramp(-360,-280,y);
+    const p=x+.6*scales*(floor(sx)-sx)*16;
+    const q=y-.5*scales*edge*20;
+    const mottling=fb(p/63,q/75);
+    const red=ramp(.05,.22,.4*mottling+.62*cos((q+417)*.026+p*.012)
+      +.36*cos(p*.032-q*.014)+.25-.00003*max(0,-q-437)**2);
+    const ink=ramp(.42,.62,.7*fb(p/45+17,q/50)+.24*cos(q/61)-.18);
+    const slope=sqrt(1-u*u);
+    const scaleLight=(.105*exp(-edge*edge*235)-.12*exp(-((edge+.13)**2)*48)
+      +.085*n(floor(sx),floor(row))+.04*cos(PI*a))*scales;
+    const l=(.46+.55*slope-.13*u+scaleLight+.035*mottling+.025*jitter())*
+      (.8+.2*ramp(310,212,y))*(.86+.14*ramp(-500,-446,y));
+    const glint=18*exp(-((u+.32)**2)*9)*(.65+.35*cos(y/65));
+    const k=4*(j*W+i);
+    pixels[k]=mix(mix(249,244,red),23,ink)*l+glint;
+    pixels[k+1]=mix(mix(228,65+24*mottling,red),24,ink)*l+glint;
+    pixels[k+2]=mix(mix(197,10,red),21,ink)*l+glint;
+    pixels[k+3]=255;
+  }
+  g.putImageData(im,0,0);
+  g.save(); g.translate(540,960); g.rotate(angle);
+  for(const s of [-1,1]) {
+    const x=spine(-419)+s*71;
+    oval(g,x,-419,12,18,'#9e4927',s*.33);
+    oval(g,x,-419,9,14,'#cd913e',s*.33);
+    oval(g,x-1,-419,7,11,'#151113',s*.33);
+    oval(g,x-4,-425,3,4,'#faf0d8');
+    oval(g,spine(-465)+s*32,-465,3.5,6,'#712915',s*.46);
+    const lip=new Path2D();
+    lip.moveTo(spine(-483)+30*s,-483);
+    lip.quadraticCurveTo(spine(-483)+98*s,-474,spine(-483)+103*s,-435);
+    line(g,lip,'#f0c599ad',3);
+    for(let i=0;i<21;i++) {
+      const p=new Path2D();
+      p.moveTo(spine(-321)+s*6,-321+i);
+      p.quadraticCurveTo(spine(-329)+s*84,-304+i,spine(-346)+s*98,-370+i);
+      line(g,p,i<10?'#641c110d':'#fff5ce0e',4);
+    }
+  }
+  for(let y=-216;y<120;y+=2) {
+    const p=new Path2D(), h=sin((y+216)*PI/336);
+    p.moveTo(spine(y),y);
+    p.quadraticCurveTo(spine(y+35)+17*h,y+29,spine(y+78)+h*24,y+78);
+    line(g,p,y%10===0?'#fff4ce88':'#ffdfad47',1.7);
+    oval(g,spine(y)+24*h,y,11*h,4,'#542c160e');
+  }
+  g.restore();
+}
+
+// These expanding rings are common to the photographic emulsion and the thread.
+const rings = [
+  [...pond(spine(-493),-493), .83, 81],
+  [290,1420, .77, 143],
+  [205,212, .79, 48]
+];
+function surface(x,y) {
+  let wave=0;
+  for(let i=0;i<rings.length;i++) {
+    const [cx,cy,ratio,r]=rings[i], dx=x-cx, dy=(y-cy)/ratio;
+    const d=sqrt(dx*dx+dy*dy)-r;
+    wave+=cos(.11*d+.00012*d*d)*ramp(-58,0,d)*ramp(279,5,d)*1.05;
+  }
+  return wave;
+}
+function photograph() {
+  koi();
+  const g=layer();
+  g.filter='blur(0.8px)';
+  g.drawImage(fish.canvas,0,0);
+  const f=g.getImageData(0,0,W,H).data;
+  g.clearRect(0,0,W,H);
+  g.filter="blur(31px)";
+  g.drawImage(fish.canvas,0,0);
+  const shadeMap=g.getImageData(0,0,W,H).data;
+  const print=ctx.createImageData(W,H), p=print.data;
+  // Dark submerged stones, pale skylight in the gaps between tree reflections.
+  for(let y=0,j=0;y<H;y++) for(let x=0;x<W;x++,j+=4) {
+    const grain=(jitter()+jitter()+jitter())*4.6;
+    p[j+3]=255;
+    if(x<43 || x>=W-43 || y<44 || y>=H-44) {
+      const paper=grain*.58+1.6*fb(x/23,y/23)-y/285;
+      p[j]=237+paper; p[j+1]=235+paper; p[j+2]=228+paper;
+      continue;
+    }
+    const a=fb(x/126,y/91), b=fb(x/111+11,y/49);
+    const u=x+25*a, v=y+10*b+7*a;
+    const fine=fb(u/46,v/18);
+    const ripple=surface(x+6*a,y+4*b);
+    const slope=.7*b+.57*fine+.93*ripple+.082*n(u/10,v/4)+.035*n(u/4,v/1.8);
+    const X=x+3*slope+3*a, Y=y+2.5*fine+1.2*ripple;
+    const shade=fb(X/252+6,Y/243)+.17*fb(X/38,Y/36);
+    const pebble=abs(fb(X/97,Y/92));
+    const depth=.5+.5*fb(X/700+8,Y/830);
+    const l=sat(.145+.205*shade+.088*pebble+.27*depth-.033*exp(-pebble*4));
+    let r=7+18*l+23*depth*l, green=27+89*l+24*depth*l, blue=32+81*l;
+    const k=4*(W*floor(Y)+floor(X)), alpha=f[k+3]/255;
+    const shadow=shadeMap[max(0,k-4*(W*58+41))+3]/255;
+    if(shadow>0) {
+      r*=1-.51*shadow; green*=1-.49*shadow; blue*=1-.45*shadow;
+    }
+    if(alpha>0) {
+      const c=.94+.035*shade+.042*fine;
+      r=mix(r,f[k]*c,alpha);
+      green=mix(green,12+f[k+1]*c,alpha);
+      blue=mix(blue,16+f[k+2]*c,alpha);
+    }
+    const canopy=fb((x+82*slope)/346,(y+161*slope)/311);
+    const reflection=ramp(992,1780,y)*ramp(370,960,x);
+    const sky=reflection*2.18+.31-.0013*y+.00105*x+.25*a+.52*slope+.50*canopy;
+    const sun=.36*ramp(.6,.9,sky)+.48*ramp(.94,1.04,sky)+.14*ramp(1.52,1.9,sky);
+    const glimmer=ramp(.74,1.52,slope+.34*a);
+    const spec=.062+.094*slope+.055*canopy+sun+.035*fine+.105*glimmer+.42*ramp(1.39,1.52,slope);
+    const light=sat(spec)*(.9+.1*a)*(1-.38*reflection);
+    const vig=1-.13*((x-540)**2/310000+(y-960)**2/930000);
+    p[j]=10+vig*mix(r,133+77*sun,light)+grain;
+    p[j+1]=9+vig*mix(green,175+52*sun,light)+grain;
+    p[j+2]=9+vig*mix(blue,183+48*sun,light)+grain;
+  }
+  ctx.putImageData(print,0,0);
+  return print;
+}
+const photo=photograph();
+</script>
+<script>
+// The needle works directly on the pixels of the print. Every crossing
+// occludes the previous stroke, including the shadow of its raised centre.
+const pixels = photo.data;
+const paper = layer();
+paper.putImageData(photo,0,0);
+const original = new Uint8ClampedArray(pixels);
+const floss = {
+  claret:[160,41,24], vermilion:[235,65,25], coral:[255,109,49],
+  honey:[255,179,28], lemon:[255,220,76], shell:[231,202,161],
+  milk:[255,245,213], ink:[29,42,49], cobalt:[42,95,184],
+  lake:[27,110,122], jade:[42,148,140], mist:[140,202,194],
+  pine:[19,71,76], sky:[90,175,202]
+};
+function dye(i,r,g,b,t) {
+  pixels[i]+=t*(r-pixels[i]);
+  pixels[i+1]+=t*(g-pixels[i+1]);
+  pixels[i+2]+=t*(b-pixels[i+2]);
+}
+function puncture(x,y,r) {
+  for(let j=floor(y-r*2);j<y+r*2;j++) for(let i=floor(x-r*2);i<x+r*2;i++) {
+    const u=(i-x)/r, v=(j-y)/r, d=sqrt(u*u+v*v);
+    const k=(j*W+i)*4;
+    dye(k,255,231,200,.35*sat(u+v)*ramp(1.65,.85,d));
+    dye(k,13,12,14,.68*ramp(1.08,.25,d));
+  }
+}
+const queue=[];
+function stitch(t,x,y,X,Y,width,name) {
+  if(min(x,X)<53 || max(x,X)>W-53 || min(y,Y)<54 || max(y,Y)>H-54) return;
+  queue.push({t,x,y,X,Y,r:width*.5,color:floss[name],phase:rand()*tau,bow:jitter()});
+}
+function sew({x,y,X,Y,r,color,phase,bow}) {
+  const dx=X-x, dy=Y-y, len=Math.hypot(dx,dy);
+  const a=dx/len, b=dy/len, [red,green,blue]=color;
+  const x0=floor(min(x,X)-12), x1=max(x,X)+13;
+  const y0=floor(min(y,Y)-12), y1=max(y,Y)+13;
+  const tilt=a*.83-b*.55;
+  puncture(x,y,r*.79);
+  puncture(X,Y,r*.79);
+  for(let j=y0;j<y1;j++) for(let i=x0;i<x1;i++) {
+    const k=(j*W+i)*4;
+    const u=a*(i-x)+b*(j-y), v=a*(j-y)-b*(i-x);
+    const arch=sat(4*u*(len-u)/(len*len));
+    const h=bow*arch-.28*sin(u*.38+phase);
+    const radius=r*(.62+.4*sqrt(arch)+.056*sin(.81*u+phase));
+    const s=u-(1.5*a+2.8*b)*arch;
+    const d=abs(v-h-(2.8*a-1.5*b)*arch);
+    if(s>0 && s<len) {
+      const shadow=.32*ramp(radius+2.8,radius-1,d)+.13*ramp(radius+6,radius,d);
+      dye(k,14,8,12,shadow);
+    }
+    if(u<0 || u>len) continue;
+    const z=(v-h)/radius;
+    const w=u*.68+z*2.6+phase;
+    const fuzz=n(i*.73,j*.73);
+    const coverage=sat(radius*(1-abs(z))+.48+1.1*fuzz+.12*cos(w));
+    if(!coverage) continue;
+    const normal=sqrt(sat(1-z*z));
+    const filament=.101*sin(14*z+2.1*sin(.52*u+phase)+phase)+.093*fuzz;
+    const groove=.087*cos(w)+.03*cos(2*w);
+    const l=(.62+.36*normal-.21*tilt*z+groove+filament)*(.79+.22*sqrt(arch));
+    const shine=32*sat(normal-.4*tilt*z)*sat(.64+groove*2.8+filament*4)*arch;
+    dye(k,l*red+shine,l*green+shine,l*blue+shine,coverage);
+  }
+}
+function cross(t,x,y,size,color) {
+  const w=size*(.424+.023*jitter()), h=size*.5;
+  stitch(t,x-h+jitter(),y+h,x+h,y-h+jitter(),w,color);
+  stitch(t+.027,x-h,y-h+jitter(),x+h+jitter(),y+h,w*1.04,color);
+}
+function sample(x,y) {
+  const i=(floor(y)*W+floor(x))*4;
+  const r=original[i], g=original[i+1], b=original[i+2];
+  if(r>g*1.45) return g<55?'claret':g<90?'vermilion':g<125?'coral':'honey';
+  if(g>140 && r>b) return r>215?'milk':'shell';
+  if(r>g || g<51) return 'ink';
+  return g<81?'pine':g<109?'lake':g<152?'jade':'mist';
+}
+function scales() {
+  for(let y=514;y<1420;y+=19) for(let x=198;x<933;x+=19) {
+    const q=(y-960)*cos(angle)-(x-540)*sin(angle);
+    if(q< -344 || q>315) continue;
+    const p=(x-540)*cos(angle)+(y-960)*sin(angle)-spine(q);
+    const d=abs(p)-girth(q);
+    const m=q-.48*p;
+    const fill=ramp(-308,-202,m)*ramp(263,190,m);
+    const prob=fill*ramp(22,1,d)+.22*ramp(187,12,d)*ramp(-360,-215,m);
+    if(rand()>prob) continue;
+    const color=sample(x,y);
+    const order=1.02+(m+310)*.008+.0013*p;
+    cross(max(.95,order+.15*jitter()+max(0,d)*.009),x+jitter(),y+jitter(),19,color);
+  }
+}
+
+// Broken arcs of running stitch. Occasional satin stitches cross two courses.
+function current(id,delta,from,to,colors,start,end,thickness,step=30) {
+  const [cx,cy,ratio,base]=rings[id], R=base+delta;
+  const count=Math.ceil(abs(to-from)*R/step);
+  function point(t,dr) {
+    const a=mix(from,to,t), r=R+dr+5*sin(5*a+id)+3*sin(8*a);
+    return [cx+cos(a)*r+jitter(),cy+ratio*sin(a)*r+jitter()];
+  }
+  for(let i=0;i<count;i++) {
+    const t=i/count, at=mix(start,end,t);
+    const c=colors[min(colors.length-1,floor(sat(t+.048*jitter())*colors.length))];
+    const strands=1+floor(thickness*sin(PI*t)**.72);
+    for(let s=0;s<strands;s++) {
+      const d=6.8*s;
+      const l=t+.23*s/count;
+      stitch(at+.061*s,...point(l,d),...point(l+1/count,d),6.4+.55*jitter(),c);
+    }
+    if(rand()<.61) {
+      const [x,y]=point(t,24+rand()*77+strands*5);
+      cross(at+.23,x,y,15,rand()<.67?sample(x,y):c);
+    }
+  }
+}
+function silk(from,to,bend,colors,start,duration,rows) {
+  const [ax,ay]=from, [bx,by]=to;
+  const count=Math.ceil(Math.hypot(ax-bx,ay-by)/42);
+  function pos(t,k) {
+    const u=1-t, wave=sin(t*PI);
+    return [u*u*ax+2*u*t*bend[0]+t*t*bx+k*(.22+.78*wave)+jitter(),
+            u*u*ay+2*u*t*bend[1]+t*t*by+k*.42+jitter()];
+  }
+  for(let row=0;row<rows;row++) {
+    const k=6*(row-(rows-1)*.5);
+    for(let i=0;i<count;i++) {
+      const t=i/count;
+      stitch(start+duration*t+.08*row,...pos(t,k),...pos(t+1/count,k),
+             5.9+.44*jitter(),colors[row%colors.length]);
+    }
+  }
+}
+scales();
+current(0,-6,3.99,7.18,['mist','milk','lemon','honey'],.85,2.5,3);
+current(0,48,6.98,3.31,['vermilion','coral','honey','milk','mist'],1.81,4.38,4);
+current(0,100,3.01,5.56,['lake','sky','cobalt','lake','mist'],3.28,5.4,2);
+current(0,157,4.85,3.6,['milk','lemon','honey'],3.76,5.29,1);
+current(2,0,1.28,5.21,['jade','mist','milk'],5,6.2,1,22);
+current(2,56,-1,2.57,['honey','coral','vermilion','honey'],5.31,6.92,2,25);
+current(2,107,.35,-1.9,['cobalt','sky','mist'],6.4,7.3,1);
+current(1,-52,4.34,1,['lemon','milk','sky'],5.11,6.39,2);
+current(1,0,5.1,8.16,['honey','coral','vermilion','coral','honey','milk'],5.28,7.48,4);
+current(1,53,5.14,2.27,['jade','sky','mist','milk','lemon'],6.41,8.06,3);
+current(1,103,1.38,-.83,['mist','lake','cobalt','sky'],7.07,8.63,3);
+current(1,158,-.22,1.83,['lemon','honey','coral','vermilion'],7.75,9,2);
+silk([733,779],[672,1021],[820,902],['honey','milk','lemon','coral'],3,1.46,4);
+silk([738,841],[641,1036],[771,946],['milk','shell'],3.22,1.6,2);
+silk([490,666],[337,797],[391,605],['coral','honey','milk'],2.74,1.22,3);
+silk([436,1267],[209,1559],[300,1368],['honey','milk','coral','vermilion'],5.62,2,5);
+silk([450,1280],[433,1637],[397,1455],['shell','lemon','milk','honey'],5.85,2,4);
+// Satin bars fan out across the pale tips of the two fins.
+for(let i=0;i<19;i++) {
+  const t=i/18, len=13+47*sin(t*PI);
+  const x=343+58*t, y=790+51*t;
+  stitch(3.44+.055*i,x+jitter(),y+jitter(),x+len*.67,y-len,5.5,
+         t<.3?'honey':t<.55?'lemon':'milk');
+  const u=659+93*t, v=1032-32*t-22*t*t;
+  stitch(4.07+.07*i,u,v,u+len*.27+jitter(),v-len,5.9,
+         t<.15?'coral':t<.4?'honey':t<.6?'lemon':'milk');
+}
+queue.sort((a,b)=>a.t-b.t);
+
+let next=0, lastTime=0;
+const start=performance.now();
+function frame(now) {
+  const t=((now-start)/1000)%12;
+  if(t<lastTime && next) {
+    pixels.set(original);
+    ctx.putImageData(photo,0,0);
+    next=0;
+  }
+  lastTime=t;
+  const prev=next;
+  while(next<queue.length && queue[next].t<=t) sew(queue[next++]);
+  if(prev!==next) ctx.putImageData(photo,0,0);
+  if(t>10.62) {
+    ctx.putImageData(photo,0,0);
+    ctx.globalAlpha=ramp(10.62,11.97,t);
+    ctx.drawImage(paper.canvas,0,0);
+    ctx.globalAlpha=1;
+  }
+  if(!still) requestAnimationFrame(frame);
+}
+// Paint the completed work immediately while the shared clock advances
+// offscreen for reduced motion. Explicit seek times still have priority.
+const still=matchMedia('(prefers-reduced-motion: reduce)').matches &&
+  !(new URLSearchParams(location.search).get('t') || '').trim();
+if(still) frame(start+1000*Number(document.documentElement.dataset.reducedMotionT));
+else requestAnimationFrame(frame);
+</script>
+</html>
