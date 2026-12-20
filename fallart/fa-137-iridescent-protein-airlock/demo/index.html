@@ -1,0 +1,253 @@
+<!doctype html>
+<html lang="zh-CN" data-reduced-motion-t="7">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>虹彩气闸 · 蛋白放电</title>
+<style>
+  body { margin:0; background:black; display:grid; place-items:center; height:100dvh }
+  canvas { width:min(100vw,56.25dvh); aspect-ratio:9/16; display:block }
+</style>
+<script>
+/* FallArt 约定：URL 参数 ?t=<秒> 跳到该时间点并暂停；?t= 不带值或没有该参数时正常播放。
+   做法：接管 performance.now 与 requestAnimationFrame，用虚拟时钟从 0 快进到 t（不改 demo 自身逻辑）。 */
+(function () {
+  var q = new URLSearchParams(location.search);
+  if (!q.has('t')) return;
+  var raw = (q.get('t') || '').trim();
+  if (raw === '') return;
+  var target = parseFloat(raw);
+  if (!isFinite(target) || target < 0) return;
+  var STEP = 1000 / 30, targetMs = target * 1000;
+  var vnow = 0, frozen = false, cbs = new Map(), nextId = 1;
+  var nativeRAF = window.requestAnimationFrame.bind(window);
+  performance.now = function () { return vnow; };
+  if (window.Date) { var base = Date.now(); Date.now = function () { return base + vnow; }; }
+  window.requestAnimationFrame = function (cb) { var id = nextId++; cbs.set(id, cb); return id; };
+  window.cancelAnimationFrame = function (id) { cbs.delete(id); };
+  function runFrame() { var list = Array.from(cbs.values()); cbs.clear(); list.forEach(function (cb) { try { cb(vnow); } catch (e) { console.error(e); } }); }
+  function advance() {
+    if (vnow >= targetMs) { frozen = true; runFrame(); return; }
+    vnow = Math.min(targetMs, vnow + STEP);
+    runFrame();
+    setTimeout(advance, 0);
+  }
+  function start() { setTimeout(advance, 0); }
+  if (document.readyState === 'complete') start(); else window.addEventListener('load', start);
+})();
+</script>
+<script>
+/* FallArt 约定：响应 prefers-reduced-motion。
+   系统开启「减弱动效」时：demo 停在代表帧（data-reduced-motion-t，默认 6 秒）并暂停；未开启时不改变 demo 行为。
+   做法与 seek.js 相同：接管 performance.now / requestAnimationFrame，用虚拟时钟从 0 快进到代表帧后冻结。
+   若 URL 带 ?t=<秒>（seek.js 接管），本脚本不介入。 */
+(function () {
+  var q = new URLSearchParams(location.search);
+  if (q.has('t') && (q.get('t') || '').trim() !== '') return;
+  var mq = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+  if (!mq || !mq.matches) return;
+  var attr = document.documentElement.getAttribute('data-reduced-motion-t');
+  var target = parseFloat(attr);
+  if (!isFinite(target) || target < 0) target = 6;
+  var STEP = 1000 / 30, targetMs = target * 1000;
+  var vnow = 0, cbs = new Map(), nextId = 1;
+  performance.now = function () { return vnow; };
+  window.requestAnimationFrame = function (cb) { var id = nextId++; cbs.set(id, cb); return id; };
+  window.cancelAnimationFrame = function (id) { cbs.delete(id); };
+  function runFrame() { var list = Array.from(cbs.values()); cbs.clear(); list.forEach(function (cb) { try { cb(vnow); } catch (e) { console.error(e); } }); }
+  function markPausedUI() {
+    // 统一把播放控件显示成暂停态（各 demo 的控件写法不同，这里按常见约定逐一设置）
+    try {
+      document.body.classList.add('paused');
+      var btns = document.querySelectorAll('#play, #playback, .play-toggle');
+      btns.forEach(function (b) {
+        b.classList.add('paused');
+        b.setAttribute('data-paused', 'true');
+        var zh = /[\u4e00-\u9fff]/.test(b.getAttribute('aria-label') || '');
+        var lab = zh ? '继续播放' : 'Play';
+        b.setAttribute('aria-label', lab); b.title = lab;
+      });
+      document.querySelectorAll('#status, .status, #live-label, #play-label').forEach(function (el) {
+        el.setAttribute('data-paused', '');
+        var leaf = el.children.length ? el.lastElementChild : el;
+        var t = (leaf.textContent || '').trim();
+        if (/^(Playing|Live|PLAYING)$/i.test(t)) leaf.textContent = 'Paused';
+        else if (/^(Pause|PAUSE)$/.test(t)) leaf.textContent = 'Still';
+      });
+    } catch (e) { console.error(e); }
+  }
+  function advance() {
+    if (vnow >= targetMs) { runFrame(); document.documentElement.setAttribute('data-reduced-motion', 'frozen'); markPausedUI(); return; }
+    vnow = Math.min(targetMs, vnow + STEP);
+    runFrame();
+    setTimeout(advance, 0);
+  }
+  function start() { setTimeout(advance, 0); }
+  if (document.readyState === 'complete') start(); else window.addEventListener('load', start);
+})();
+</script>
+</head>
+<body>
+<canvas aria-label="黑色真空中扭结放电的虹彩蛋白链"></canvas>
+<script>
+'use strict';
+const {sin, cos, abs, min, max, floor, PI} = Math;
+const tau = 2 * PI;
+const target = parseFloat(new URLSearchParams(location.search).get('t'));
+const still = Number.isFinite(target) && target >= 0 ? target :
+  matchMedia('(prefers-reduced-motion: reduce)').matches ? 7 : null;
+const canvas = document.querySelector('canvas');
+const ctx = canvas.getContext('2d', {alpha:false});
+const W = canvas.width = still === null ? 540 : 1080;
+const H = canvas.height = W * 16 / 9;
+const frame = ctx.createImageData(W,H);
+const plate = new Float32Array(W*H*3);
+const shift = new Int32Array(W);
+// Reuse a periodic table in the inner fibre loop.
+const wave = Float32Array.from({length:32768}, (_,i)=>sin(tau*i/32768));
+const sine = x => wave[(x*(32768/tau))&32767];
+const peak = x => 1/(1+x*x);
+const fract = x => x-floor(x);
+let seed;
+function random() {
+  seed = (Math.imul(1664525,seed)+1013904223) >>> 0;
+  return seed / 4294967296;
+}
+
+// Thin-film colour indexed by optical path length.
+const stops = [[20,55,255],[19,235,255],[28,255,151],[221,255,112],
+  [255,197,43],[255,64,21],[255,17,113],[188,36,255],[61,25,229],[20,55,255]];
+const spectrum = new Float32Array(3072);
+for(let i=0;i<1024;i++){
+  const f = i*9/1024, k = floor(f);
+  for(let c=0;c<3;c++) spectrum[3*i+c] = stops[k][c]+fract(f)*(stops[k+1][c]-stops[k][c]);
+}
+
+// Project a pleated membrane one cross-section at a time. Where the
+// projection reverses direction, adjacent fibres pile up into a caustic.
+function membrane(a, n, gain, density, first, last) {
+  const side = n%2 ? -1 : 1;
+  const phase = n*2.39;
+  const spread = .12+.15*cos(a+.1);
+  const samples = floor(W*(n<2 ? .88 : .36));
+  const step = 1/samples;
+  const bias = .255+.235*cos(a+2.6)+.095*n;
+  for(let j=first;j<last;j++) {
+    const y = j/H, z = y-.5;
+    const p = 10*z + a + phase + .45*sin(14*y-a);
+    const q = 16*y+phase-2*a+.65*sin(p);
+    const twist = p+.7*sin(q);
+    const mid = .5 + side*(spread + .18*sin(p) + .062*cos(q) + (n>=2 ? .25 : 0))
+      + .25*z*sin(a+1) + .04*sin(21*y+a);
+    const width = (.22+.13*density) * (n<2?1:.52) * (.84+.28*cos(q));
+    if (mid+2.4*width < 0 || mid-2.4*width > 1) continue;
+    // Tie the grain to the membrane even when offscreen rows are culled.
+    seed = Math.imul(j+1931,24593)+n*137;
+    const rib = 52*y + 1.7*sin(7*y+phase+a)+.45*cos(q)-side*.8*sin(a);
+    const light = (.19+.81*peak(2.1*sin(p*.5+phase))) * gain;
+    const tone = bias + .103*sin(p)+.06*cos(q);
+    const edge = .64 + .17*cos(q+.5);
+    const pulse = peak(11*sin(3*p+a));
+    const drift = .003*sin(j*86/H+phase)+.001*sin(j*354/H-a);
+    const sp=sin(p), ct=cos(twist), sq=sin(q), arcMid=.12+.033*sin(3*q)+drift*2;
+    const cell0=floor(rib), energy=sin(47.3*cell0+phase), energyNext=sin(47.3*(cell0+1)+phase);
+    for(let i=0;i<samples;i++) {
+      const u = i*step, v = 2*u-1;
+      const pos = rib+.16*v*v+.13*v*sp;
+      const slit = abs(fract(pos)-.5);
+      const cell = floor(pos);
+      const strength = .62+.38*(cell===cell0 ? energy : cell>cell0 ? energyNext : sine(47.3*cell+phase));
+      const fin = peak(6*slit);
+      const fold = v*ct + .47*sine(4.6*u+q) + .17*sine(9*u-p) + .07*sine(13*u+q+PI/2);
+      const tear = .41*fin*(1-u)*(1-u)*strength;
+      const profile = fold - tear + .018*sine(29*u+q)*sp;
+      const grain = random();
+      const dust = grain>.963;
+      const scatter = dust ? (grain-.963)*6*(random()-.5) : .0017*(grain-.5);
+      const x = floor(W*(mid+side*width*(profile+scatter)+drift));
+      if(x<0 || x>=W) continue;
+      const row = j+shift[x];
+      if(row<0 || row>=H) continue;
+      const ridge = peak((u-edge)*62);
+      const seam = peak((u-.34)*135);
+      const wire = peak((u-.975)*175);
+      const arc = peak((u-arcMid)*290);
+      const filaments = .24+.76*peak(4*sine(161*u+2*sine(27*u)+.8*sq));
+      const ribbing = slit>.445 ? .035 : .38+.69*strength+1.3*peak((slit-.408)*65);
+      const film = (.11+.54*fin+.22*sine(16*u+q))*filaments;
+      const shadow = sine(9*u+q)>.58 ? .07 : 1;
+      let power = light * (ribbing*(shadow*max(0,film)+2.15*ridge+seam*1.27)
+        + 1.25*wire + arc*(.72+5*pulse));
+      if(dust) power = light*(.12+fract(grain*701)*2.2)*ribbing;
+      const k = 3*(floor(1024*(tone+.28*v+.08*sine(10*u+q)+.09*fin+.1*ridge))&1023);
+      const idx = (row*W+x)*3;
+      const white = 40*power*power;
+      plate[idx] += spectrum[k]*power+white;
+      plate[idx+1] += spectrum[k+1]*power+white;
+      plate[idx+2] += spectrum[k+2]*power+white;
+    }
+  }
+}
+
+// Read the exposed plate through a drifting tape head.
+function scan(a,t) {
+  const pixels = frame.data;
+  const burst = peak(5*sin(a-2.43));
+  const line = fract(t*4/18);
+  seed = 1301+floor(t*18);
+  for(let y=0;y<H;y++){
+    const v = y/H;
+    const band = peak(140*(v-line));
+    const dropout = sin(63*v+a*3+sin(13*v))>.95;
+    const rip = burst*(dropout ? .7 : 0)+band;
+    const slip = floor(W*((random()-.5)*(.0012+.014*rip)+.054*rip));
+    const offset = max(1,floor(W*(.0016+.006*rip)));
+    const exposure = (y%4===0 ? .63 : 1)*(.89+.22*random())*(1+.45*rip);
+    for(let x=0;x<W;x++) {
+      const pos = y*W+x, b = (pos+slip)*3;
+      if(x+slip < max(4,offset) || x+slip >= W-offset){
+        pixels.fill(0,4*pos,4*pos+3);
+        pixels[4*pos+3]=255;
+        continue;
+      }
+      const noise = random();
+      const g = exposure*(.61+.78*noise);
+      const speck = noise>.99973 ? 75 : 0;
+      for(let c=0;c<3;c++) {
+        const i = b+c;
+        const signal = .62*plate[i]+.31*plate[i+(c-1)*offset*3]+.07*plate[i-12];
+        pixels[4*pos+c] = 312*signal*g/(signal*g+174)+speck;
+      }
+      pixels[4*pos+3]=255;
+    }
+  }
+  ctx.putImageData(frame,0,0);
+}
+function render(t) {
+  t %= 18;
+  const a = tau*t/18;
+  const density = .5-.5*cos(a+.65);
+  plate.fill(0);
+  for(let x=0;x<W;x++){
+    const u=x/W-.5;
+    shift[x]=Math.round(H*(.25*u*sin(a+.4)+.048*sin(7*u+a)+.012*sin(13*u-a)));
+  }
+  const first = -max(...shift), last = H-min(...shift);
+  membrane(a,0,1.35,density,first,last);
+  membrane(a,1,.3+1.18*density,density,first,last);
+  membrane(a,2,.75*density,density,first,last);
+  membrane(a,3,.57*density,density,first,last);
+  scan(a,t);
+}
+if(still!==null) render(still);
+else {
+  const start = performance.now();
+  function play(now) {
+    render((now-start)/1000);
+    requestAnimationFrame(play);
+  }
+  requestAnimationFrame(play);
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,316 @@
+<!doctype html>
+<html lang="zh-CN" data-reduced-motion-t="2">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FA-140 · 山脊之间</title>
+<style>
+  body {margin:0; display:grid; place-items:center; height:100dvh; background:#edece7}
+  canvas {width:min(100vw,56.25dvh); height:auto; display:block}
+</style>
+<script>
+/* FallArt 约定：URL 参数 ?t=<秒> 跳到该时间点并暂停；?t= 不带值或没有该参数时正常播放。
+   做法：接管 performance.now 与 requestAnimationFrame，用虚拟时钟从 0 快进到 t（不改 demo 自身逻辑）。 */
+(function () {
+  var q = new URLSearchParams(location.search);
+  if (!q.has('t')) return;
+  var raw = (q.get('t') || '').trim();
+  if (raw === '') return;
+  var target = parseFloat(raw);
+  if (!isFinite(target) || target < 0) return;
+  var STEP = 1000 / 30, targetMs = target * 1000;
+  var vnow = 0, frozen = false, cbs = new Map(), nextId = 1;
+  var nativeRAF = window.requestAnimationFrame.bind(window);
+  performance.now = function () { return vnow; };
+  if (window.Date) { var base = Date.now(); Date.now = function () { return base + vnow; }; }
+  window.requestAnimationFrame = function (cb) { var id = nextId++; cbs.set(id, cb); return id; };
+  window.cancelAnimationFrame = function (id) { cbs.delete(id); };
+  function runFrame() { var list = Array.from(cbs.values()); cbs.clear(); list.forEach(function (cb) { try { cb(vnow); } catch (e) { console.error(e); } }); }
+  function advance() {
+    if (vnow >= targetMs) { frozen = true; runFrame(); return; }
+    vnow = Math.min(targetMs, vnow + STEP);
+    runFrame();
+    setTimeout(advance, 0);
+  }
+  function start() { setTimeout(advance, 0); }
+  if (document.readyState === 'complete') start(); else window.addEventListener('load', start);
+})();
+</script>
+<script>
+/* FallArt 约定：响应 prefers-reduced-motion。
+   系统开启「减弱动效」时：demo 停在代表帧（data-reduced-motion-t，默认 6 秒）并暂停；未开启时不改变 demo 行为。
+   做法与 seek.js 相同：接管 performance.now / requestAnimationFrame，用虚拟时钟从 0 快进到代表帧后冻结。
+   若 URL 带 ?t=<秒>（seek.js 接管），本脚本不介入。 */
+(function () {
+  var q = new URLSearchParams(location.search);
+  if (q.has('t') && (q.get('t') || '').trim() !== '') return;
+  var mq = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+  if (!mq || !mq.matches) return;
+  var attr = document.documentElement.getAttribute('data-reduced-motion-t');
+  var target = parseFloat(attr);
+  if (!isFinite(target) || target < 0) target = 6;
+  var STEP = 1000 / 30, targetMs = target * 1000;
+  var vnow = 0, cbs = new Map(), nextId = 1;
+  performance.now = function () { return vnow; };
+  window.requestAnimationFrame = function (cb) { var id = nextId++; cbs.set(id, cb); return id; };
+  window.cancelAnimationFrame = function (id) { cbs.delete(id); };
+  function runFrame() { var list = Array.from(cbs.values()); cbs.clear(); list.forEach(function (cb) { try { cb(vnow); } catch (e) { console.error(e); } }); }
+  function markPausedUI() {
+    // 统一把播放控件显示成暂停态（各 demo 的控件写法不同，这里按常见约定逐一设置）
+    try {
+      document.body.classList.add('paused');
+      var btns = document.querySelectorAll('#play, #playback, .play-toggle');
+      btns.forEach(function (b) {
+        b.classList.add('paused');
+        b.setAttribute('data-paused', 'true');
+        var zh = /[\u4e00-\u9fff]/.test(b.getAttribute('aria-label') || '');
+        var lab = zh ? '继续播放' : 'Play';
+        b.setAttribute('aria-label', lab); b.title = lab;
+      });
+      document.querySelectorAll('#status, .status, #live-label, #play-label').forEach(function (el) {
+        el.setAttribute('data-paused', '');
+        var leaf = el.children.length ? el.lastElementChild : el;
+        var t = (leaf.textContent || '').trim();
+        if (/^(Playing|Live|PLAYING)$/i.test(t)) leaf.textContent = 'Paused';
+        else if (/^(Pause|PAUSE)$/.test(t)) leaf.textContent = 'Still';
+      });
+    } catch (e) { console.error(e); }
+  }
+  function advance() {
+    if (vnow >= targetMs) { runFrame(); document.documentElement.setAttribute('data-reduced-motion', 'frozen'); markPausedUI(); return; }
+    vnow = Math.min(targetMs, vnow + STEP);
+    runFrame();
+    setTimeout(advance, 0);
+  }
+  function start() { setTimeout(advance, 0); }
+  if (document.readyState === 'complete') start(); else window.addEventListener('load', start);
+})();
+</script>
+<canvas width="1080" height="1920" role="img" aria-label="象牙白纸切成一列窄带，折成起伏的屋脊，又倏然铺平。"></canvas>
+<script>
+(() => {
+  'use strict'
+  const canvas = document.querySelector('canvas')
+  const g = canvas.getContext('2d', {alpha:false})
+  const {width:W, height:H} = canvas
+  const {sin, cos, sqrt, PI} = Math
+  const clamp = x => Math.max(0, Math.min(1, x))
+  const ease = x => clamp(x)**2 * (3 - 2*clamp(x))
+  const count = 25, pitch = 61, half = 344
+  const yaw = -.165, elevation = .92
+  const dx = 1.27, dy = .86 // displacement of the shadow per unit of height
+  const project = ([x,y,z]) => [
+    531 + x*cos(yaw) - y*sin(yaw),
+    1002 + (x*sin(yaw) + y*cos(yaw))*sin(elevation) - z*cos(elevation)
+  ]
+  function shape(points) {
+    g.beginPath()
+    for (const p of points) g.lineTo(...project(p))
+    g.closePath()
+  }
+  function face(points, color) {
+    shape(points)
+    g.fillStyle = color
+    g.fill()
+  }
+  function line(a,b,color,width) {
+    g.beginPath()
+    g.moveTo(...project(a))
+    g.lineTo(...project(b))
+    g.strokeStyle = color
+    g.lineWidth = width
+    g.stroke()
+  }
+  function ramp(a,b,stops) {
+    const paint = g.createLinearGradient(...project(a),...project(b))
+    for (const [offset,color] of stops) paint.addColorStop(offset,color)
+    return paint
+  }
+
+  // Fixed cotton grain: fine tooth, shallow mottling and sparse fibres.
+  function makeGrain() {
+    const c = document.createElement('canvas')
+    c.width = W
+    c.height = H
+    const ctx = c.getContext('2d')
+    let state = 29
+    const rand = () => ((state = Math.imul(state,1664525)+1013904223)>>>0)/4294967296
+    const pixels = ctx.createImageData(W,H)
+    const noise = new Float32Array(W*H)
+    for (let i=0;i<noise.length;i++) noise[i] = rand()-.5
+    for (let i=0;i<noise.length;i++) {
+      const v = 128 + 180*noise[i]+65*(noise[i+1]||0)+53*(noise[i+W]||0)
+        + 40*noise[Math.floor(i/W/4)*W+Math.floor(i%W/4)]
+      pixels.data.fill(v,4*i,4*i+3)
+      pixels.data[4*i+3] = 255
+    }
+    ctx.putImageData(pixels,0,0)
+    for(let i=0;i<46000;i++) {
+      const x=rand()*W,y=rand()*H,a=PI*rand(),len=2+rand()*6
+      ctx.beginPath()
+      ctx.moveTo(x,y)
+      ctx.quadraticCurveTo(x+.5*len*cos(a),y+.5*len*sin(a)+1,x+len*cos(a),y+len*sin(a))
+      ctx.strokeStyle = i%2 ? '#ffffff99' : '#160f0a77'
+      ctx.lineWidth = .45+rand()*.65
+      ctx.stroke()
+    }
+    return c
+  }
+  const grain = makeGrain()
+
+  function strip(i,t) {
+    const u = i/(count-1), y = pitch*(i-count/2)
+    const rise = ease((t-.34-u*.24)/.54) * (1-ease((t-5.49)/.23))
+    const wave = 2*PI*(u*1.12-.50*(t-2))
+    const breath = .5+.5*cos(wave+.45)
+    const crease = 42*sin(2*PI*(u-.15))
+    const fan = ease((t-3.05)/.65)*(1-ease((t-5.05)/.44))
+    const pulse = .5+.5*cos(PI*(2*u-1)+3*(t-4.25))
+    const pleat = i%2 ? .09+.37*pulse : .70+.29*pulse
+    const z = (half-Math.abs(crease))*rise*((.16+.82*breath)*(1-fan)+fan*pleat)
+    const x = crease + rise*(1-fan)*46*sin(wave-1.18)
+    // Unfolded lengths on the two sides of the score never change.
+    const left = x-sqrt((half+crease)**2-z*z)
+    const right = x+sqrt((half-crease)**2-z*z)
+    const y1=y+pitch-.85
+    const ridge=[x,y,z], end=[x,y1,z]
+    const faces = [left,right].map((foot,k) => {
+      const edge=[foot,y,0], tip=[foot,y1,0]
+      return {i,k,foot,edge,tip,ridge,end,points:[edge,ridge,end,tip],slope:z/(x-foot)}
+    })
+    return {faces,y,left,right,z}
+  }
+
+  // Clip a casting polygon at the receiving plane before projecting each
+  // vertex onto it. The canvas clip then limits the shadow to the strip.
+  function shadow(caster,receiver) {
+    const {foot,slope} = receiver
+    const time = ([x,y,z]) => (z-slope*(x-foot))/(1+dx*slope)
+    const poly = []
+    let a = caster.points[3], ta = time(a)
+    for(const b of caster.points) {
+      const tb = time(b)
+      if ((ta>0)!==(tb>0)) poly.push(a.map((v,j)=>v+(b[j]-v)*ta/(ta-tb)))
+      if (tb>0) poly.push([b[0]+dx*tb,b[1]+dy*tb,b[2]-tb])
+      a=b
+      ta=tb
+    }
+    return poly
+  }
+
+  function floor(rows) {
+    const light = g.createRadialGradient(120,510,45,120,510,1610)
+    light.addColorStop(0,'#f6f5f1')
+    light.addColorStop(.62,'#eae9e5')
+    light.addColorStop(1,'#dadad6')
+    g.fillStyle=light
+    g.fillRect(0,0,W,H)
+    const shadowInk = ramp([-half,0,0],[half+300,0,0],
+      [[0,'#282b31'],[.39,'#3d4047'],[.72,'#63656b'],[1,'#a6a6a2']])
+    for (const {faces,z} of rows) {
+      if(z<.1) continue
+      for(const {points} of faces)
+        face(points.map(([x,y,z])=>[x+dx*z,y+dy*z,0]),shadowInk)
+    }
+    for (const {faces,z,left,right,y} of rows) {
+      if(z<.1) continue
+      const a=[left,y,0], b=[right,y,0]
+      const darkness = .82*clamp(z/90)
+      g.globalAlpha = darkness
+      face([a,b,faces[1].tip,faces[0].tip],ramp(a,b,
+        [[0,'#10131a'],[.14,'#21242a'],[.62,'#393b42'],[1,'#15171c']]))
+      g.globalAlpha=1
+      for (const {edge,tip,foot} of faces) {
+        const a=[foot-1.6,y,0], b=[foot+15,y,0]
+        face([a,b,[b[0],tip[1],0],[a[0],tip[1],0]],ramp(a,b,
+          [[0,'#14141a00'],[.10,'#14141ac0'],[1,'#14141a00']]))
+        line(edge,tip,'#25262ac0',1.5)
+      }
+    }
+  }
+
+  function panel(f,rows) {
+    const {points,edge,tip,ridge,end,slope,i,k} = f
+    const incidence = (1+dx*slope)/sqrt(1+slope*slope)
+    const tone = 1-clamp(incidence)
+    const paper = ramp(tip,end,[[0,'#eae7df'],[.35,'#fefcf5'],[1,'#fffffd']])
+    face(points,paper)
+    g.save()
+    shape(points)
+    g.clip()
+    if(tone>0) {
+      g.globalAlpha=tone
+      face(points,ramp(tip,end,[[0,'#282c32'],[.22,'#50555e'],[1,'#a2a6ac']]))
+      g.globalAlpha=1
+    }
+    if(incidence>.02) {
+      const shade=ramp(tip,end,[[0,'#24272d'],[.35,'#686b71'],[1,'#b6b6b5']])
+      for(let j=i-1;j>=0;j--) {
+        if((i-j-1)*pitch>dy*rows[j].z) continue
+        for(const caster of rows[j].faces) {
+          const polygon=shadow(caster,f)
+          if(polygon.length>=3) face(polygon,shade)
+        }
+      }
+    }
+    // Light falls off at the back lip where the next slat occludes the sky.
+    const [x,y]=project(edge), [rx,ry]=project(ridge), [tx,ty]=project(tip)
+    const nx=y-ry, ny=rx-x
+    const w=((tx-x)*nx+(ty-y)*ny)/(nx*nx+ny*ny)
+    const rim = g.createLinearGradient(x,y,x+nx*w,y+ny*w)
+    rim.addColorStop(0,'#312d291e')
+    rim.addColorStop(.14,'#312d290c')
+    rim.addColorStop(.85,'#312d2900')
+    rim.addColorStop(1,'#ffffff15')
+    face(points,rim)
+    g.restore()
+    const lower=p=>[p[0],p[1],p[2]-3]
+    face([tip,end,lower(end),lower(tip)],k?'#e7e6dd':'#807f7b')
+    line(tip,end,k?'#fffef5':'#ffffff',1.6)
+    line(ridge,end,'#fffffb',1.4)
+  }
+
+  function draw(t) {
+    const rows=Array.from({length:count},(_,i)=>strip(i,t))
+    floor(rows)
+    if(rows.every(row=>row.z===0)) {
+      const h=count*pitch/2
+      const sheet=[[-half,-h,0],[half,-h,0],[half,h,0],[-half,h,0]]
+      g.save()
+      g.shadowOffsetX=3
+      g.shadowOffsetY=4
+      g.shadowBlur=5
+      g.shadowColor='#28272699'
+      face(sheet,ramp(sheet[0],sheet[2],[[0,'#fffffc'],[1,'#f4f1e9']]))
+      g.restore()
+      for(let i=0;i<=count;i++) {
+        const y=(i-count/2)*pitch
+        line([-half,y,0],[half,y,0],'#8f8b84',1)
+        line([-half,y+1.8,0],[half,y+1.8,0],'white',1.4)
+      }
+      for(const x of [-half,half])
+        line([x,-count*pitch/2,0],[x,count*pitch/2,0],'#93908b',1.2)
+    } else {
+      for(const row of rows) for(const f of row.faces) panel(f,rows)
+    }
+    g.globalAlpha=.056
+    g.drawImage(grain,0,0)
+    g.globalAlpha=1
+  }
+  const start = performance.now()
+  const requested = parseFloat(new URLSearchParams(location.search).get('t'))
+  const still = matchMedia('(prefers-reduced-motion: reduce)').matches
+  const target = Number.isFinite(requested) ? requested : still ? +document.documentElement.dataset.reducedMotionT : 0
+  let last=-1
+  function tick() {
+    const elapsed = (performance.now()-start)/1000
+    const frame = Math.floor(elapsed*12+1e-6)%72
+    if(frame!==last && (last<0 || elapsed>=target)) {
+      draw(frame/12)
+      last=frame
+    }
+    requestAnimationFrame(tick)
+  }
+  tick()
+})()
+</script>
+</html>

@@ -1,0 +1,353 @@
+<!doctype html>
+<html lang="zh-CN" data-reduced-motion-t="5">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>FA-138 · 折声殿</title>
+<style>
+  body { margin: 0; height: 100dvh; display: grid; place-items: center; background: #000 }
+  canvas { width: min(100vw, 56.25dvh); height: auto; display: block }
+</style>
+<script>
+/* FallArt 约定：URL 参数 ?t=<秒> 跳到该时间点并暂停；?t= 不带值或没有该参数时正常播放。
+   做法：接管 performance.now 与 requestAnimationFrame，用虚拟时钟从 0 快进到 t（不改 demo 自身逻辑）。 */
+(function () {
+  var q = new URLSearchParams(location.search);
+  if (!q.has('t')) return;
+  var raw = (q.get('t') || '').trim();
+  if (raw === '') return;
+  var target = parseFloat(raw);
+  if (!isFinite(target) || target < 0) return;
+  var STEP = 1000 / 30, targetMs = target * 1000;
+  var vnow = 0, frozen = false, cbs = new Map(), nextId = 1;
+  var nativeRAF = window.requestAnimationFrame.bind(window);
+  performance.now = function () { return vnow; };
+  if (window.Date) { var base = Date.now(); Date.now = function () { return base + vnow; }; }
+  window.requestAnimationFrame = function (cb) { var id = nextId++; cbs.set(id, cb); return id; };
+  window.cancelAnimationFrame = function (id) { cbs.delete(id); };
+  function runFrame() { var list = Array.from(cbs.values()); cbs.clear(); list.forEach(function (cb) { try { cb(vnow); } catch (e) { console.error(e); } }); }
+  function advance() {
+    if (vnow >= targetMs) { frozen = true; runFrame(); return; }
+    vnow = Math.min(targetMs, vnow + STEP);
+    runFrame();
+    setTimeout(advance, 0);
+  }
+  function start() { setTimeout(advance, 0); }
+  if (document.readyState === 'complete') start(); else window.addEventListener('load', start);
+})();
+</script>
+<script>
+/* FallArt 约定：响应 prefers-reduced-motion。
+   系统开启「减弱动效」时：demo 停在代表帧（data-reduced-motion-t，默认 6 秒）并暂停；未开启时不改变 demo 行为。
+   做法与 seek.js 相同：接管 performance.now / requestAnimationFrame，用虚拟时钟从 0 快进到代表帧后冻结。
+   若 URL 带 ?t=<秒>（seek.js 接管），本脚本不介入。 */
+(function () {
+  var q = new URLSearchParams(location.search);
+  if (q.has('t') && (q.get('t') || '').trim() !== '') return;
+  var mq = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+  if (!mq || !mq.matches) return;
+  var attr = document.documentElement.getAttribute('data-reduced-motion-t');
+  var target = parseFloat(attr);
+  if (!isFinite(target) || target < 0) target = 6;
+  var STEP = 1000 / 30, targetMs = target * 1000;
+  var vnow = 0, cbs = new Map(), nextId = 1;
+  performance.now = function () { return vnow; };
+  window.requestAnimationFrame = function (cb) { var id = nextId++; cbs.set(id, cb); return id; };
+  window.cancelAnimationFrame = function (id) { cbs.delete(id); };
+  function runFrame() { var list = Array.from(cbs.values()); cbs.clear(); list.forEach(function (cb) { try { cb(vnow); } catch (e) { console.error(e); } }); }
+  function markPausedUI() {
+    // 统一把播放控件显示成暂停态（各 demo 的控件写法不同，这里按常见约定逐一设置）
+    try {
+      document.body.classList.add('paused');
+      var btns = document.querySelectorAll('#play, #playback, .play-toggle');
+      btns.forEach(function (b) {
+        b.classList.add('paused');
+        b.setAttribute('data-paused', 'true');
+        var zh = /[\u4e00-\u9fff]/.test(b.getAttribute('aria-label') || '');
+        var lab = zh ? '继续播放' : 'Play';
+        b.setAttribute('aria-label', lab); b.title = lab;
+      });
+      document.querySelectorAll('#status, .status, #live-label, #play-label').forEach(function (el) {
+        el.setAttribute('data-paused', '');
+        var leaf = el.children.length ? el.lastElementChild : el;
+        var t = (leaf.textContent || '').trim();
+        if (/^(Playing|Live|PLAYING)$/i.test(t)) leaf.textContent = 'Paused';
+        else if (/^(Pause|PAUSE)$/.test(t)) leaf.textContent = 'Still';
+      });
+    } catch (e) { console.error(e); }
+  }
+  function advance() {
+    if (vnow >= targetMs) { runFrame(); document.documentElement.setAttribute('data-reduced-motion', 'frozen'); markPausedUI(); return; }
+    vnow = Math.min(targetMs, vnow + STEP);
+    runFrame();
+    setTimeout(advance, 0);
+  }
+  function start() { setTimeout(advance, 0); }
+  if (document.readyState === 'complete') start(); else window.addEventListener('load', start);
+})();
+</script>
+<canvas width="1080" height="1920" role="img" aria-label="一枚朱红晶体悬于钛银色的尖拱、折面穹顶与晶格之间。"></canvas>
+<script>
+(() => {
+  'use strict';
+  const ctx = document.querySelector('canvas').getContext('2d', {alpha: false});
+  const {sin, cos, PI, abs, floor} = Math;
+  const tau = PI * 2;
+  const black = '#000', white = '#fff', ice = '#dce6ef', steel = '#8995a1';
+  const iron = '#39414a', coal = '#11151a';
+  ctx.translate(540, 960);
+
+  // Each virtual band contains a pair of close partials. Measure power
+  // in quadrature to retain their beating without sampling treble at frame rate.
+  function power(hz, phase, offset) {
+    const a = 15 * hz * phase;
+    const b = a + phase + offset;
+    return (cos(a) + cos(b)) ** 2 + (sin(a) + sin(b)) ** 2;
+  }
+
+  function signal(t) {
+    const phase = tau * (t % 15) / 15;
+    const slow = sin(3 * phase) + .23 * sin(9 * phase);
+    const carrier = 6 * phase + .64 * slow;
+    const pressure = .56 * sin(carrier) + .29 * sin(2 * carrier) + .15 * sin(5 * carrier);
+    const beat = (.5 + .5 * cos(30 * phase)) ** 6;
+    const bands = [60, 120, 180].map((hz, i) => power(hz, phase, .12 * pressure - i * tau / 3));
+    return {mode: bands.indexOf(Math.max(...bands)), slow, pressure, beat, phase};
+  }
+
+  const mix = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+  function path(points, fill, stroke, width = 1.5) {
+    ctx.beginPath();
+    ctx.moveTo(...points[0]);
+    for (let i = 1; i < points.length; ++i) ctx.lineTo(...points[i]);
+    if (fill) {
+      ctx.closePath();
+      ctx.fillStyle = fill;
+      ctx.fill();
+    }
+    if (stroke) {
+      ctx.lineWidth = width;
+      ctx.strokeStyle = stroke;
+      ctx.stroke();
+    }
+  }
+  const edge = (a, b, tone = white, w) => path([a, b], null, tone, w);
+  function ribs(a, b, c, d, count, tone = white, w = 1.4) {
+    ctx.beginPath();
+    for (let i = 1; i < count; ++i) {
+      const t = i / count;
+      ctx.moveTo(...mix(a, b, t));
+      ctx.lineTo(...mix(c, d, t));
+    }
+    ctx.lineWidth = w;
+    ctx.strokeStyle = tone;
+    ctx.stroke();
+  }
+  function wire(points) {
+    path(points, null, steel, 1.25);
+    ctx.fillStyle = white;
+    for (const p of points) {
+      ctx.beginPath();
+      ctx.arc(...p, 3.2, 0, tau);
+      ctx.fill();
+    }
+  }
+  function mirror(draw) {
+    ctx.save();
+    draw();
+    ctx.scale(-1, 1);
+    draw();
+    ctx.restore();
+  }
+
+  // Project a pointed section down the nave. The third Chebyshev polynomial
+  // shifts the bend in each rib while keeping both spring lines registered.
+  function nave({slow, pressure, beat, phase}) {
+    mirror(() => {
+      const depth = 38;
+      const rings = [];
+      for (let i = 0; i <= depth; ++i) {
+        const s = (i + 1.7 + .72 * slow) / depth;
+        const r = 79 + 644 * s ** 2;
+        const x = cos(2 * PI * s - 3 * phase);
+        const bend = 4 * x ** 3 - 3 * x;
+        const span = r * (.68 + .13 * x);
+        const height = r * (1.72 + .23 * pressure);
+        const knee = r * (.92 + .07 * bend + .06 * beat);
+        rings.push([[0, -height * 1.31], [span, -height * .66], [knee, -height * .32],
+          [r, r * .49], [r * .69, r * .76], [0, r * 1.46]]);
+      }
+      for (let i = 1; i <= depth; ++i) {
+        const a = rings[i - 1], b = rings[i];
+        const k = i % 6;
+        for (let j = 0; j < 5; ++j) {
+          const p = a[j], q = a[j + 1], r = b[j + 1], s = b[j];
+          const lit = (j + k) % 6;
+          path([p, q, r, s], lit === 0 ? white : lit === 1 ? iron : black);
+          if (lit === 0 || lit === 5) path([p, r, s], lit === 0 ? black : ice);
+          if (k === 2 || k === 3) ribs(p, q, s, r, 6 + i, steel, 1.2);
+          edge(p, s, ice);
+        }
+        path(b, null, k === 0 ? steel : white, k === 1 ? 3 : 1.6);
+      }
+      const floorPoint = [0, 111];
+      for (let i = 1; i <= 47; i++) {
+        const x = 690 * (i / 47) ** 1.6;
+        edge(floorPoint, [x, 1050], i % 6 ? iron : white);
+      }
+      wire([rings[30][2], rings[23][1], rings[13][2], rings[20][3], rings[8][4], floorPoint]);
+    });
+  }
+
+  // Iterate z -> z² + c on a quarter circle. The folded real and imaginary
+  // parts set the crests and the twist of a family of ruled surfaces.
+  function vault({slow, pressure, beat, phase}) {
+    const count = 12, steps = 29;
+    const quarter = PI / 2;
+    const hole = 112 + 25 * pressure + 14 * beat;
+    function shell(a) {
+      let x = .76 * cos(a), y = .76 * sin(a);
+      for (let j = 0; j < 3; j++) {
+        [x, y] = [x * x - y * y + .18 * slow, 2 * x * y + .14 * pressure];
+      }
+      const fold = .21 * cos(6 * a + 3 * phase) + .32 * x;
+      const height = 1.43 + .14 * cos(2 * a);
+      const point = (r, angle) => [r * sin(angle), -height * r * cos(angle)];
+      const twist = sin(2 * a) * (.32 + .1 * pressure + .18 * y);
+      return [
+        point(hole * (1 + fold * .6), a),
+        point(248 + 84 * fold, a + twist),
+        point(380 + 204 * fold + 27 * beat, a - twist * .46),
+        point(431 + 64 * fold + 43 * cos(24 * a), a + twist * .23)
+      ];
+    }
+
+    const quadrant = () => {
+      const ridges = Array.from({length: count + 1}, (_, i) => shell(quarter * i / count));
+      for (let i = 0; i < count; i++) {
+        const [a, b, c, d] = ridges[i], [e, f, g, h] = ridges[i + 1];
+        const light = i % 3 === 0;
+        const seam = mix(b, f, .32 + pressure * .21);
+        path([c, d, h, g], light ? white : coal, white);
+        path([c, h, g], black, steel);
+        ribs(c, d, g, d, 12, light ? black : ice);
+        path([b, c, g, f], black, ice);
+        path([b, c, seam], light ? white : iron);
+        ribs(c, g, b, seam, steps, light ? steel : white, 1.35);
+        ribs(c, g, seam, f, steps - 3, i % 2 ? iron : ice, 1.2);
+        const blade = mix(c, g, .5 + .34 * cos(i * quarter + 3 * phase));
+        path([seam, blade, g], i % 2 ? black : white);
+        edge(blade, seam, i % 2 ? ice : black);
+        path([a, b, f, e], light ? coal : black, ice);
+        path([a, seam, e], i % 2 ? white : steel);
+        ribs(a, e, b, f, 13, i % 2 ? black : white);
+        edge(a, b);
+        edge(c, seam);
+      }
+      const truss = [];
+      for (let i = 0; i <= count; ++i) {
+        const p = ridges[i][3];
+        const r = 1.05 + .055 * cos(i * quarter + 3 * phase);
+        truss.push([p[0] * r, p[1] * (r + .08)]);
+      }
+      for (let i = 2; i <= count; i += 2) {
+        path([truss[i - 2], ridges[i - 1][2], truss[i], truss[i - 2]], null, iron, 1.25);
+      }
+      wire(truss);
+    };
+    mirror(() => {
+      quadrant();
+      ctx.scale(1, -1);
+      quadrant();
+      ctx.scale(1, -1);
+    });
+  }
+
+  // An orthographic crystal lattice. A quantized standing wave separates
+  // successive shells, leaving a narrow central fissure.
+  function lattice({slow, pressure, phase, beat}) {
+    const radius = 5;
+    const pitch = 45 + 2 * pressure;
+    const side = 42;
+    const slope = .51 + .074 * slow;
+    const layer = () => {
+      for (let k = -radius * 2; k <= radius * 2; k++) {
+        for (let u = -radius; u <= radius; u++) {
+          const v = k - u;
+          if (abs(v) > radius) continue;
+          const d = (u * u + v * v) / 50;
+          const wave = cos(7 * d - 6 * phase) * cos((u - v) * PI / 5);
+          const level = floor(3.5 + 3 * wave + pressure);
+          const x = (u - v) * pitch;
+          const y = k * pitch * slope - 391 - level * 12;
+          const long = 50 + level * 24 + 42 * beat * (1 - d);
+          const left = [x - side, y], right = [x + side, y];
+          const front = [x, y + side * slope], back = [x, y - side * slope];
+          const top = [x, y - long], tip = [x, y + 41 + 36 * d];
+          path([left, back, right, front], iron);
+          path([left, right, tip], black, steel);
+          path([front, right, tip], ice);
+          path([left, top, front], level % 3 ? white : steel, ice);
+          path([right, top, front], black, ice);
+          path([top, mix(right, front, .27), right], level % 2 ? iron : white);
+          if (level % 2) ribs(left, front, mix(top, left, .28), top, 9, black);
+          if (level % 3) ribs(front, right, top, top, 8, steel);
+        }
+      }
+      mirror(() => {
+        const anchors = [[0, -125]];
+        for (let i = 1; i <= radius; ++i) {
+          const x = 2 * pitch * i;
+          const arch = .5 + .5 * cos(i * PI / 2 + phase * 6);
+          const y = -130 - x * slope + 92 * arch;
+          const pin = [x, y];
+          const link = [x - pitch * .6, y + 110 * sin(i * PI / radius)];
+          path([anchors.at(-1), pin, [x, y - 150], link], null, iron, 1.4);
+          anchors.push(pin, link);
+        }
+        wire(anchors);
+      });
+    };
+    layer();
+    ctx.scale(1, -1);
+    layer();
+    ctx.scale(1, -1);
+  }
+
+  function crystal({pressure, slow, beat}) {
+    const r = 43 + 6 * pressure + 5 * beat;
+    const a = [0, -1.95 * r], b = [r, 0], c = [0, 1.95 * r], d = [-r, 0];
+    const p = [r * slow * .49, r * .31];
+    path([a, b, c, d], '#ff310d');
+    path([a, d, p], '#ff5631');
+    path([c, d, p], '#bd1000');
+    path([b, p, c], '#ec1700');
+    edge(a, p, '#ff977a');
+  }
+
+  function draw(t) {
+    ctx.fillStyle = black;
+    ctx.fillRect(-540, -960, 1080, 1920);
+    const s = signal(t);
+    [nave, vault, lattice][s.mode](s);
+    crystal(s);
+  }
+
+  // A frame is a pure function of time. Skip redundant intermediate paints
+  // while the shared virtual clock advances to a still.
+  const raw = (new URLSearchParams(location.search).get('t') || '').trim();
+  const target = raw ? parseFloat(raw) :
+    matchMedia('(prefers-reduced-motion: reduce)').matches ?
+      Number(document.documentElement.dataset.reducedMotionT) : NaN;
+  if (Number.isFinite(target) && target >= 0) {
+    draw(target);
+  } else {
+    const start = performance.now();
+    function frame() {
+      draw((performance.now() - start) / 1000);
+      requestAnimationFrame(frame);
+    }
+    frame();
+  }
+})();
+</script>
+</html>

@@ -1,0 +1,413 @@
+<!doctype html>
+<html lang="zh-CN" data-reduced-motion-t="0.8">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FA-132 · Pulse Hands</title>
+<style>
+  body { margin:0; background:#030305; display:grid; place-items:center; height:100dvh }
+  canvas { display:block; width:min(100vw,56.25dvh); height:auto; touch-action:none }
+</style>
+<script>
+/* FallArt 约定：URL 参数 ?t=<秒> 跳到该时间点并暂停；?t= 不带值或没有该参数时正常播放。
+   做法：接管 performance.now 与 requestAnimationFrame，用虚拟时钟从 0 快进到 t（不改 demo 自身逻辑）。 */
+(function () {
+  var q = new URLSearchParams(location.search);
+  if (!q.has('t')) return;
+  var raw = (q.get('t') || '').trim();
+  if (raw === '') return;
+  var target = parseFloat(raw);
+  if (!isFinite(target) || target < 0) return;
+  var STEP = 1000 / 30, targetMs = target * 1000;
+  var vnow = 0, frozen = false, cbs = new Map(), nextId = 1;
+  var nativeRAF = window.requestAnimationFrame.bind(window);
+  performance.now = function () { return vnow; };
+  if (window.Date) { var base = Date.now(); Date.now = function () { return base + vnow; }; }
+  window.requestAnimationFrame = function (cb) { var id = nextId++; cbs.set(id, cb); return id; };
+  window.cancelAnimationFrame = function (id) { cbs.delete(id); };
+  function runFrame() { var list = Array.from(cbs.values()); cbs.clear(); list.forEach(function (cb) { try { cb(vnow); } catch (e) { console.error(e); } }); }
+  function advance() {
+    if (vnow >= targetMs) { frozen = true; runFrame(); return; }
+    vnow = Math.min(targetMs, vnow + STEP);
+    runFrame();
+    setTimeout(advance, 0);
+  }
+  function start() { setTimeout(advance, 0); }
+  if (document.readyState === 'complete') start(); else window.addEventListener('load', start);
+})();
+</script>
+<script>
+/* FallArt 约定：响应 prefers-reduced-motion。
+   系统开启「减弱动效」时：demo 停在代表帧（data-reduced-motion-t，默认 6 秒）并暂停；未开启时不改变 demo 行为。
+   做法与 seek.js 相同：接管 performance.now / requestAnimationFrame，用虚拟时钟从 0 快进到代表帧后冻结。
+   若 URL 带 ?t=<秒>（seek.js 接管），本脚本不介入。 */
+(function () {
+  var q = new URLSearchParams(location.search);
+  if (q.has('t') && (q.get('t') || '').trim() !== '') return;
+  var mq = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+  if (!mq || !mq.matches) return;
+  var attr = document.documentElement.getAttribute('data-reduced-motion-t');
+  var target = parseFloat(attr);
+  if (!isFinite(target) || target < 0) target = 6;
+  var STEP = 1000 / 30, targetMs = target * 1000;
+  var vnow = 0, cbs = new Map(), nextId = 1;
+  performance.now = function () { return vnow; };
+  window.requestAnimationFrame = function (cb) { var id = nextId++; cbs.set(id, cb); return id; };
+  window.cancelAnimationFrame = function (id) { cbs.delete(id); };
+  function runFrame() { var list = Array.from(cbs.values()); cbs.clear(); list.forEach(function (cb) { try { cb(vnow); } catch (e) { console.error(e); } }); }
+  function markPausedUI() {
+    // 统一把播放控件显示成暂停态（各 demo 的控件写法不同，这里按常见约定逐一设置）
+    try {
+      document.body.classList.add('paused');
+      var btns = document.querySelectorAll('#play, #playback, .play-toggle');
+      btns.forEach(function (b) {
+        b.classList.add('paused');
+        b.setAttribute('data-paused', 'true');
+        var zh = /[\u4e00-\u9fff]/.test(b.getAttribute('aria-label') || '');
+        var lab = zh ? '继续播放' : 'Play';
+        b.setAttribute('aria-label', lab); b.title = lab;
+      });
+      document.querySelectorAll('#status, .status, #live-label, #play-label').forEach(function (el) {
+        el.setAttribute('data-paused', '');
+        var leaf = el.children.length ? el.lastElementChild : el;
+        var t = (leaf.textContent || '').trim();
+        if (/^(Playing|Live|PLAYING)$/i.test(t)) leaf.textContent = 'Paused';
+        else if (/^(Pause|PAUSE)$/.test(t)) leaf.textContent = 'Still';
+      });
+    } catch (e) { console.error(e); }
+  }
+  function advance() {
+    if (vnow >= targetMs) { runFrame(); document.documentElement.setAttribute('data-reduced-motion', 'frozen'); markPausedUI(); return; }
+    vnow = Math.min(targetMs, vnow + STEP);
+    runFrame();
+    setTimeout(advance, 0);
+  }
+  function start() { setTimeout(advance, 0); }
+  if (document.readyState === 'complete') start(); else window.addEventListener('load', start);
+})();
+</script>
+<canvas width="1080" height="1920" role="img" aria-label="黑白双手交错，电黄与钴蓝的十个字母圆片随指尖组成 PULSE HANDS。移动指针可轻牵指尖。"></canvas>
+<script>
+// Local coordinates run from the heel of the hand toward the middle fingertip.
+const drawHand = (() => {
+  const roots = [[-195,-99],[-87,-165],[31,-184],[148,-158],[207,56]];
+  const widths = [46,53,57,54,64];
+  const palm = new Path2D(`M-244 -83 Q-238 -127 -205 -134 Q-151 -121 -138 -183
+    Q-117 -223 -66 -219 Q-31 -216 -5 -235 Q40 -260 91 -222
+    Q178 -224 202 -159 C202 -85 197 -56 227 -30 Q246 -7 252 -8
+    C268 4 282 62 253 101 Q230 137 191 167 C117 215 107 236 82 310 L-64 852
+    L-480 852 C-410 562 -254 306 -252 191 Q-248 148 -253 109 Q-267 34 -244 -83Z`);
+
+  function surface(w,h) {
+    const c = document.createElement('canvas');
+    c.width = w;
+    c.height = h;
+    return c.getContext('2d');
+  }
+  function shade(c, x1,y1,x2,y2,stops) {
+    const g=c.createLinearGradient(x1,y1,x2,y2);
+    for (const [u,gray] of stops) g.addColorStop(u, 'rgb('+gray+' '+gray+' '+gray+')');
+    c.fillStyle=g;
+    c.fillRect(-600,-700,1200,1600);
+  }
+  function patch(c,x,y,rx,ry,rotation,v,opacity) {
+    c.save();
+    c.translate(x,y);
+    c.rotate(rotation);
+    c.scale(rx,ry);
+    const g=c.createRadialGradient(0,0,0,0,0,1);
+    g.addColorStop(0,'rgba('+v+','+v+','+v+','+opacity+')');
+    g.addColorStop(1,'rgba('+v+','+v+','+v+',0)');
+    c.fillStyle=g;
+    c.fillRect(-1,-1,2,2);
+    c.restore();
+  }
+  function folds(c,paths) {
+    c.lineCap='round';
+    for (const [path,width] of paths) {
+      c.lineWidth=width;
+      c.strokeStyle='#000b';
+      c.stroke(new Path2D(path));
+      c.save();
+      c.translate(-1,3);
+      c.strokeStyle='#fff5';
+      c.lineWidth=width*.48;
+      c.stroke(new Path2D(path));
+      c.restore();
+    }
+  }
+  function makePalm(front) {
+    const c=surface(880,1160);
+    c.translate(500,280);
+    c.clip(palm);
+    shade(c,-260,28,194,164,[[0,246],[.11,222],[.34,74],[.58,18],[.88,3],[1,105]]);
+    patch(c,-3,-85,280,249,.1,2,.9);
+    patch(c,-208,4,80,274,.12,250,.85);
+    patch(c,-169,392,34,360,.33,217,.56);
+    patch(c,47,239,24,242,.41,0,.95);
+    patch(c,149,43,119,198,.61,240,.87);
+    patch(c,234,96,58,189,.8,0,.94);
+    patch(c,-214,207,78,51,.5,255,.73);
+    for (let i=0;i<4;i++) {
+      const [x,y]=roots[i];
+      patch(c,x-15,y,63,111,0,245,.86);
+      patch(c,x+39,y+18,42,88,0,0,.96);
+    }
+    if (front) {
+      patch(c,-98,44,141,195,-.65,215,.65);
+      patch(c,38,50,103,209,.35,0,.93);
+      patch(c,112,89,99,160,.56,255,.86);
+      patch(c,-138,-83,167,54,.34,3,.84);
+      folds(c,[
+        ['M-250 -49 Q-173 -66 -92 -18 T64 -31',5],
+        ['M-221 32 Q-112 49 24 -30 Q85 -70 160 -64',4],
+        ['M24 167 C-18 75 48 -37 147 -58',5],
+        ['M-167 194 Q-57 237 64 212',3],
+        ['M-150 213 Q-58 247 30 233',1.8],
+        ['M-189 -107 L-115 -73 M-38 -121 L25 -106 M62 -106 L141 -118',3]
+      ]);
+    } else {
+      for (let i=0;i<4;i++) {
+        const [x,y]=roots[i];
+        const a=(x+92)/450;
+        patch(c,x-8-a*160,y+165,43,230,a,0,.89);
+        patch(c,x-34-a*160,y+166,22,234,a,242,.72);
+        patch(c,x-17,y+42,40,55,a,255,.9);
+      }
+      patch(c,81,12,53,176,.67,220,.71);
+      patch(c,130,31,33,180,.76,0,.94);
+      patch(c,-149,272,57,356,.28,239,.58);
+    }
+    return c.canvas;
+  }
+  // The knuckles and their cross folds stay attached when a finger foreshortens.
+  function makeFinger(front,i) {
+    const c=surface(160,620);
+    c.translate(80,532);
+    const thumb=i===4;
+    c.clip(new Path2D(`M-57 58 Q-62 21 -53 -81 Q-49 -132 -54 -192
+      Q-58 -220 -52 -246 L-46 -339 Q-53 -371 -44 -399
+      C-40 -449 -49 -489 -28 -511 Q-1 -535 26 -514
+      C49 -491 38 -446 45 -402 Q51 -378 46 -347
+      L51 -248 Q61 -210 52 -177 Q46 -135 56 -68 L63 59Z`));
+    shade(c,-57,0,57,0,[[0,247],[.18,242],[.37,183],[.54,55],[.78,5],[.93,12],[1,109]]);
+    patch(c,-12,-420,61,128,.06,255,.87);
+    patch(c,21,-94,43,110,.08,0,.91);
+    for (const y of thumb?[-280]:[-211,-367]) {
+      patch(c,-20,y+7,59,63,.1,1,.82);
+      patch(c,-24,y-21,48,47,0,249,.87);
+      patch(c,4,y+53,33,47,.12,231,.54);
+      for (let j=-3;j<=3;j++) {
+        const k=y+j*5;
+        const w=40-Math.abs(j)*6;
+        folds(c,[['M'+(-w-3)+' '+(k+1)+' q'+w+' '+(front?10:-8)+' '+(w*1.87)+' -2',j===0?3.6:1.6]]);
+      }
+    }
+    if (!front) {
+      c.fillStyle='#181818';
+      c.fill(new Path2D('M-33 -463 Q-30 -514 24 -491 Q37 -462 28 -417 Q0 -392 -31 -417Z'));
+      c.fillStyle='#ddd';
+      c.fill(new Path2D('M-30 -466 Q-14 -499 22 -488 Q33 -436 21 -418 Q-12 -406 -27 -419Z'));
+      patch(c,24,-447,48,49,0,14,.99);
+    }
+    c.globalCompositeOperation='destination-in';
+    const fade=c.createLinearGradient(0,-73,0,54);
+    fade.addColorStop(0,'black');
+    fade.addColorStop(1,'transparent');
+    c.fillStyle=fade;
+    c.fillRect(-80,-532,160,620);
+    return c.canvas;
+  }
+  const hands=[false,true].map(front=>({
+    base:makePalm(front), fingers:roots.map((_,i)=>makeFinger(front,i))
+  }));
+  const grain=surface(1080,1920);
+  const film=grain.createImageData(1080,1920);
+  let seed=132;
+  for(let i=0;i<film.data.length;i+=4) {
+    seed=(Math.imul(1664525,seed)+1013904223)>>>0;
+    film.data[i]=film.data[i+1]=film.data[i+2]=seed>>>24;
+    film.data[i+3]=255;
+  }
+  grain.putImageData(film,0,0);
+
+  return function(c,side,pivot,points) {
+    const hand=hands[side];
+    c.save();
+    c.translate(...pivot.slice(0,2));
+    c.rotate(pivot[2]);
+    c.drawImage(hand.base,-500,-280);
+    for (let i=0;i<5;i++) {
+      const [x,y]=roots[i];
+      const [px,py]=points[i];
+      const a=-pivot[2], dx=px-pivot[0], dy=py-pivot[1];
+      const u=dx*Math.cos(a)-dy*Math.sin(a)-x;
+      const v=dy*Math.cos(a)+dx*Math.sin(a)-y;
+      c.save();
+      c.translate(x,y);
+      c.rotate(Math.atan2(u,-v));
+      c.scale(widths[i]/52,Math.hypot(u,v)/487);
+      c.drawImage(hand.fingers[i],-80,-532);
+      c.restore();
+    }
+    c.restore();
+    if(side===1) {
+      c.save();
+      c.globalCompositeOperation='overlay';
+      c.drawImage(grain.canvas,0,0);
+      c.drawImage(grain.canvas,0,0);
+      c.restore();
+    }
+  };
+})();
+</script>
+<script>
+(() => {
+  const canvas=document.querySelector('canvas');
+  const c=canvas.getContext('2d',{alpha:false});
+  const blue='#173aff', lemon='#eaff00', ink='#030305';
+  // Modular capitals on a common skeleton. The round terminals echo the disks.
+  const paths={
+    P:'M-38 57V-56H7C59 -56 59 12 7 12H-38',
+    U:'M-41 -56V15C-41 73 41 73 41 15V-56',
+    L:'M-34 -56V56H39',
+    S:'M35 -40C20 -68 -39 -64 -39 -30C-39 9 41 -12 41 27C41 65 -22 68 -40 39',
+    E:'M36 -56H-36V56H36M-36 0H22',
+    H:'M-41 -56V56M41 -56V56M-41 0H41',
+    A:'M-47 56L-8 -54Q0 -65 8 -54L47 56M-33 22H33',
+    N:'M-41 56V-56L41 56V-56',
+    D:'M-38 56V-56H-8C65 -56 65 56 -8 56Z'
+  };
+  const letters=['HANDS','ESLUP'].map(word=>Array.from(word,ch=>new Path2D(paths[ch])));
+  const pointer={x:0,y:0,gain:0,active:false};
+  function move(e) {
+    const r=canvas.getBoundingClientRect();
+    pointer.x=(e.clientX-r.left)*1080/r.width;
+    pointer.y=(e.clientY-r.top)*1920/r.height;
+    pointer.active=true;
+  }
+  canvas.addEventListener('pointermove',move);
+  canvas.addEventListener('pointerdown',move);
+  for(const event of ['pointerleave','pointerup','pointercancel'])
+    canvas.addEventListener(event,()=>pointer.active=false);
+
+  // Each pose gives the wrist, little finger through thumb, in local view.
+  const spread=[[453,1626,.13],[160,1413],[281,1182],[469,1060],[708,1121],[913,1354]];
+  const gather=[[519,1518,-.04],[189,1146],[354,1095],[531,1054],[708,1070],[884,1120]];
+  const cross=[[298,1437,.53],[147,846],[295,971],[450,1100],[662,1230],[894,1334]];
+  const release=[[555,1686,-.28],[152,1297],[338,1099],[610,1126],[822,1230],[916,1560]];
+  const tau=Math.PI*2;
+  const wave=(t,n,phase=0)=>Math.sin(t*tau*n/10+phase);
+  function pulse(t,center,width) {
+    const d=((t-center+15)%10)-5;
+    return Math.exp(-Math.pow(d/width,4));
+  }
+  function pose(side,t) {
+    return spread.map((open,j)=>{
+      const i=j-1;
+      const k=t-(j===0?-.14:.06*i)-side*.21;
+      const squeeze=pulse(k,3.18,1.08);
+      const sweep=pulse(k,6.25,1.14);
+      const lift=pulse(k,8.16,.84);
+      const values=open.map((v,m)=>v+(gather[j][m]-v)*squeeze+(cross[j][m]-v)*sweep+(release[j][m]-v)*lift);
+      const roll=wave(k,3,side*.85)+.45*wave(k,7,.7);
+      if(j===0) {
+        values[0]+=32*roll;
+        values[1]+=24*wave(k,4);
+        values[2]+=.052*roll;
+      } else {
+        const phase=i*.94+side*1.7;
+        const flick=wave(t,8,phase)*pulse(k,1.7,.76)+wave(t,9,-phase)*pulse(k,4.72,.86);
+        values[0]+=11*roll+6*wave(t,5,phase)+2*wave(t,41,phase);
+        values[1]+=22*wave(k,4,side)+14*wave(k,6,phase)+67*flick+2.4*wave(t,53,phase);
+        const dx=(side?1080-pointer.x:pointer.x)-values[0];
+        const dy=(side?1920-pointer.y:pointer.y)-values[1];
+        const force=pointer.gain*.36*Math.exp(-(dx*dx+dy*dy)/71000);
+        values[0]+=dx*force;
+        values[1]+=dy*force;
+      }
+      return values;
+    });
+  }
+  function print(side,disks) {
+    const fill=side?lemon:blue;
+    // Draw all rims before the faces so they merge only along the perimeter.
+    for(const extra of [12,0]) {
+      c.fillStyle=extra?(side?blue:lemon):fill;
+      c.beginPath();
+      for (const {x,y,r} of disks) {
+        c.moveTo(x+r+extra,y);
+        c.arc(x,y,r+extra,0,tau);
+      }
+      c.fill();
+    }
+    c.lineCap='round';
+    c.lineJoin='round';
+    c.lineWidth=34;
+    c.strokeStyle=side?ink:'#fffef5';
+    disks.forEach(({x,y,r,turn},i)=>{
+      c.save();
+      c.translate(x,y);
+      c.rotate(turn);
+      c.scale(r/118,r/118);
+      c.stroke(letters[side][i]);
+      c.restore();
+    });
+  }
+  // Keep counters clear while allowing disks of the same color to fuse.
+  // Resolve from the current pose, independent of playback frame rate.
+  function separate(groups) {
+    const all=groups.flat();
+    for(let pass=0;pass<4;pass++) {
+      for(let i=0;i<all.length;i++) {
+        const a=all[i];
+        for(let j=i+1;j<all.length;j++) {
+          const b=all[j], dx=b.x-a.x, dy=b.y-a.y;
+          const distance=Math.hypot(dx,dy);
+          const gap=a.r+b.r-(i<5 && j>=5?9:46);
+          if(distance>=gap) continue;
+          const shift=.5*(gap-distance)/distance;
+          a.x-=dx*shift;
+          a.y-=dy*shift;
+          b.x+=dx*shift;
+          b.y+=dy*shift;
+        }
+      }
+      for(const d of all) d.x=Math.max(d.r+32,Math.min(1048-d.r,d.x));
+    }
+  }
+  function draw(t) {
+    c.fillStyle=ink;
+    c.fillRect(0,0,1080,1920);
+    const groups=[];
+    for (let side=0;side<2;side++) {
+      const [pivot,...tips]=pose(side,t);
+      const past=pose(side,t-.073);
+      c.save();
+      if(side) c.transform(-1,0,0,-1,1080,1920);
+      drawHand(c,side,pivot,tips);
+      c.restore();
+      groups.push(tips.map(([x,y],i)=>{
+        const dx=past[i+1][0]-x, dy=past[i+1][1]-y;
+        x+=dx*.55;
+        y+=dy*.55;
+        const r=116+5*wave(t,3,i)+[ -9,0,9,4,-2 ][i]-15*pulse(t,3.4,1.14);
+        return {x:side?1080-x:x,y:side?1920-y:y,r,turn:.04*wave(t,5,i)+.0025*dx};
+      }));
+    }
+    separate(groups);
+    print(1,groups[1]);
+    print(0,groups[0]);
+  }
+  const start=performance.now();
+  let prev=start;
+  function frame() {
+    const now=performance.now();
+    pointer.gain+=(Number(pointer.active)-pointer.gain)*(1-Math.exp((prev-now)/110));
+    prev=now;
+    draw((now-start)/1000%10);
+    requestAnimationFrame(frame);
+  }
+  frame();
+})();
+</script>
+</html>

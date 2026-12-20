@@ -1,0 +1,489 @@
+<!doctype html>
+<html lang="zh-CN" data-reduced-motion-t="8.5">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FA-129 · 日蚀之后</title>
+<style>
+  body { margin:0; display:grid; place-items:center; height:100dvh; background:#070819 }
+  canvas { display:block; width:min(100vw,56.25dvh); height:auto; image-rendering:pixelated }
+</style>
+<script>
+/* FallArt 约定：URL 参数 ?t=<秒> 跳到该时间点并暂停；?t= 不带值或没有该参数时正常播放。
+   做法：接管 performance.now 与 requestAnimationFrame，用虚拟时钟从 0 快进到 t（不改 demo 自身逻辑）。 */
+(function () {
+  var q = new URLSearchParams(location.search);
+  if (!q.has('t')) return;
+  var raw = (q.get('t') || '').trim();
+  if (raw === '') return;
+  var target = parseFloat(raw);
+  if (!isFinite(target) || target < 0) return;
+  var STEP = 1000 / 30, targetMs = target * 1000;
+  var vnow = 0, frozen = false, cbs = new Map(), nextId = 1;
+  var nativeRAF = window.requestAnimationFrame.bind(window);
+  performance.now = function () { return vnow; };
+  if (window.Date) { var base = Date.now(); Date.now = function () { return base + vnow; }; }
+  window.requestAnimationFrame = function (cb) { var id = nextId++; cbs.set(id, cb); return id; };
+  window.cancelAnimationFrame = function (id) { cbs.delete(id); };
+  function runFrame() { var list = Array.from(cbs.values()); cbs.clear(); list.forEach(function (cb) { try { cb(vnow); } catch (e) { console.error(e); } }); }
+  function advance() {
+    if (vnow >= targetMs) { frozen = true; runFrame(); return; }
+    vnow = Math.min(targetMs, vnow + STEP);
+    runFrame();
+    setTimeout(advance, 0);
+  }
+  function start() { setTimeout(advance, 0); }
+  if (document.readyState === 'complete') start(); else window.addEventListener('load', start);
+})();
+</script>
+<script>
+/* FallArt 约定：响应 prefers-reduced-motion。
+   系统开启「减弱动效」时：demo 停在代表帧（data-reduced-motion-t，默认 6 秒）并暂停；未开启时不改变 demo 行为。
+   做法与 seek.js 相同：接管 performance.now / requestAnimationFrame，用虚拟时钟从 0 快进到代表帧后冻结。
+   若 URL 带 ?t=<秒>（seek.js 接管），本脚本不介入。 */
+(function () {
+  var q = new URLSearchParams(location.search);
+  if (q.has('t') && (q.get('t') || '').trim() !== '') return;
+  var mq = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+  if (!mq || !mq.matches) return;
+  var attr = document.documentElement.getAttribute('data-reduced-motion-t');
+  var target = parseFloat(attr);
+  if (!isFinite(target) || target < 0) target = 6;
+  var STEP = 1000 / 30, targetMs = target * 1000;
+  var vnow = 0, cbs = new Map(), nextId = 1;
+  performance.now = function () { return vnow; };
+  window.requestAnimationFrame = function (cb) { var id = nextId++; cbs.set(id, cb); return id; };
+  window.cancelAnimationFrame = function (id) { cbs.delete(id); };
+  function runFrame() { var list = Array.from(cbs.values()); cbs.clear(); list.forEach(function (cb) { try { cb(vnow); } catch (e) { console.error(e); } }); }
+  function markPausedUI() {
+    // 统一把播放控件显示成暂停态（各 demo 的控件写法不同，这里按常见约定逐一设置）
+    try {
+      document.body.classList.add('paused');
+      var btns = document.querySelectorAll('#play, #playback, .play-toggle');
+      btns.forEach(function (b) {
+        b.classList.add('paused');
+        b.setAttribute('data-paused', 'true');
+        var zh = /[\u4e00-\u9fff]/.test(b.getAttribute('aria-label') || '');
+        var lab = zh ? '继续播放' : 'Play';
+        b.setAttribute('aria-label', lab); b.title = lab;
+      });
+      document.querySelectorAll('#status, .status, #live-label, #play-label').forEach(function (el) {
+        el.setAttribute('data-paused', '');
+        var leaf = el.children.length ? el.lastElementChild : el;
+        var t = (leaf.textContent || '').trim();
+        if (/^(Playing|Live|PLAYING)$/i.test(t)) leaf.textContent = 'Paused';
+        else if (/^(Pause|PAUSE)$/.test(t)) leaf.textContent = 'Still';
+      });
+    } catch (e) { console.error(e); }
+  }
+  function advance() {
+    if (vnow >= targetMs) { runFrame(); document.documentElement.setAttribute('data-reduced-motion', 'frozen'); markPausedUI(); return; }
+    vnow = Math.min(targetMs, vnow + STEP);
+    runFrame();
+    setTimeout(advance, 0);
+  }
+  function start() { setTimeout(advance, 0); }
+  if (document.readyState === 'complete') start(); else window.addEventListener('load', start);
+})();
+</script>
+<canvas width="360" height="640" role="img" aria-label="赤日下的悬空石门被黑白网点击碎，一株绿藤从台阶的裂隙向阳抽枝。"></canvas>
+<script>
+(() => {
+  'use strict';
+  const canvas = document.querySelector('canvas');
+  const ctx = canvas.getContext('2d', { alpha: false });
+  const W = canvas.width, H = canvas.height;
+  const frame = ctx.createImageData(W, H);
+  const screen = new Uint32Array(frame.data.buffer);
+  let pixels = screen;
+  const { sin, cos, floor, round, abs, min, max, sqrt, PI } = Math;
+  const clamp = x => min(1, max(0, x));
+  const ramp = (t, a, b) => clamp((t - a) / (b - a));
+  const open = x => 1 - (1 - x) ** 3;
+  let seed = 129;
+  const rnd = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
+  const palette = '070819 111448 1b2399 2948fc 698eff b4dcff fff7da ffffff ff3728 ff691b ffbe36 043a39 007954 00d581 92fa12 eaff71'
+    .split(' ').map(hex => {
+      const n = parseInt(hex, 16);
+      return (0xff000000 | (n & 255) << 16 | (n & 65280) | n >> 16) >>> 0;
+    });
+  const [ink, deep, indigo, blue, sky, ice, bone, white, red, orange, gold,
+    pine, jade, mint, lime, lemon] = palette;
+  const bayer = [0,8,2,10, 12,4,14,6, 3,11,1,9, 15,7,13,5];
+  const dot = (x,y,s=1) => (bayer[(floor(x/s)&3) + 4*(floor(y/s)&3)] + .5) / 16;
+  const mix = (a,b,k,x,y,s) => k > dot(x,y,s) ? b : a;
+
+  // Integer spans keep every edge on the same pixel grid, including the leaf veins.
+  function rect(x,y,w,h,c) {
+    x = round(x); y = round(y);
+    const x0 = max(0,x), x1 = min(W,x+round(w));
+    if (x1 <= x0) return;
+    for (let j=max(0,y); j<min(H,y+round(h)); j++) pixels.fill(c,j*W+x0,j*W+x1);
+  }
+  function plane(x,y,w,slope,h,col) {
+    const xa = round(x), xb = round(x+w);
+    for (let i=max(0,min(xa,xb));i<min(W,max(xa,xb));i++) {
+      const top = floor(y + (i+.5-x)*slope);
+      for (let j=max(0,top);j<min(H,top+h);j++)
+        pixels[j*W+i] = typeof col === 'function' ? col(i,j,j-top) : col;
+    }
+  }
+  function star(x,y,r,c) {
+    rect(x-r,y,2*r+1,1,c); rect(x,y-r,1,2*r+1,c);
+    if (r>3) rect(x-1,y-1,3,3,c);
+  }
+  const stone = [bone,ice,indigo], light = [white,bone,blue];
+  const basalt = [sky,blue,deep], shadow = [indigo,deep,ink];
+  const fire = [gold,orange,red], ash = [white,ice,ink];
+  function block(x,y,a,b,h,mat,texture=false) {
+    // Back vertex, two projected half-widths, vertical extent.
+    x=round(x); y=round(y); a=round(a); b=round(b); h=round(h);
+    const [top,left,right] = mat;
+    for (let i=max(0,x-b);i<min(W,x+a);i++) {
+      const lo = floor(y+abs(i+.5-x)/2);
+      const hi = floor(y+(a+b-abs(i+.5-x-a+b))/2);
+      for (let j=max(0,lo);j<min(H,hi);j++) pixels[j*W+i]=top;
+    }
+    plane(x-b,y+b/2,a,.5,h,texture ? (i,j,d) => {
+      const k = (i-x+b)/a;
+      if (d<1) return top;
+      if (k<.07) return top;
+      return mix(left,right,.52*clamp(2*d/h+k-1.78),i,j);
+    } : left);
+    plane(x+a,y+a/2,-b,-.5,h,texture ? (i,j,d) => {
+      if (i===x+a-1) return blue;
+      return mix(right,ink,.74*clamp(d/h*1.3+(x+a-i)/b-.83),i,j,2);
+    } : right);
+  }
+  const X = (x,y) => 182+8*(x-y);
+  const Y = (x,y,z) => 426+4*(x+y)-8*z;
+  function slab(x,y,z,w,d,h,mat=stone,tex=true) {
+    block(X(x,y),Y(x,y,z),8*w,8*d,8*h,mat,tex);
+  }
+  function layer(draw) {
+    pixels = new Uint32Array(W*H);
+    draw();
+    const l = pixels;
+    pixels = screen;
+    return l;
+  }
+  const stars = Array.from({length:205},()=>[rnd()*W,rnd()*H,rnd()*7]);
+  function atmosphere(t,blast) {
+    screen.fill(ink);
+    for (const [x,y,p] of stars) {
+      const c = sin(t*2+p*5)>.6 ? ice : indigo;
+      if (p>6.82) star(x,y,3,c);
+      else rect(x,y,1,1,c);
+    }
+    // Solar disk cut by bands of alternating solid ink and ordered dots.
+    const cx=154+round(12*sin(t*.62)), cy=220+round(11*cos(t*.62));
+    const r=132+round(19*blast);
+    for (let y=cy-r;y<=cy+r;y++) {
+      const h=floor(sqrt(r*r-(y-cy)**2)), u=(y-cy)/r;
+      const slit=u>.22 && (y%11 < floor((u-.22)*12));
+      for (let x=max(0,cx-h);x<min(W,cx+h);x++) {
+        let c=mix(red,orange,.04-u*.7,x,y,2);
+        if (u<-.75) c=mix(orange,gold,(-u-.75)*3,x,y);
+        if (u>.12 && (slit || dot(x,y,2)<(u-.12)*.94)) c=ink;
+        screen[y*W+x]=c;
+      }
+    }
+    for (let i=0;i<16;i++) {
+      const y=138+(i*79)%213, side=i%2;
+      const len=55+40*sin(i*12+t*.43);
+      const x=side ? W-len : 0;
+      rect(x,y,len,1+i%4,ink);
+      rect(side?x-15:len-24,y+3,27,1,i%3?red:orange);
+    }
+    // A sea of stepped ridges. Parallax only moves the nearer strata.
+    for (let j=0;j<3;j++) {
+      for (let x=0;x<W;x++) {
+        const u=floor((x+sin(.62*t)*j*6)/(4+j));
+        const edge=abs(x-180)/180;
+        const y0=round(548+64*j-155*edge**2+19*sin(x*.024+j)+16*sin(u*.39+j*2)+7*sin(2.3*u)+10*sin(u*.17));
+        for (let y=y0;y<H;y++) {
+          const d=y-y0;
+          const v = j===0 ? indigo : j===1 ? deep : ink;
+          const c = j===0 ? blue : indigo;
+          screen[y*W+x]=mix(v,c,.62*clamp(1-d/57)*(.65+.35*sin(u*5)),x,y,2);
+        }
+      }
+    }
+  }
+  function pedestal() {
+    // Inverted, broken columnar rock under the square foundation.
+    for (let i=0;i<13;i++) for (let j=0;j<13;j++) {
+      const r=Math.hypot(i-6,j-6);
+      if (r>6+rnd()*1.7) continue;
+      const h=(8-r)*1.24+rnd()*4;
+      slab((i-6.5)*1.5,(j-6.5)*1.5,0,1.5,1.5,h,
+        rnd()<.16 ? basalt : shadow);
+    }
+    slab(-9,-9,1,18,18,1.2,basalt);
+    slab(-8,-8,1.5,16,16,.5,shadow);
+    slab(-8.5,-8.5,2.5,17,17,1,light);
+    slab(-8,-8,3,16,16,.5,basalt);
+    for (let i=0;i<8;i++) for (let j=0;j<8;j++) {
+      if ((i===4||i===3) && abs(j-3)<2) continue;
+      const h = .25+floor(rnd()*3)*.375;
+      slab(i*2-8,j*2-8,3+h,2,2,h,rnd()<.55 ? basalt : stone);
+    }
+    slab(-2,-2,3.4,4,4,.8,shadow);
+    for (let i=0;i<10;i++) slab(3,6+i*.75,4-i*.5,3,.75,.6,light,false);
+    for (const [x,y,h] of [[6,-5,3],[-7,-4,5],[-5,6,2],[6,4,1]]) {
+      slab(x,y,4+h,1.5,1.5,h+1,stone);
+      slab(x-.25,y-.25,4+h,.75,.75,1,light);
+    }
+  }
+  function gate() {
+    slab(-6,-5,7,12,10,3.5,basalt);
+    slab(-6.5,-5.5,8,13,11,1,light);
+    slab(-5.5,-4.5,9,11,9,1,shadow);
+    slab(-6,-5,10,12,10,1,stone);
+    slab(-5,-4,16,10,8,6,basalt);
+    for (let i=0;i<5;i++) slab(-5+i*2,3.5,16,1,1,6,stone);
+    slab(-6,-5,17,12,10,1,light);
+    slab(-5.5,-4.5,18,11,9,1,shadow);
+    slab(-6,-4,19,12,8,1,stone);
+    // Two piers and a corbelled arch, open all the way to the sun.
+    for (const x of [-6,3.75]) {
+      slab(x,-.5,32,2.25,2.5,13,light);
+      for (let i=0;i<2;i++) slab(x+.25+i*1.25,2,31,.5,.5,11,stone);
+    }
+    for (let i=0;i<3;i++) {
+      slab(-6,-.5,33+i,3.5+i*1.25,2.5,1,light,false);
+      slab(2.5-i*1.25,-.5,33+i,3.5+i*1.25,2.5,1,light,false);
+    }
+    slab(-6,-.5,37,12,2.5,2,light);
+    slab(-6.5,-1,37.5,13,3.5,.5,shadow);
+    slab(-7,-1.5,38.5,14,4.5,1,light);
+    slab(-6,-.5,39,12,2.5,.5,stone);
+    slab(-4,0,39.5,8,1.5,.5,basalt);
+    // Narrow reliefs break up the long lit planes.
+    for (let i=0;i<6;i++) slab(-5.5+i*2,2,36.5,1,.25,1,basalt,false);
+    for (const [x,y,z] of [[-8,0,23],[5,-5,26],[-6,4,15],[5,2,17]]) {
+      slab(x,y,z,3,3,z-4,stone);
+      slab(x-.25,y-.25,z+1,3.5,3.5,1,light);
+      slab(x+.5,y+.5,z+3,2,2,2,basalt);
+      slab(x+.5,y+.5,z+3.5,2,2,.5,fire,false);
+      slab(x+1,y+3,z-1,.75,.25,z-7,basalt,false);
+    }
+    for (let i=0;i<12;i++) slab(-3+i*.5,5,10-i*.5,.5,2.5,1+i*.1,light,false);
+  }
+  const base = layer(pedestal), tower = layer(gate);
+  const shards=[];
+  for (let y=60;y<465;y+=8) for (let x=30;x<330;x+=8) {
+    const c=tower[y*W+x];
+    if (c) shards.push({x,y,c,a:rnd(),b:rnd(),v:rnd(),s:rnd()});
+  }
+  const orbit=Array.from({length:65},()=>[rnd()*PI*2,105+rnd()*66,rnd(),rnd()]);
+  // Each blade is sampled along its own bent midrib. Diagonal cuts and
+  // secondary veins use the same phase so the notches follow the veins.
+  function blade(x,y,dx,dy,width,bend,g,shade,split=true) {
+    if (g<=.02) return;
+    const len=Math.hypot(dx,dy), ux=dx/len, uy=dy/len;
+    const span=len*g, w=width*sqrt(g), curve=bend*g;
+    const margin=abs(curve)+w+3;
+    const x0=max(0,floor(x+min(0,dx*g)-margin)), x1=min(W,x+max(0,dx*g)+margin);
+    const y0=max(0,floor(y+min(0,dy*g)-margin)), y1=min(H,y+max(0,dy*g)+margin);
+    const [dark,mid,lit,tip]=shade;
+    for (let j=y0;j<y1;j++) for (let i=x0;i<x1;i++) {
+      const u=((i-x)*ux+(j-y)*uy)/span;
+      if (u<0 || u>1) continue;
+      const d=(j-y)*ux-(i-x)*uy-4*u*(1-u)*curve;
+      const side=d>0 ? 1 : -1;
+      const k=abs(d)/w;
+      const rib=(u-k*.108)*(5+abs(uy)*3)+.16*side, f=rib-floor(rib);
+      let radius=sqrt(u)*(1-u)*(2.5+.16*side);
+      if (split && u>.12 && u<.93)
+        radius*=1-.72*clamp(1-abs(f-.49)*10);
+      if (k>radius) continue;
+      const lightSide=side*ux<0;
+      let c;
+      if (lightSide) {
+        c=mix(lit,tip,.12+.9*clamp((u-.42)*2)+.26*(f<.27),i,j);
+        if (f>.80 && u<.7 && split) c=mix(mid,lit,.48,i,j);
+      } else {
+        c=mix(dark,mid,.23+f*.6+u*.35,i,j,2);
+        if (f<.26 || u>.8) c=mid;
+      }
+      if (radius-k<.038 && lightSide) c=tip;
+      if (split && f<.047 && k<.76 && u<.81) c=lightSide ? tip : lit;
+      if (abs(d)<.45+(1-u)*w*.054) c=lemon;
+      screen[j*W+i]=c;
+    }
+  }
+  const fresh=[pine,jade,lime,lemon], cool=[ink,pine,mint,lime], bright=[jade,mint,lime,lemon];
+  function curvePoint(p,u) {
+    const v=1-u;
+    return [0,1].map(i=>p[i]*v**3+3*p[i+2]*u*v*v+3*p[i+4]*u*u*v+p[i+6]*u**3);
+  }
+  function stalk(p,g,w) {
+    for (let pass=0;pass<4;pass++) {
+      const color=[ink,pine,mint,lemon][pass];
+      for (let n=0;n<=g*340;n++) {
+        const u=n/340, [x,y]=curvePoint(p,u);
+        const r=max(1,round(w*(1-.87*u)));
+        const left=x-r+Number(pass>0);
+        const width=max(1,round([2,1.58,.75,.25][pass]*r));
+        rect(left,y-width/2,width,width,color);
+      }
+    }
+  }
+  function trailing(p,t) {
+    const g=open(ramp(t,6.2,8.3));
+    if (!g) return;
+    stalk(p,g,4);
+    for (let i=1;i<11;i++) {
+      const u=i/11, [x,y]=curvePoint(p,u);
+      const side=i%2?1:-1;
+      const f=open(ramp(t,6.3+u*1.23,6.96+u*1.23));
+      blade(x,y,(19+7*sin(i*12))*side,16+8*cos(i*5),9,side*5,f,i%3?fresh:cool,false);
+    }
+    if (g>.96) {
+      const [x,y]=curvePoint(p,1);
+      block(x,y,5,5,6,fire);
+    }
+  }
+  function sprout(t) {
+    if (t<4.95) return;
+    const wind=sin(t*3)*4;
+    const main=[182,409,302,285,48,252,209+wind,122];
+    const branches=[
+      [main,.13, 135,369,86,299,77,280],
+      [main,.34, 260,270,246,216,286,200],
+      [main,.6, 120,227,96,170,70,179]
+    ];
+    const growth=open(ramp(t,5.05,7.6));
+    const vine=(at,dx,dy,w,b,color,start,split=true)=>{
+      const [x,y]=curvePoint(main,at);
+      blade(x,y,dx+wind,dy+wind*.6,w,b,open(ramp(t,start,start+.82)),color,split);
+    };
+    // Shoots behind the spine first, then the near leaves overlap their junctions.
+    for (const [p,u,...end] of branches) {
+      if (growth<u) continue;
+      const stem=[...curvePoint(p,u),...end];
+      const start=5.15+u*1.83;
+      stalk(stem,open(ramp(t,start,start+.89)),5);
+      for (let k=1;k<=5;k++) {
+        const f=k/5, [x,y]=curvePoint(stem,f);
+        const side=k%2?1:-1;
+        blade(x,y,(end[4]>180?1:-1)*(28+f*15),side*(30+f*19)+wind,12+4*f,
+          -side*8,open(ramp(t,start+.35*f,start+.35*f+.61)),k%2?cool:fresh,false);
+      }
+    }
+    vine(.38,111,16,32,-34,cool,5.7);
+    vine(.69,-95,-91,26,13,cool,6.25);
+    vine(.79,25,-139,26,-19,cool,6.8);
+    stalk(main,growth,11);
+    vine(.96,-77,-73,25,-19,bright,7.05,false);
+    vine(.9,127,-37,36,-32,fresh,6.94);
+    vine(.73,-119,-10,30,25,fresh,6.52);
+    vine(.59,109,-67,30,-25,cool,6.28);
+    vine(.49,-127,40,38,41,fresh,5.95);
+    vine(.34,123,-53,39,-23,bright,5.85);
+    trailing([182,402,264,376,251,506,291+wind,467],t);
+    trailing([184,405,75,381,107,454,52+wind,476],t-.3);
+    vine(.17,-131,37,34,47,cool,5.53);
+    vine(.095,82,-49,22,-13,fresh,5.48);
+    for (let i=0;i<32;i++) {
+      const u=(t*.31+i*.239)%1, a=i*8.13;
+      const x=180+(115+34*sin(a))*sin(a+u*.79), y=419-u*348;
+      const s=round((1+3*cos(a)**2)*ramp(t,5.3,6.8));
+      if (i%5===0) star(x,y,s,lemon);
+      else rect(x,y,s,s,i%3 ? lime : mint);
+    }
+  }
+  const frontAt = (x,t) => 66+(t-2.6)*166+.26*(x-180)+16*sin(t*4+x*.047);
+  const front = new Float32Array(W);
+  function collapse(t,blast) {
+    if (blast>0) {
+      const radius = 205*(t-2.6);
+      for (let y=0;y<H;y++) for (let x=0;x<W;x++) {
+        const r=sqrt((x-176)**2+(y-208)**2);
+        const edge=radius-r;
+        if (edge < -47) continue;
+        const wave=.5+.5*cos(edge*.09);
+        const intensity=edge<0 ? .57+edge/80 : .39*wave**4*clamp(1-edge/213);
+        const s=edge>80?2:3;
+        if (dot(x,y,s)<blast*intensity) screen[y*W+x]=white;
+        else if (edge>0 && dot(x,y,2)<blast) screen[y*W+x]=ink;
+      }
+    }
+    if (t>5.9) return;
+    if (t<1.55) {
+      for (let i=0;i<tower.length;i++) if (tower[i]) screen[i]=tower[i];
+      return;
+    }
+    for (let x=0;x<W;x++) front[x]=frontAt(x,t);
+    // Coarse horizontal tears follow the wave. Surviving rows keep their silhouette.
+    for (let y=65;y<460;y++) {
+      const row=floor(y/5), shear=sin(row*851+floor(t*14));
+      for (let x=40;x<330;x++) {
+        const d=front[x]-y;
+        if (d>20) continue;
+        const loss=ramp(d,-105,16);
+        const s=1+floor(loss*5);
+        const c=tower[floor(y/s)*s*W+floor(x/s)*s];
+        if (!c) continue;
+        const dx=round(shear**5*53*loss);
+        if (x+dx<0 || x+dx>=W) continue;
+        const mono=(c===bone||c===white||c===ice) ? .86 : .24;
+        screen[y*W+x+dx]=loss>.18 ? mix(ink,white,mono-loss*.15,x,y,2) : c;
+      }
+    }
+    for (const {x,y,c,a,b,v,s} of shards) {
+      const age=(front[x]-y)/166 + (a-.55)*.43;
+      if (age<0 || age>1.85 || (b<.37 && s<.73)) continue;
+      const u=age*(.38+v*1.4);
+      const px=x+u*((x-180)*1.5+(b-.5)*147);
+      const py=y-u*(55+s*138)+85*u*u;
+      const size=round((2+v*10)*clamp((1.85-age)*1.4));
+      if (px<-18||px>W+18||py>H||size<1) continue;
+      if (s>.68) block(px,py,size,size,size,b>.78?fire:b>.5?basalt:ash,true);
+      else {
+        rect(px,py,size,size,b>.66?c:b>.34?white:ink);
+        if (v>.7) rect(px+size,py,size*2,2,b>.7?red:blue);
+      }
+    }
+  }
+  function draw(t) {
+    const blast=ramp(t,2.45,3.56)*ramp(t,6.55,4.8);
+    atmosphere(t,blast);
+    for (const [p,r,v,s] of orbit) {
+      const x=180+r*cos(p+t*.18), y=314+r*sin(p+t*.18)*1.57+14*sin(t+v*13);
+      const size=2+floor(8*s**3);
+      if (v>.58) block(x,y,size,size,size*1.5,v>.9?fire:basalt);
+      else rect(x,y,size/2,size/2,v>.36?white:blue);
+    }
+    if (t<3.15) block(176,199+round(7*sin(2*t)),13,13,14,[white,lemon,deep]);
+    for (let i=0;i<base.length;i++) if (base[i]) screen[i]=base[i];
+    collapse(t,blast);
+    sprout(t);
+  }
+  draw(0);
+  const opening=screen.slice();
+  function display(t) {
+    draw(t);
+    // A stepped shutter starts at the foundation and locks to the opening frame.
+    if (t>=9.35) {
+      const reach=ramp(t,9.35,9.95)*590;
+      for (let y=0;y<H;y++) for (let x=0;x<W;x++) {
+        const d=reach-abs(floor(x/8)*8-180)*.63-abs(floor(y/8)*8-408);
+        if (d>18) screen[y*W+x]=opening[y*W+x];
+        else if (d>0) screen[y*W+x]=mix(ink,bone,d/18,x,y,2);
+      }
+    }
+    ctx.putImageData(frame,0,0);
+  }
+  const start=performance.now();
+  let last=-1;
+  function tick() {
+    const frameNo=floor((performance.now()-start)*.024+.00001)%240;
+    if (frameNo!==last) display(frameNo/24);
+    last=frameNo;
+    requestAnimationFrame(tick);
+  }
+  tick();
+})();
+</script>
+</html>

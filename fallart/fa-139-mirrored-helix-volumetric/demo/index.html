@@ -1,0 +1,460 @@
+<!doctype html>
+<html lang="zh-CN" data-reduced-motion-t="5">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FA-139 · 棱夜</title>
+<style>
+  body { margin:0; height:100dvh; background:black; display:grid; place-items:center }
+  canvas { width:min(100vw,56.25dvh); height:auto; display:block }
+</style>
+<script>
+/* FallArt 约定：URL 参数 ?t=<秒> 跳到该时间点并暂停；?t= 不带值或没有该参数时正常播放。
+   做法：接管 performance.now 与 requestAnimationFrame，用虚拟时钟从 0 快进到 t（不改 demo 自身逻辑）。 */
+(function () {
+  var q = new URLSearchParams(location.search);
+  if (!q.has('t')) return;
+  var raw = (q.get('t') || '').trim();
+  if (raw === '') return;
+  var target = parseFloat(raw);
+  if (!isFinite(target) || target < 0) return;
+  var STEP = 1000 / 30, targetMs = target * 1000;
+  var vnow = 0, frozen = false, cbs = new Map(), nextId = 1;
+  var nativeRAF = window.requestAnimationFrame.bind(window);
+  performance.now = function () { return vnow; };
+  if (window.Date) { var base = Date.now(); Date.now = function () { return base + vnow; }; }
+  window.requestAnimationFrame = function (cb) { var id = nextId++; cbs.set(id, cb); return id; };
+  window.cancelAnimationFrame = function (id) { cbs.delete(id); };
+  function runFrame() { var list = Array.from(cbs.values()); cbs.clear(); list.forEach(function (cb) { try { cb(vnow); } catch (e) { console.error(e); } }); }
+  function advance() {
+    if (vnow >= targetMs) { frozen = true; runFrame(); return; }
+    vnow = Math.min(targetMs, vnow + STEP);
+    runFrame();
+    setTimeout(advance, 0);
+  }
+  function start() { setTimeout(advance, 0); }
+  if (document.readyState === 'complete') start(); else window.addEventListener('load', start);
+})();
+</script>
+<script>
+/* FallArt 约定：响应 prefers-reduced-motion。
+   系统开启「减弱动效」时：demo 停在代表帧（data-reduced-motion-t，默认 6 秒）并暂停；未开启时不改变 demo 行为。
+   做法与 seek.js 相同：接管 performance.now / requestAnimationFrame，用虚拟时钟从 0 快进到代表帧后冻结。
+   若 URL 带 ?t=<秒>（seek.js 接管），本脚本不介入。 */
+(function () {
+  var q = new URLSearchParams(location.search);
+  if (q.has('t') && (q.get('t') || '').trim() !== '') return;
+  var mq = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+  if (!mq || !mq.matches) return;
+  var attr = document.documentElement.getAttribute('data-reduced-motion-t');
+  var target = parseFloat(attr);
+  if (!isFinite(target) || target < 0) target = 6;
+  var STEP = 1000 / 30, targetMs = target * 1000;
+  var vnow = 0, cbs = new Map(), nextId = 1;
+  performance.now = function () { return vnow; };
+  window.requestAnimationFrame = function (cb) { var id = nextId++; cbs.set(id, cb); return id; };
+  window.cancelAnimationFrame = function (id) { cbs.delete(id); };
+  function runFrame() { var list = Array.from(cbs.values()); cbs.clear(); list.forEach(function (cb) { try { cb(vnow); } catch (e) { console.error(e); } }); }
+  function markPausedUI() {
+    // 统一把播放控件显示成暂停态（各 demo 的控件写法不同，这里按常见约定逐一设置）
+    try {
+      document.body.classList.add('paused');
+      var btns = document.querySelectorAll('#play, #playback, .play-toggle');
+      btns.forEach(function (b) {
+        b.classList.add('paused');
+        b.setAttribute('data-paused', 'true');
+        var zh = /[\u4e00-\u9fff]/.test(b.getAttribute('aria-label') || '');
+        var lab = zh ? '继续播放' : 'Play';
+        b.setAttribute('aria-label', lab); b.title = lab;
+      });
+      document.querySelectorAll('#status, .status, #live-label, #play-label').forEach(function (el) {
+        el.setAttribute('data-paused', '');
+        var leaf = el.children.length ? el.lastElementChild : el;
+        var t = (leaf.textContent || '').trim();
+        if (/^(Playing|Live|PLAYING)$/i.test(t)) leaf.textContent = 'Paused';
+        else if (/^(Pause|PAUSE)$/.test(t)) leaf.textContent = 'Still';
+      });
+    } catch (e) { console.error(e); }
+  }
+  function advance() {
+    if (vnow >= targetMs) { runFrame(); document.documentElement.setAttribute('data-reduced-motion', 'frozen'); markPausedUI(); return; }
+    vnow = Math.min(targetMs, vnow + STEP);
+    runFrame();
+    setTimeout(advance, 0);
+  }
+  function start() { setTimeout(advance, 0); }
+  if (document.readyState === 'complete') start(); else window.addEventListener('load', start);
+})();
+</script>
+<canvas width="1080" height="1920" role="img" aria-label="漆黑柱廊中央，两列镜翼绕轴转动。冰蓝与琥珀色光束在空中交错，碎光掠过地砖。"></canvas>
+<script>
+(() => {
+  'use strict'
+  const screen = document.querySelector('canvas')
+  const W = screen.width, H = screen.height, X = W / 2, horizon = 1120
+  const {cos, sin, PI, abs, max, min, pow, floor} = Math
+  const tau = 2 * PI, ice = [80, 172, 255], silver = [189, 225, 255], fire = [255, 122, 32]
+  const clamp = v => max(0, min(v, 1))
+  const mix = (a, b, f) => a + (b - a) * f
+  const blend = (a, b, f) => a.map((v,i) => mix(v,b[i],f))
+  const rgba = (color, alpha) => 'rgba(' + color.join(',') + ',' + clamp(alpha) + ')'
+  const project = ([x,y,z]) => {
+    const k = 1450 / (1450 + z)
+    return [X + k*x, horizon + (y-horizon)*k]
+  }
+  function layer(w=W,h=H) {
+    const canvas = document.createElement('canvas')
+    canvas.width=w; canvas.height=h
+    return canvas.getContext('2d')
+  }
+  const main = screen.getContext('2d', {alpha:false})
+  const hall = layer(), light = layer(), haze = layer(512,512), grain = layer(384,384)
+  const bloom = layer(180,320), reflection = layer(W,700)
+  let c = main, seed=173
+  function random() {
+    seed=(Math.imul(1664525,seed)+1013904223)>>>0
+    return seed / 4294967296
+  }
+  function path(points) {
+    c.beginPath()
+    for (const [x,y] of points) c.lineTo(x,y)
+  }
+  function face(points,color) {
+    path(points); c.closePath(); c.fillStyle=color; c.fill()
+  }
+  function line(a,b,color,width=1) {
+    path([a,b]); c.strokeStyle=color; c.lineWidth=width; c.stroke()
+  }
+  function rect(x,y,w,h,col) {
+    c.fillStyle=col; c.fillRect(x,y,w,h)
+  }
+  function ramp(a,b,stops) {
+    const g=c.createLinearGradient(...a,...b)
+    for (const [t,col] of stops) g.addColorStop(t,col)
+    return g
+  }
+  function oval(x,y,w,h,col,stroke=0) {
+    c.beginPath(); c.ellipse(x,y,w,h,0,0,tau)
+    if (stroke) {c.strokeStyle=col; c.lineWidth=stroke; c.stroke()}
+    else {c.fillStyle=col; c.fill()}
+  }
+  function glow([x,y],rx,ry,col,strength) {
+    c.save(); c.translate(x,y); c.scale(rx,ry)
+    const g=c.createRadialGradient(0,0,0,0,0,1)
+    for(const [r,a] of [[0,1],[.12,.69],[.35,.32],[.74,.065],[1,0]])
+      g.addColorStop(r,rgba(col,a*strength))
+    rect(-1,-1,2,2,g); c.restore()
+  }
+  // Tileable density field. Only the shafts receive this texture.
+  function textures() {
+    const data=haze.createImageData(512,512), density=new Float32Array(512*512)
+    for(let n=4; n<=256; n*=2) {
+      const grid=Float32Array.from({length:n*n},random)
+      const val=(x,y)=>grid[(y%n)*n+x%n]
+      const ease=x=>x*x*(3-2*x)
+      for(let j=0;j<512;j++) {
+        const y=j*n/512, b=floor(y), fy=ease(y-b)
+        for(let i=0;i<512;i++) {
+          const x=i*n/512, a=floor(x), fx=ease(x-a)
+          const v=mix(mix(val(a,b),val(a+1,b),fx),mix(val(a,b+1),val(a+1,b+1),fx),fy)
+          density[j*512+i]+=(v-.5)*pow(4/n,.65)
+        }
+      }
+    }
+    for (let i=0;i<density.length;i++) data.data[i*4+3]=255*clamp(.245+.59*density[i])
+    haze.putImageData(data,0,0)
+    const film=grain.createImageData(384,384)
+    for(let i=0;i<film.data.length;i+=4) {
+      film.data[i]=film.data[i+1]=film.data[i+2]=random()*255
+      film.data[i+3]=255
+    }
+    grain.putImageData(film,0,0)
+  }
+
+  function architecture() {
+    c=hall
+    rect(0,0,W,H,'#010205')
+    glow([X,880],800,1260,ice,.16)
+    for(let i=0;i<42;i++) {
+      const x=i*28
+      rect(x,550,25,658,'#00040a55')
+      line([x,550],[x,1208],'#819ab021')
+    }
+    for(const side of [-1,1]) {
+      c.save(); c.translate(X,0); c.scale(side,1)
+      // Receding piers and overhead steel lattice.
+      for(let i=8;i>=0;i--) {
+        const k=1/(1+i*.29), x=465*k, w=97*k
+        const top=horizon-1330*k, bottom=horizon+446*k
+        rect(x,top,w,bottom-top,ramp([x,0],[x+w,0],[
+          [0,'#263342'],[.025,'#0e1722'],[.26,'#060b10'],[.28,'#010205'],[1,'#05070b']]))
+        for(let j=0;j<9;j++) {
+          const y=bottom-j*180*k
+          line([x,y],[x+w*.27,y-5*k],'#010207',k*3)
+          rect(x+5*k,y-13*k,2*k,2*k,'#334051')
+        }
+        for(const y of [top+132*k, bottom-40*k, bottom-22*k]) {
+          rect(x-8*k,y,w+18*k,10*k,'#080d12')
+          rect(x-8*k,y,30*k,1.5*k,'#28343e')
+        }
+        const y=top+139*k
+        for(const dy of [0,7,73,77]) line([0,y+dy*k],[x,y+dy*k],'#18212b',2*k)
+        for(let j=0;j<10;j++)
+          line([j*46*k,y+(j%2)*73*k],[(j+1)*46*k,y+(1-j%2)*73*k],'#161e28',2*k)
+        line([x,top],[0,horizon],'#141d26',5*k)
+        line([x-4,top],[0,horizon],'#000208',2*k)
+        for(let j=0;j<3;j++) rect(x+10*k,top+(195+j*9)*k,13*k,2*k,'#869aab66')
+      }
+      c.restore()
+    }
+    for (const side of [-1,1]) {
+      for (const x of [25,30,78,208,385])
+        line([X+side*x*1.7,0],[X+side*22,286],x<100?'#344354':'#172332',x===30?3:1)
+    }
+    for(const [y,w,h] of [[260,34,41],[285,55,17],[302,22,40]]) {
+      rect(X-w/2,y,w,h,ramp([X-w/2,y],[X+w/2,y],[
+        [0,'#415263'],[.16,'#141c21'],[.65,'#020306'],[1,'#324353']]))
+      rect(X-w/2,y,w,1,'#536574')
+    }
+    c=main
+  }
+
+  function rotor(phase) {
+    const wings=[]
+    for(let i=0;i<=30;i++) {
+      const angle=phase+(i-15)*.269
+      for(const side of [-1,1]) {
+        const a=angle+(side===1 ? 0 : PI)
+        const ca=cos(a), sa=sin(a), y=352+i*34
+        const radius=203-50*pow((i-15)/15,4)
+        // Tilt the polished plane about its radial axis.
+        const tilt=.18*sin(i*.68)+.095
+        const world=(r,h,d=0)=>[r*ca-(d-tilt*h)*sa,y+h-.13*r,r*sa+(d-tilt*h)*ca]
+        const profile=[[12,-9],[radius-29,-18],[radius,-5],[radius,16],[37,11],[12,6]]
+        const sheet=d=>profile.map(([r,h])=>project(world(r,h,d)))
+        const normal=[-sa+.13*tilt*ca,tilt,ca+.13*tilt*sa]
+        const n=normal.map(v=>v/Math.hypot(...normal))
+        const sign=(1450*n[2]+(y-horizon)*n[1])>0?-1:1
+        wings.push({i,side,ca,a,n,front:sheet(sign*5),back:sheet(-sign*5),
+          pos:world(radius*.61,0,sign*5),z:sa*radius,energy:0})
+      }
+    }
+    return wings.sort((a,b)=>b.z-a.z)
+  }
+  function spindle() {
+    rect(527,317,26,1116,ramp([527,0],[553,0],[
+      [0,'#44515e'],[.12,'#0a1017'],[.28,'#020407'],[.7,'#131d27'],[.8,'#637887'],[.84,'#263341'],[1,'#000']]))
+    for(let y=352;y<=1380;y+=34) {
+      rect(520,y-7,40,16,'#080c12')
+      rect(520,y-7,40,1,'#627286')
+      rect(525,y+4,20,1,'#3e4755')
+    }
+  }
+  function mirror(w,heat) {
+    const {i,a,ca,front:p,back:b,energy}=w
+    const tint=blend(silver,fire,heat*(.5+.5*sin(a*2+.5)))
+    const gleam=pow(abs(cos(2*a+i*.077)),12)
+    const intensity=.18+.82*pow(.5+.5*cos(2*a-.42+i*.25),2)
+    const value=v=>rgba(tint.map(k=>k*v),1)
+    face(b,'#0d141b')
+    for(let j=0;j<p.length;j++) {
+      const k=(j+1)%p.length
+      face([p[j],b[j],b[k],p[k]],j===0?'#516376':j===2?'#728498':'#101720')
+      line(b[j],b[k],rgba(tint,.25),1.25)
+    }
+    const u=blend(p[0],p[5],.5), v=blend(p[2],p[3],.5)
+    const edge=.24+.49*(.5+.5*sin(2*a+.4))
+    const metal=ramp(u,[v[0],v[1]+ca*48],[
+      [0,'#020409'],[.09,'#1f2937'],[edge-.13,value(.14*intensity)],
+      [edge-.025,value(.61*intensity)],[edge,value(.82*intensity)],
+      [edge+.002,value(.11*intensity)],[edge+.09,'#080e17'],
+      [.88,value(.37*intensity)],[1,value(.78*intensity)]])
+    face(p,metal)
+    c.save(); path(p); c.clip()
+    // Reflected clerestory slits in the glass.
+    c.globalCompositeOperation='lighter'
+    for(let j=0;j<5;j++) {
+      const f=(j*.2+.5+.49*sin(2*a))%1
+      const pt=blend(u,v,f)
+      line([pt[0]-12,pt[1]-46],[pt[0]+12,pt[1]+46],rgba(tint,.14*intensity),j===2?15:2)
+    }
+    const flash=gleam*.91+energy*.29
+    face(p,ramp(p[0],p[2],[[0,rgba(tint,flash*.05)],[.56,rgba(tint,flash*.48)],[1,rgba(tint,flash)]]))
+    if (energy>.08) glow(project(w.pos),46,21,silver,.73*energy)
+    c.restore()
+    for(let j=0;j<p.length;j++) {
+      const k=(j+1)%p.length
+      line(p[j],p[k],rgba(tint,.5+flash),j===0?2:1)
+    }
+    line(p[1],p[2],'#f1fdff',1.65)
+    line(p[0],p[1],ramp(p[0],p[1],[[0,'#192434'],[.63,'#fff'],[1,'#deedff']]),1.3)
+    if(flash>.48) {
+      c.globalCompositeOperation='lighter'
+      glow(p[1],38,25,tint,(flash-.48)*.8)
+      glow(p[1],9,6,silver,flash)
+      c.globalCompositeOperation='source-over'
+    }
+  }
+
+  // Each sheet is a tapered volume with a bright core and a sharp penumbra.
+  function shaft(a,b,start,end,col,power) {
+    const dx=b[0]-a[0], dy=b[1]-a[1], len=Math.hypot(dx,dy)
+    if(len<1 || power<.004) return
+    const offset=(p,d)=>[p[0]-dy*d/len,p[1]+dx*d/len]
+    const band=(f,g,amp)=>{
+      const strength=power*amp
+      face([offset(a,start*f),offset(a,start*g),offset(b,end*g),offset(b,end*f)],
+        ramp(a,b,[[0,rgba(col,strength)],[.15,rgba(col,strength*.76)],
+          [.67,rgba(col,strength*.43)],[1,rgba(col,strength*.21)]]))
+    }
+    band(-1,1,.34); band(-1,-.92,.32); band(-.83,-.22,.18)
+    band(-.42,.21,.31); band(-.41,-.37,.74); band(.87,1,.14)
+    line(a,b,rgba(col,power*.55),1.6)
+  }
+  function flare(p,col,k) {
+    glow(p,174,158,col,k*.72)
+    glow(p,142,6,col,.48*k)
+    glow(p,58,58,col,k)
+    glow(p,11,11,[255,255,255],k*1.5)
+    oval(...p,4,4,rgba(silver,k))
+  }
+  function lights(wings,q,fan,star,heat) {
+    c=light; c.clearRect(0,0,W,H)
+    c.globalCompositeOperation='lighter'
+    const cold=1-fan-star
+    for(const sx of [-1,1]) for(const sy of [-1,1]) {
+      const lamp=[sx*432,895+sy*350,-235]
+      const source=project(lamp)
+      const col=blend(silver,sx===sy?fire:ice,heat)
+      const focus=875+sy*(148*cold+192*star)+sx*fan*218+29*sin(3*q)
+      const aim=[X,focus]
+      flare(source,col,.88)
+      shaft(source,aim,3,67+fan*47,col,1.54)
+      const ext=blend(source,aim,2.34)
+      shaft(aim,ext,13,55+fan*28,col,.82)
+      for(let j=-2;j<=2;j++) {
+        const t=[aim[0],aim[1]+j*(26+fan*33)]
+        shaft(source,blend(source,t,2.28),.8,4+star*5,col,.85-.43*star)
+      }
+      glow(aim,314,366,col,.53)
+      // Intersect the reflected ray with the hall envelope.
+      for (const w of wings) {
+        if(w.side!==sx) continue
+        const d=(w.pos[1]-focus)/(74+fan*86+star*138)
+        const energy=(.16*cold+1.15*fan+1.15*star)*Math.exp(-d*d)
+        if(energy<.016) continue
+        const incoming=w.pos.map((v,i)=>v-lamp[i])
+        const dot=incoming.reduce((sum,v,i)=>sum+v*w.n[i],0)
+        const r=incoming.map((v,i)=>v-2*dot*w.n[i])
+        const dist=min(...r.map((v,i)=>((v>0?[720,1490,1920]:[-720,-570,-530])[i]-w.pos[i])/v))
+        const hit=project(w.pos.map((v,i)=>v+dist*r[i]))
+        const p=project(w.pos), k=energy*(.4+.6*abs(dot)/Math.hypot(...incoming))
+        w.energy+=k
+        shaft(p,hit,4,12+(w.i%4)*12,col,k)
+        glow(p,112,90,col,.31*k)
+        glow(hit,87,136,col,.38*k)
+        for(let j=0;j<3;j++) {
+          const [x,y]=[hit[0]-j*sx*27,hit[1]+j*sy*19], len=31-6*j
+          face([[x,y],[x+len,y-7],[x+len-4,y+10],[x-4,y+17]],rgba(col,k*(.66-j*.2)))
+        }
+      }
+    }
+    // Disperse a crown of light through the centre on the last beat.
+    for(let i=0;i<22;i++) {
+      const a=i*tau/22+.16*sin(q), d=sin(a)>0?min(1120,618/sin(a)):1120
+      const col=blend(ice,fire,.5+.5*cos(3*a))
+      shaft([X,865],[X+d*cos(a),865+d*sin(a)],4,9+45*pow(cos(i*61),4),col,star*1.05)
+    }
+    glow([X,865],392,566,silver,star*.89)
+    c.globalCompositeOperation='destination-out'
+    const tex=c.createPattern(haze.canvas,'repeat')
+    c.save(); c.translate(85*sin(q),65*cos(q)); rect(-100,-100,W+200,H+200,tex); c.restore()
+    c=main; c.globalCompositeOperation='lighter'; c.drawImage(light.canvas,0,0)
+    c.globalCompositeOperation='source-over'
+  }
+
+  function pavement(q,heat) {
+    const base=1480
+    reflection.drawImage(screen,0,base-700,W,700,0,0,W,700)
+    // Rough tile reflection, sampled in narrow horizontal strips.
+    c.save(); c.beginPath(); c.rect(0,base,W,H-base); c.clip()
+    rect(0,base,W,H-base,'#030506')
+    seed=217
+    for(let y=0;y<H-base;) {
+      const n=1+floor(random()*5)
+      const dx=(random()-.5)*(3+.033*y)
+      c.globalAlpha=(.55-.0007*y)*(.45+random()*.55)
+      c.drawImage(reflection.canvas,0,700-(y+n)*1.48,W,n*1.48,dx,base+y,W,n)
+      y+=n
+    }
+    c.globalAlpha=1
+    for(let i=-6;i<=6;i++)
+      line([X,horizon],[X+i*385,1950],'#010203',3)
+    for(let i=0;i<6;i++) {
+      const y=horizon+380/(1-i*.102)
+      rect(0,y,W,4,'#010204');rect(0,y+4,W,1,'#a3d5ff33')
+    }
+    c.globalCompositeOperation='lighter'
+    for(let i=0;i<66;i++) {
+      const x=X+616*sin(i*35+2*q), y=base+434*pow(.5+.5*cos(i*12+q),2)
+      const col=blend(silver,i%2?fire:ice,heat)
+      const dx=(x-X)*.35, w=13+26*sin(i)**2
+      face([[x,y],[x+w,y],[x+w+dx,y+36],[x+dx,y+36]],rgba(col,.16*pow(cos(i+2*q),8)))
+    }
+    c.restore()
+    glow([X,1487],465,112,ice,.18)
+    for (const [y,rad,h] of [[1465,284,62],[1434,255,54],[1414,105,22],[1401,52,10]]) {
+      const chrome=ramp([X-rad,0],[X+rad,0],[[0,'#1e2a34'],[.1,'#060708'],[.27,'#3b5065'],
+        [.33,'#101923'],[.4,'#030405'],[.84,'#0c1218'],[.87,'#65747d'],[1,'#020409']])
+      oval(X,y+20,rad,h,chrome)
+      rect(X-rad,y,rad*2,20,chrome)
+      oval(X,y,rad,h,'#05080c')
+      oval(X,y,rad,h,chrome,3)
+      for(let i=0;i<12;i++) {
+        const a=i*tau/12+q
+        c.beginPath(); c.ellipse(X,y,rad-1,h,0,a,a+.23)
+        c.strokeStyle=rgba(blend(silver,fire,heat*(i%2)),pow(cos(a*3-q),6))
+        c.lineWidth=1.7; c.stroke()
+      }
+    }
+  }
+  function finish() {
+    bloom.drawImage(screen,0,0,180,320)
+    c.globalCompositeOperation='lighter'
+    c.globalAlpha=.44; c.filter='blur(12px)'
+    c.drawImage(bloom.canvas,0,0,W,H)
+    c.filter='none'
+    c.globalCompositeOperation='overlay'
+    c.globalAlpha=.125
+    rect(0,0,W,H,c.createPattern(grain.canvas,'repeat'))
+    c.globalAlpha=1; c.globalCompositeOperation='source-over'
+  }
+  function frame(t) {
+    const q=t*tau/12, beat=q-PI/6
+    const cue=offset=>pow((1+2*cos(beat-offset))/3,2)
+    const fan=cue(tau/3), star=cue(2*tau/3)
+    const heat=fan+star*.83
+    const wings=rotor(q+.25*sin(3*beat)+.75)
+    c.drawImage(hall.canvas,0,0)
+    lights(wings,q,fan,star,heat)
+    for(const w of wings) if(w.z>=0) mirror(w,heat)
+    spindle()
+    for(const w of wings) if(w.z<0) mirror(w,heat)
+    pavement(q,heat)
+    finish()
+  }
+  textures()
+  architecture()
+  const raw=new URLSearchParams(location.search).get('t')
+  const target=raw?.trim()?parseFloat(raw):matchMedia('(prefers-reduced-motion: reduce)').matches?5:NaN
+  if(Number.isFinite(target) && target>=0) frame(target%12)
+  else {
+    const start=performance.now()
+    function play() {
+      frame(((performance.now()-start)/1000)%12)
+      requestAnimationFrame(play)
+    }
+    play()
+  }
+})()
+</script>
+</html>
