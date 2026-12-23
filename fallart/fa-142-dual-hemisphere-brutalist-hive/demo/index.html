@@ -1,0 +1,615 @@
+<!doctype html>
+<html lang="zh-CN" data-reduced-motion-t="7.5">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>冰火六棱 · 双半球粗野圣物</title>
+<style>
+  body { margin:0; background:#020610; display:grid; place-items:center; height:100dvh; overflow:hidden }
+  canvas { display:block; width:min(100vw,56.25dvh); height:auto; cursor:pointer; touch-action:manipulation }
+</style>
+<canvas width="1080" height="1920" aria-label="悬浮石印从冰川裂入熔岩柱阵。点击切换场景。"></canvas>
+<script>
+/* FallArt 约定：URL 参数 ?t=<秒> 跳到该时间点并暂停；?t= 不带值或没有该参数时正常播放。
+   做法：接管 performance.now 与 requestAnimationFrame，用虚拟时钟从 0 快进到 t（不改 demo 自身逻辑）。 */
+(function () {
+  var q = new URLSearchParams(location.search);
+  if (!q.has('t')) return;
+  var raw = (q.get('t') || '').trim();
+  if (raw === '') return;
+  var target = parseFloat(raw);
+  if (!isFinite(target) || target < 0) return;
+  var STEP = 1000 / 30, targetMs = target * 1000;
+  var vnow = 0, frozen = false, cbs = new Map(), nextId = 1;
+  var nativeRAF = window.requestAnimationFrame.bind(window);
+  performance.now = function () { return vnow; };
+  if (window.Date) { var base = Date.now(); Date.now = function () { return base + vnow; }; }
+  window.requestAnimationFrame = function (cb) { var id = nextId++; cbs.set(id, cb); return id; };
+  window.cancelAnimationFrame = function (id) { cbs.delete(id); };
+  function runFrame() { var list = Array.from(cbs.values()); cbs.clear(); list.forEach(function (cb) { try { cb(vnow); } catch (e) { console.error(e); } }); }
+  function advance() {
+    if (vnow >= targetMs) { frozen = true; runFrame(); return; }
+    vnow = Math.min(targetMs, vnow + STEP);
+    runFrame();
+    setTimeout(advance, 0);
+  }
+  function start() { setTimeout(advance, 0); }
+  if (document.readyState === 'complete') start(); else window.addEventListener('load', start);
+})();
+</script>
+<script>
+/* FallArt 约定：响应 prefers-reduced-motion。
+   系统开启「减弱动效」时：demo 停在代表帧（data-reduced-motion-t，默认 6 秒）并暂停；未开启时不改变 demo 行为。
+   做法与 seek.js 相同：接管 performance.now / requestAnimationFrame，用虚拟时钟从 0 快进到代表帧后冻结。
+   若 URL 带 ?t=<秒>（seek.js 接管），本脚本不介入。 */
+(function () {
+  var q = new URLSearchParams(location.search);
+  if (q.has('t') && (q.get('t') || '').trim() !== '') return;
+  var mq = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+  if (!mq || !mq.matches) return;
+  var attr = document.documentElement.getAttribute('data-reduced-motion-t');
+  var target = parseFloat(attr);
+  if (!isFinite(target) || target < 0) target = 6;
+  var STEP = 1000 / 30, targetMs = target * 1000;
+  var vnow = 0, cbs = new Map(), nextId = 1;
+  performance.now = function () { return vnow; };
+  window.requestAnimationFrame = function (cb) { var id = nextId++; cbs.set(id, cb); return id; };
+  window.cancelAnimationFrame = function (id) { cbs.delete(id); };
+  function runFrame() { var list = Array.from(cbs.values()); cbs.clear(); list.forEach(function (cb) { try { cb(vnow); } catch (e) { console.error(e); } }); }
+  function markPausedUI() {
+    // 统一把播放控件显示成暂停态（各 demo 的控件写法不同，这里按常见约定逐一设置）
+    try {
+      document.body.classList.add('paused');
+      var btns = document.querySelectorAll('#play, #playback, .play-toggle');
+      btns.forEach(function (b) {
+        b.classList.add('paused');
+        b.setAttribute('data-paused', 'true');
+        var zh = /[\u4e00-\u9fff]/.test(b.getAttribute('aria-label') || '');
+        var lab = zh ? '继续播放' : 'Play';
+        b.setAttribute('aria-label', lab); b.title = lab;
+      });
+      document.querySelectorAll('#status, .status, #live-label, #play-label').forEach(function (el) {
+        el.setAttribute('data-paused', '');
+        var leaf = el.children.length ? el.lastElementChild : el;
+        var t = (leaf.textContent || '').trim();
+        if (/^(Playing|Live|PLAYING)$/i.test(t)) leaf.textContent = 'Paused';
+        else if (/^(Pause|PAUSE)$/.test(t)) leaf.textContent = 'Still';
+      });
+    } catch (e) { console.error(e); }
+  }
+  function advance() {
+    if (vnow >= targetMs) { runFrame(); document.documentElement.setAttribute('data-reduced-motion', 'frozen'); markPausedUI(); return; }
+    vnow = Math.min(targetMs, vnow + STEP);
+    runFrame();
+    setTimeout(advance, 0);
+  }
+  function start() { setTimeout(advance, 0); }
+  if (document.readyState === 'complete') start(); else window.addEventListener('load', start);
+})();
+</script>
+<script>
+'use strict';
+const screenCanvas = document.querySelector('canvas');
+let c = screenCanvas.getContext('2d', {alpha:false});
+const TAU = 2 * Math.PI, {sin,cos,abs,pow} = Math;
+let seed = 42;
+function rnd(a=0,b=1) {
+  seed = (Math.imul(1664525,seed)+1013904223)>>>0;
+  return a+(b-a)*seed/4294967296;
+}
+const pick = list=>list[Math.floor(rnd(0,list.length))];
+const mix = (a,b,k)=>a+(b-a)*k;
+const lerp = (a,b,k)=>[mix(a[0],b[0],k),mix(a[1],b[1],k)];
+const add = ([x,y],u,v)=>[x+u,y+v];
+const series = (n,fn)=>Array.from({length:n},(_,i)=>fn(i));
+function ease(a,b,x) {
+  const u=Math.max(0,Math.min(1,(x-a)/(b-a)));
+  return u*u*(3-2*u);
+}
+function surface(w,h,draw) {
+  const prev=c, canvas=document.createElement('canvas');
+  canvas.width=w; canvas.height=h;
+  c=canvas.getContext('2d');
+  draw();
+  c=prev;
+  return canvas;
+}
+function path(p) {
+  c.beginPath(); c.moveTo(...p[0]);
+  for(let i=1;i<p.length;i++) c.lineTo(...p[i]);
+}
+function poly(p,color) { path(p); c.closePath(); c.fillStyle=color; c.fill() }
+function line(p,color,w=1) { path(p); c.strokeStyle=color; c.lineWidth=w; c.stroke() }
+function rect(x,y,w,h,color) { c.fillStyle=color; c.fillRect(x,y,w,h) }
+function grad(a,b,...colors) {
+  const g=c.createLinearGradient(...a,...b);
+  colors.forEach((v,i)=>g.addColorStop(i/(colors.length-1),v));
+  return g;
+}
+function glow(x,y,w,h,color) {
+  c.save(); c.translate(x,y); c.scale(w,h);
+  const g=c.createRadialGradient(0,0,0,0,0,1);
+  g.addColorStop(0,color); g.addColorStop(1,color.slice(0,7)+'00');
+  rect(-1,-1,2,2,g); c.restore();
+}
+function ring(x,y,w,h,n=6,a=0) {
+  return series(n,i=>[x+w*cos(a+i*TAU/n),y+h*sin(a+i*TAU/n)]);
+}
+function jag(a,b,rough,n=5) {
+  if(!n) return [a];
+  const m=add(lerp(a,b,.5),rnd(-rough,rough),rnd(-rough,rough));
+  return [...jag(a,m,rough*.53,n-1),...jag(m,b,rough*.53,n-1)];
+}
+function crack(a,b,w,light,dark) {
+  const p=[...jag(a,b,Math.hypot(b[0]-a[0],b[1]-a[1])*.14,5),b];
+  line(p.map(q=>add(q,w,w)),light,w*.7); line(p,dark,w);
+  for(let i=3;i<30;i+=8) {
+    const end=add(p[i],rnd(-27,27)*w,rnd(-22,22)*w);
+    line([...jag(p[i],end,6*w,3),end],i%3?light:dark,.5*w);
+  }
+}
+
+// Tileable, multi-scale height field with directional relief.
+const stone = surface(512,512,()=>{
+  const h=new Float32Array(512*512);
+  for(let step=64;step>=1;step/=2) {
+    const n=512/step, z=series(n*n,()=>rnd(-1,1));
+    for(let y=0;y<512;y++) {
+      const row=Math.floor(y/step)*n, next=(row+n)%(n*n);
+      for(let x=0;x<512;x++) {
+        const k=Math.floor(x/step), j=(k+1)%n, u=x%step/step;
+        h[x+y*512]+=mix(mix(z[row+k],z[row+j],u),mix(z[next+k],z[next+j],u),y%step/step)*pow(step,.32);
+      }
+    }
+  }
+  const data=c.createImageData(512,512);
+  for(let i=0;i<h.length;i++) {
+    const slope=h[i]-h[(i+513)%h.length];
+    const v=128+h[i]*11+slope*44+rnd(-25,25);
+    data.data[4*i]=data.data[4*i+1]=data.data[4*i+2]=v;
+    data.data[4*i+3]=255;
+  }
+  c.putImageData(data,0,0);
+});
+function texture(amount,x,y,w,h,mode='overlay') {
+  c.save(); c.globalCompositeOperation=mode; c.globalAlpha=amount;
+  rect(x,y,w,h,c.createPattern(stone,'repeat')); c.restore();
+}
+
+const blues=['#032051','#094193','#0c64be','#82deff','#e2fcff','#3ba4e1','#1263aa'];
+function prism(a,b,width) {
+  const dx=b[0]-a[0],dy=b[1]-a[1], s=width/Math.hypot(dx,dy);
+  const point=(k,t)=>add(lerp(a,b,k),-s*dy*t,s*dx*t);
+  const l=point(.68,-.56),r=point(.81,.43),m=point(.61,.08);
+  poly([a,l,b,r],grad(a,b,'#020d38','#1161b4','#cafaff'));
+  poly([a,l,m],grad(l,m,pick(blues),'#022460'));
+  poly([a,r,m],grad(a,r,'#051135',pick(blues),'#80ddff'));
+  poly([l,b,m],grad(l,b,'#0a4d98','#edffff'));
+  poly([m,b,r],grad(r,b,'#004890','#aef8ff'));
+  line([l,b,r],'#e9ffffcc',1.8);
+  for(let i=0;i<13;i++) {
+    const u=rnd(.1,.94), p=lerp(l,m,u);
+    line([lerp(p,a,rnd(.04,.3)),lerp(p,b,rnd(.12,.95))],'#c8fbff40',rnd(.4,2));
+  }
+}
+const glacier=surface(1240,2160,()=>{
+  c.translate(80,120);
+  const x=540,y=850;
+  rect(-80,-120,1240,2160,'#0a4899');
+  glow(x,y,750,940,'#e8ffff');
+  // Successive hexagonal cross sections, projected towards a common vanishing point.
+  for(const r of [130,184,263,372,535,760,1090,1550]) {
+    const inner=ring(x,y,r,r*1.13),outer=ring(x,y,r*1.46,r*1.46*1.13);
+    for(let j=0;j<6;j++) {
+      const k=(j+1)%6;
+      const p=(u,v)=>lerp(lerp(inner[j],inner[k],u),lerp(outer[j],outer[k],u),v);
+      const a=p(0,0),b=p(1,0);
+      c.save(); path([a,b,p(1,1.02),p(0,1.02)]); c.clip();
+      poly([a,b,p(1,1.02),p(0,1.02)],grad(p(.5,0),p(.5,1),'#b1f8ff','#185dab','#041339','#062355'));
+      for(let u=0;u<1;) {
+        const v=u+rnd(.045,.28), low=rnd(.42,1.13);
+        const A=p(u,0), B=p(v,0), D=p(u,1.1), E=p(v,1.1),M=p(rnd(u,v),low);
+        poly([A,B,M,D],grad(A,D,pick(blues),pick(blues),'#001337'));
+        poly([B,M,E],grad(E,B,'#001634',pick(blues)));
+        poly([A,p(v,rnd(.02,.28)),M],pick(blues)+'76');
+        for(let f=0;f<9;f++) {
+          const t=rnd(u,v), z=rnd(-.12,.98);
+          poly([p(t,z),p(t+rnd(.001,.037),z),p(t,rnd(.1,1))],pick(blues)+pick(['35','6a','ba']));
+        }
+        line([A,D],'#a3dcff90',rnd(.4,3));
+        if(rnd()<.65) crack(p(u,.06),p(v,.78),rnd(.5,2.6),'#e0fcffb0','#03265990');
+        u=v;
+      }
+      poly([a,b,p(1,.115),p(0,.115)],grad(a,b,'#186ab3','#b1faff','#19579d','#efffff'));
+      line([a,b],'#f1ffff',r*.006);
+      line([p(0,.124),p(1,.124)],'#02142b',r*.009);
+      c.restore();
+    }
+  }
+  glow(x,y,620,800,'#85e4ff');
+  glow(x,y-42,420,535,'#ffffff');
+  // Broken ice shelf catches the light below the vault.
+  const shelf=1240;
+  rect(-80,shelf,1240,800,grad([0,shelf],[0,2040],'#569bd2','#12407e','#031137','#01051a'));
+  for(let i=0;i<1250;i++) {
+    const z=pow(rnd(),2), X=rnd(-100,1180), Y=shelf+z*820, size=18+z*130;
+    poly([[X,Y],[X+rnd(.2,1)*size,Y-rnd(0,size*.15)],[X+size,Y+size*.06],[X+(X-x)*.19,Y+size*.65]],pick(blues)+'4b');
+  }
+  for(let i=0;i<65;i++) crack([rnd(-80,1160),rnd(1250,2050)],[rnd(250,830),rnd(1250,1660)],rnd(.5,2),'#b7fcff9a','#001c47');
+  glow(540,1245,610,130,'#c6faff');
+  glow(540,1370,195,420,'#6be7ffab');
+  glow(540,1400,288,67,'#010c36');
+  for(const d of [-1,1]) {
+    for(let i=0;i<33;i++) {
+      const Y=rnd(1370,2130),X=x+d*(rnd(340,670)-(Y-1370)*.19);
+      prism([X,Y],[X-d*rnd(-65,160),Y-rnd(90,500)],rnd(38,170));
+    }
+    for(let i=0;i<10;i++) {
+      const X=x+d*rnd(270,680);
+      prism([X,-150],[X-d*rnd(-70,160),rnd(70,620)],rnd(35,170));
+    }
+  }
+  texture(.36,-80,-120,1240,2160);
+});
+
+function basalt(x,y,r,depth) {
+  const h=r*.35;
+  const cap=ring(x,y,r,h,6,-Math.PI/2);
+  const lava='#ff9b29', hot='#ffe097';
+  for(let j=1;j<=3;j++) {
+    const a=cap[j],b=cap[j+1],end=add(b,0,1150);
+    const color=j===3?'#43151a':j===2?'#a8451c':'#652213';
+    const face=[a,b,end,add(a,0,1150)];
+    c.save(); path(face); c.clip();
+    poly(face,grad(a,add(a,0,2.2*r),color,'#250b10','#0b070e'));
+    for(let i=0;i<42;i++) {
+      const u=rnd(),p=lerp(a,b,u),q=lerp(a,b,u+rnd(.005,.13)),len=r*rnd(.04,2.5);
+      poly([p,q,add(q,0,len*.71),add(p,0,len)],grad(p,add(p,0,len),
+        pick(['#ff79245c','#050311aa','#030309c0','#ffb65f5a']),'#05020714'));
+    }
+    for(let i=0;i<7;i++) {
+      const p=lerp(a,b,rnd());
+      crack(p,add(p,r*rnd(-.16,.16),r*rnd(.17,1.2)),r*.008,'#ed752536','#09080bcf');
+    }
+    if(j===3) rect(x-r,y-h,r*2,1150,grad(a,b,'#0f040acb','#25080e63'));
+    line([a,add(a,0,2*r)],grad(a,add(a,0,2*r),j===3?lava:hot,'#f7400033','#00000000'),r*.026);
+    poly([a,b,add(b,0,r*.044),add(a,0,r*.044)],grad(a,b,'#ffa021',j===3?'#41110d':'#9c3812','#ff9621'));
+    c.restore();
+  }
+  c.save(); path(cap); c.clip();
+  poly(cap,grad([x,y-h],[x,y+h],'#ffe18f','#dc6c2b','#662317'));
+  // Angular flakes and fractured lava crust in the recessed crown.
+  c.translate(x,y); c.scale(1,.35);
+  const lip=ring(0,0,r*.93,r*.93,6,-Math.PI/2);
+  poly(lip,grad([0,-r],[0,r],'#641d0d','#ee7328','#411718'));
+  for(let i=0;i<261;i++) {
+    const X=rnd(-r,r), Y=rnd(-r,r), s=r*rnd(.017,.165);
+    const p=ring(X,Y,s,s*rnd(.45,1),5,rnd()).map(q=>lerp([X,Y],q,rnd(.54,1.22)));
+    poly(p,pick(['#27071060','#54111067','#ffba524a','#ffed8e49']));
+    line(p.slice(0,3),'#ffdc884e',r*.006);
+  }
+  for(let i=0;i<21;i++) {
+    const a=lerp([0,0],pick(lip),rnd(.12,.92)),b=lerp(pick(lip),pick(lip),rnd());
+    crack(a,b,r*rnd(.006,.024),i%3?hot:lava,i%4?'#2c0d0b':'#ffb23f');
+  }
+  line([...lip,lip[0]],'#43110a',r*.028);
+  c.restore();
+  for(let i=0;i<6;i++) {
+    const a=cap[i],b=cap[(i+1)%6];
+    const p=[...jag(a,b,r*.011,5),b];
+    line(p,grad(a,b,lava,hot,'#fffbc2',lava),r*(i>=2&&i<=3?.012:.027));
+    if(i===5||i===0) glow(...lerp(a,b,.48),r*.55,r*.071,'#fff5a7ea');
+  }
+  if(depth) {
+    c.save();
+    path([...cap.slice(4),...cap.slice(0,3),add(cap[2],0,1150),add(cap[4],0,1150)]);
+    c.clip(); rect(x-r,y-h,r*2,1140,'rgba(255,137,50,'+depth+')'); c.restore();
+  }
+}
+const badlands=surface(1240,2160,()=>{
+  c.translate(80,120);
+  rect(-80,-120,1240,2160,grad([0,-120],[0,1180],'#6e1916','#db4619','#ffa047','#ffde8d','#e3530b'));
+  glow(791,465,680,710,'#ffcf54');
+  glow(791,465,420,425,'#fff9b0');
+  poly(ring(791,465,139,139,128),'#fffed6');
+  for(let i=0;i<116;i++) {
+    const x=rnd(-140,1150), y=rnd(-110,760), w=rnd(24,470);
+    const p=jag([x,y],[x+w,y-w*.065],rnd(.5,8),5);
+    poly([...p,[x+w,y-w*.07],[x-w*.46,y+4]],pick(['#fff1ac22','#ac240f1b','#ffcc6f39']));
+  }
+  for(let i=0;i<4;i++) {
+    const y=716+i*72;
+    const ridge=[];
+    for(let j=-2;j<13;j++) {
+      const x=j*117, height=rnd(-96,63)-abs(x-540)*.14;
+      ridge.push(...jag([x,y+height],[x+117,y+height+rnd(-12,35)],16,5));
+    }
+    poly([...ridge,[1200,1350],[-120,1350]],grad([0,y-125],[0,y+120],['#ed8836','#d56523','#a73312','#7b210e'][i],'#ffad48'));
+  }
+  glow(520,961,930,370,'#ffb437');
+  for(let j=0;j<4;j++) {
+    const r=[52,78,111,162][j];
+    for(let i=-9;i<=9;i++) {
+      const x=540+(i+(j%2)*.5)*r*1.79;
+      if(x< -80-r||x>1160+r) continue;
+      const y=925+j*89+r*rnd(-.9,1.05)-abs(x-540)*.13;
+      basalt(x,y,r,.61-j*.18);
+    }
+  }
+  texture(.13,-80,-120,1240,1600);
+  glow(450,1190,940,240,'#ff9629d0');
+  glow(910,1050,494,186,'#ffdd7ca9');
+  basalt(-46,1150,206,.09); basalt(1112,1090,235,.09);
+  basalt(211,1376,217,.04); basalt(874,1427,230,.02);
+  basalt(540,1316,299,0);
+  glow(540,1292,278,87,'#ffca52b0');
+  glow(540,1324,179,37,'#501108c2');
+  basalt(-20,1580,288,0); basalt(1050,1638,315,0);
+  // Fade the granular foreground into the atmospheric distance.
+  const relief=surface(1240,1170,()=>{
+    rect(0,0,1240,1170,c.createPattern(stone,'repeat'));
+    c.globalCompositeOperation='destination-in';
+    rect(0,0,1240,1170,grad([0,0],[0,474],'#00000000','#00000083'));
+  });
+  c.globalCompositeOperation='overlay'; c.drawImage(relief,-80,870);
+  c.globalCompositeOperation='source-over';
+});
+const foreground=surface(1240,640,()=>{
+  c.translate(80,-1400);
+  glow(380,1705,560,163,'#ff5e009e');
+  basalt(393,1795,370,0); basalt(979,2064,460,0); basalt(-82,2017,354,0);
+  const silhouette=c.canvas;
+  const relief=surface(1240,640,()=>{
+    c.drawImage(silhouette,0,0);
+    c.globalCompositeOperation='source-in';
+    rect(0,0,1240,640,c.createPattern(stone,'repeat'));
+  });
+  c.globalCompositeOperation='overlay'; c.globalAlpha=.6;
+  c.drawImage(relief,-80,1400);
+});
+
+// The six visible outline edges come from a rotating cube projected onto
+// three affine planes. Bake the tooling and grain in each plane's own space.
+const size=640;
+function bevel(points,base,edge,shadow,w) {
+  poly(points,base);
+  for(let i=0;i<points.length;i++) {
+    const p=points[i],q=points[(i+1)%points.length];
+    const light=q[0]-p[0]>q[1]-p[1];
+    line([p,q],light?edge:shadow,w);
+    line([p,q],light?'#ffffff59':'#000000ad',1.3);
+  }
+}
+function chamfer(x,y,w,h,d) {
+  return [[x+d,y],[x+w-d,y],[x+w,y+d],[x+w,y+h-d],[x+w-d,y+h],[x+d,y+h],[x,y+h-d],[x,y+d]];
+}
+function plate(hot,face) {
+  const rim=hot?'#ffbf60':'#aff8ff', core=hot?'#ff8211':'#15cfff';
+  const steel=hot?'#885137':'#466381', black='#040710', dark=hot?'#261619':'#0a182a';
+  const metal=(x,y,w,h)=>grad([x,y],[x+w,y+h],steel,dark,black,dark);
+  const box=(x,y,w,h,d,t=5)=>bevel(chamfer(x,y,w,h,d),metal(x,y,w,h),rim,black,t);
+  return surface(size,size,()=>{
+    rect(0,0,640,640,metal(0,0,550,860));
+    box(4,4,632,632,4,9);
+    bevel(chamfer(30,30,580,580,36),black,'#02030a',steel,10);
+    box(47,47,546,546,28,6);
+    if(face===2) {
+      for(let i=0;i<4;i++) {
+        c.save(); c.translate(320,320); c.rotate(i*Math.PI/2);
+        line([[-248,-94],[-248,-210],[-210,-248],[-94,-248]],black,18);
+        line([[-248,-94],[-248,-210],[-210,-248],[-94,-248]],rim,3);
+        c.restore();
+      }
+      for(const r of [244,224,179,147,106,77]) {
+        bevel(ring(320,320,r,r,8,Math.PI/8),r===77?core:metal(120,80,310,490),rim,black,9);
+      }
+      for(let i=0;i<96;i++) {
+        const a=TAU*i/96;
+        line([[320+181*cos(a),320+181*sin(a)],[320+205*cos(a),320+205*sin(a)]],i%4?steel:rim,3);
+      }
+      poly(ring(320,320,51,51,6),black);
+      glow(330,300,390,390,hot?'#ff8b193b':'#93ecff4d');
+    } else {
+      for(let i=0;i<2;i++) {
+        c.save();
+        if(i) { c.translate(640,0); c.scale(-1,1) }
+        // Paired, stepped buttresses flank the luminous central mortise.
+        const P=[[59,93],[95,57],[266,57],[266,173],[196,243],[196,398],[266,469],[266,582],[97,582],[59,545]];
+        bevel(P,metal(0,34,276,410),steel,black,10);
+        for(let j=0;j<5;j++) {
+          const t=j*23;
+          const path=[[90+t,533-t],[90+t,112+t],[114+t,88+t],[234,88+t]];
+          line(path,black,15); line(path.map(p=>add(p,5,5)),j===0?rim:steel,j===0?3:5);
+        }
+        line([[232,58],[232,141],[161,212],[161,424],[232,495],[232,582]],black,12);
+        line([[232,58],[232,141],[161,212]],rim,2);
+        for(let j=0;j<28;j++) rect(9,114+15*j,14,6,j%6?black:core);
+        c.restore();
+      }
+      const slot=[[320,70],[422,213],[422,425],[320,570],[218,425],[218,213]];
+      bevel(slot,black,steel,rim,8);
+      for(let j=0;j<2;j++) {
+        const p=slot.map(q=>lerp([320,320],q,.85-j*.14));
+        bevel(p,j?black:metal(170,160,195,403),rim,black,5);
+      }
+      poly([[320,166],[350,240],[350,400],[320,474],[290,400],[290,240]],core);
+      rect(311,211,18,218,'#fffef2');
+      glow(320,325,112,247,core+'76');
+      for(let i=0;i<8;i++) crack([rnd(50,589),rnd(20,600)],[rnd(0,640),rnd(180,450)],rnd(1,3),rim+'65',black);
+      if(face===1) rect(0,0,640,640,'#02021145');
+      rect(0,0,640,640,grad([0,0],[0,640],rim+'39','#00000000','#00000054'));
+    }
+    texture(.92,0,0,640,640);
+    texture(.115,0,0,640,640,'soft-light');
+    for(let i=0;i<2600;i++) rect(rnd(0,640),rnd(0,640),rnd(.3,2),rnd(.5,3),i%2?'#01010880':rim+'66');
+    line([[1,639],[1,1],[639,1]],rim,4);
+  });
+}
+const plates=[false,true].map(h=>series(3,j=>plate(h,j)));
+const split=[jag([0,419],[640,270],48,6),jag([0,270],[640,202],50,6)];
+split[0].push([640,270]); split[1].push([640,202]);
+
+function relic(t,hot,open,angle,tilt,width) {
+  const light=hot?'#ff7805':'#00caff', pale=hot?'#fff39e':'#daffff';
+  const u=width*cos(angle), v=width*sin(angle), h=width*Math.sqrt(1-tilt*tilt);
+  const gap=1.2+open*width*.213;
+  const front=[(u-v)/2,(u+v)*tilt/2-h/2];
+  const left=add(front,-u,-v*tilt),right=add(front,v,-u*tilt), back=add(left,v,-u*tilt);
+  const corners=[left,back,right,front];
+  // Inner surfaces become visible when the two halves pull apart.
+  const seamY=[419,320,202,270];
+  const seam=corners.map((p,i)=>add(p,0,h*seamY[i]/size));
+  poly(seam.map(p=>add(p,0,gap)),grad(left,right,'#280d12',light,'#301019'));
+  poly(seam.map(p=>add(p,0,-gap)),grad(left,right,'#130919',light,'#050209'));
+  const point=lerp(seam[3],seam[1],open*.31);
+  if(open>0) {
+    c.save(); c.globalAlpha=ease(.13,.66,open);
+    // Concentric milled steps along the fracture plane.
+    const floor=seam.map(p=>add(p,0,gap));
+    const center=lerp(floor[3],floor[1],.5);
+    for(let i=0;i<10;i++) {
+      const step=floor.map(p=>lerp(p,center,.055+i*.078));
+      bevel(step,grad(step[0],step[2],'#120b16',i%2?light:'#241014','#080815'),
+        i%2?light:pale,'#140711',1.8);
+    }
+    // Fill the chipped ends exposed between the straight steps and broken edge.
+    for(let j=0;j<2;j++) {
+      const a=floor[j?3:0],b=floor[j?2:3];
+      const ridge=split[j].map(([x,y])=>add(lerp(a,b,x/640),0,
+        (y-mix(split[j][0][1],split[j].at(-1)[1],x/640))*h/640));
+      poly([lerp(a,center,.17),...ridge,lerp(b,center,.17)],grad(a,b,'#140c15',light,'#170714'));
+    }
+    c.restore();
+  }
+  for(const top of [false,true]) {
+    const offset=top?-gap:gap;
+    for(let side=0;side<2;side++) {
+      const a=side?front:left,b=side?right:front;
+      c.save(); c.transform((b[0]-a[0])/640,(b[1]-a[1])/640,0,h/640,a[0],a[1]+offset);
+      const edge=split[side], y=top?0:640;
+      path([[0,y],...edge,[640,y]]); c.clip();
+      c.drawImage(plates[+hot][side],0,0);
+      line(edge,light+'55',45); line(edge,light,14); line(edge,'#fffef5',6);
+      c.restore();
+    }
+    if(top) {
+      c.save(); c.transform(u/640,v*tilt/640,-v/640,u*tilt/640,back[0],back[1]-gap);
+      c.drawImage(plates[+hot][2],0,0); c.restore();
+    }
+  }
+  c.save(); c.globalCompositeOperation='lighter';
+  const [X,Y]=point;
+  for(const p of [seam[0],seam[2],point]) glow(...p,49,47,light+'8c');
+  glow(X,Y,width*.42,66+gap,light+'89');
+  if(open>.01) {
+    c.globalAlpha=open;
+    for(let i=0;i<23;i++) {
+      const a=i*2.4+.11*t,r=width*(.64+.54*cos(i*37));
+      const end=[X+cos(a)*r,Y+sin(a)*r*.59];
+      poly([[X,Y],end,add(end,0,2+(i%4)*8)],grad(point,end,light+'b2',light+'00'));
+    }
+    for(let i=0;i<44;i++) {
+      const a=i*7.23+t*.49, r=width*(.12+.43*abs(sin(17*i)));
+      const x=X+r*cos(a), y=Y+r*sin(a)*.27-abs(sin(i*36+t))*gap*.59;
+      const d=1+5*abs(sin(56*i));
+      poly([[x-d,y],[x+d,y-2*d],[x,y+d]],i%3?pale:light);
+    }
+    glow(X,Y,width*1.12,8,pale); glow(X,Y,width*.65,32,light);
+    glow(X,Y,95,183,light);
+    poly([[X,Y-gap],[X+gap*.56,Y],[X,Y+gap],[X-gap*.56,Y]],pale);
+  }
+  glow(X,Y,28,37,'#ffffff');
+  c.restore();
+}
+
+const wave=[...jag([-100,250],[1180,-250],74,6),[1180,-250]];
+const fissures=wave.map(([x,y])=>{
+  const h=rnd(23,167), w=rnd(-.73,.73)*h;
+  return jag([0,0],[w,-h],h*.13,4);
+});
+const specks=series(660,()=>[rnd(-90,1170),rnd(-120,2040),rnd(.2,1),rnd(0,TAU)]);
+let px=0,py=0;
+function draw(t) {
+  const phase=t*TAU/16;
+  const heat=ease(5,10,t)-ease(14,16,t);
+  const open=ease(6.3,11,t)-ease(14,16,t);
+  const front=2420-2960*heat;
+  const fracture=wave.map(([x,y])=>[x,front+y+12*sin(x*.023+phase*11)]);
+  const zoom=1.034-.034*cos(phase);
+  const X=540+px*29+19*sin(phase), Y=851-88*open+py*18-25*sin(phase*3);
+  function scene(hot) {
+    c.save(); c.translate(540+px*9,870+py*7); c.scale(zoom,zoom);
+    c.drawImage(hot?badlands:glacier,-620,-990);
+    c.restore();
+    if(hot) {
+      c.save(); c.translate(540+px*36,870+py*17); c.scale(1+(zoom-1)*2,1+(zoom-1)*2);
+      c.drawImage(foreground,-620,530);
+      c.restore();
+    }
+    if(heat>0 && heat<1) {
+      c.save(); c.translate(540,front); c.rotate(-.375);
+      glow(0,0,1310,201,hot?'#ff5d00db':'#96f6ffb3');
+      c.restore();
+    }
+    c.save(); c.translate(X,Y); c.rotate(-.084*cos(phase)+.04*px);
+    relic(t,hot,open,.78+.27*sin(phase*2+.74)+.16*px,.39+.092*cos(phase*2)+.064*py,
+      425-64*cos(phase)-77*open);
+    c.restore();
+    for(const [x,y,z,a] of specks) {
+      const u=x+z*(43*sin(phase*2+a)+52*px);
+      const v=(y+120+6480+(hot?-1:1)*t*135*(z>.84?2:1))%2160-80;
+      const w=z*z*4.5;
+      c.globalAlpha=.54+.42*cos(phase*7+a);
+      if(z>.96) glow(u,v,w*3,w*3,hot?'#ff6c00b3':'#8fdaffb8');
+      poly([[u-w,v],[u+w*.6,v-z*(hot?10:3)],[u+w,v+w],[u,v+w*.76]],hot?'#fff18c':'#ffffff');
+    }
+    c.globalAlpha=1;
+  }
+  if(heat<1) scene(false);
+  if(heat>0) {
+    c.save();
+    path([...fracture,[1180,1970],[-100,1970]]); c.clip(); scene(true);
+    c.restore();
+    if(heat<1) {
+      for(const [w,color] of [[48,'#ff5b0038'],[17,'#ff8500bb'],[7,'#ffeb8f'],[3,'#ffffff']]) line(fracture,color,w);
+      for(let i=1;i<fracture.length;i++) {
+        const [x,y]=fracture[i], arm=fissures[i].map(([u,v])=>[x+u,y+v]);
+        const beam=grad(arm[0],arm.at(-1),'#fffde2','#92dfff00');
+        line(arm,beam,i%4?1.8:3);
+        if(i%3===0) poly([arm[0],add(arm[0],13,0),...arm.slice(2).reverse()],beam);
+        if(i%2) line([arm[4],add(arm[4],18,-6),add(arm[7],33,-16)],beam,1.6);
+        if(i%5===0) glow(x,y,101,46,'#fff196bc');
+      }
+    }
+  }
+}
+let base=performance.now(), jump=0;
+const readTime=()=>((performance.now()-base)/1000+jump)%16;
+const value=new URLSearchParams(location.search).get('t');
+const still=value?.trim() && isFinite(parseFloat(value)) && parseFloat(value)>=0;
+const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches && !value?.trim();
+function play() {
+  draw(readTime());
+  requestAnimationFrame(play);
+}
+if(still || reduce) {
+  // Every frame is stateless. Skip rasterization of the virtual clock's lead-in.
+  const stop=still?parseFloat(value):Number(document.documentElement.dataset.reducedMotionT);
+  function seek() {
+    if(performance.now()<stop*1000) requestAnimationFrame(seek);
+    else draw(stop%16);
+  }
+  requestAnimationFrame(seek);
+} else {
+  screenCanvas.onpointermove=e=>{
+    const b=screenCanvas.getBoundingClientRect();
+    px=2*(e.clientX-b.left)/b.width-1; py=2*(e.clientY-b.top)/b.height-1;
+  };
+  screenCanvas.onpointerleave=()=>{px=py=0};
+  screenCanvas.onclick=()=>{
+    const time=readTime();
+    jump=time<5?7.5:time<10?13:2.5; base=performance.now();
+  };
+  requestAnimationFrame(play);
+}
+</script>
+</html>

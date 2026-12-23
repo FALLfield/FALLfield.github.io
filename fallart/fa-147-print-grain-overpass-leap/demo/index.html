@@ -1,0 +1,431 @@
+<!doctype html>
+<html lang="zh-CN" data-reduced-motion-t="6">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>版画飞桥 · 粗颗粒黑影腾跃</title>
+<style>
+  body { margin:0; display:grid; place-items:center; height:100dvh; overflow:hidden; background:#00131c }
+  canvas { display:block; width:min(100vw,56.25dvh); height:auto; cursor:pointer; touch-action:manipulation }
+</style>
+<canvas width="1080" height="1920" aria-label="海湾悬臂桥之间，朱红翼滑车拖着白烟跃起。移动指针调整视角，点击跳到下一拍。"></canvas>
+<script>
+/* FallArt 约定：URL 参数 ?t=<秒> 跳到该时间点并暂停；?t= 不带值或没有该参数时正常播放。
+   做法：接管 performance.now 与 requestAnimationFrame，用虚拟时钟从 0 快进到 t（不改 demo 自身逻辑）。 */
+(function () {
+  var q = new URLSearchParams(location.search);
+  if (!q.has('t')) return;
+  var raw = (q.get('t') || '').trim();
+  if (raw === '') return;
+  var target = parseFloat(raw);
+  if (!isFinite(target) || target < 0) return;
+  var STEP = 1000 / 30, targetMs = target * 1000;
+  var vnow = 0, frozen = false, cbs = new Map(), nextId = 1;
+  var nativeRAF = window.requestAnimationFrame.bind(window);
+  performance.now = function () { return vnow; };
+  if (window.Date) { var base = Date.now(); Date.now = function () { return base + vnow; }; }
+  window.requestAnimationFrame = function (cb) { var id = nextId++; cbs.set(id, cb); return id; };
+  window.cancelAnimationFrame = function (id) { cbs.delete(id); };
+  function runFrame() { var list = Array.from(cbs.values()); cbs.clear(); list.forEach(function (cb) { try { cb(vnow); } catch (e) { console.error(e); } }); }
+  function advance() {
+    if (vnow >= targetMs) { frozen = true; runFrame(); return; }
+    vnow = Math.min(targetMs, vnow + STEP);
+    runFrame();
+    setTimeout(advance, 0);
+  }
+  function start() { setTimeout(advance, 0); }
+  if (document.readyState === 'complete') start(); else window.addEventListener('load', start);
+})();
+</script>
+<script>
+/* FallArt 约定：响应 prefers-reduced-motion。
+   系统开启「减弱动效」时：demo 停在代表帧（data-reduced-motion-t，默认 6 秒）并暂停；未开启时不改变 demo 行为。
+   做法与 seek.js 相同：接管 performance.now / requestAnimationFrame，用虚拟时钟从 0 快进到代表帧后冻结。
+   若 URL 带 ?t=<秒>（seek.js 接管），本脚本不介入。 */
+(function () {
+  var q = new URLSearchParams(location.search);
+  if (q.has('t') && (q.get('t') || '').trim() !== '') return;
+  var mq = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+  if (!mq || !mq.matches) return;
+  var attr = document.documentElement.getAttribute('data-reduced-motion-t');
+  var target = parseFloat(attr);
+  if (!isFinite(target) || target < 0) target = 6;
+  var STEP = 1000 / 30, targetMs = target * 1000;
+  var vnow = 0, cbs = new Map(), nextId = 1;
+  performance.now = function () { return vnow; };
+  window.requestAnimationFrame = function (cb) { var id = nextId++; cbs.set(id, cb); return id; };
+  window.cancelAnimationFrame = function (id) { cbs.delete(id); };
+  function runFrame() { var list = Array.from(cbs.values()); cbs.clear(); list.forEach(function (cb) { try { cb(vnow); } catch (e) { console.error(e); } }); }
+  function markPausedUI() {
+    // 统一把播放控件显示成暂停态（各 demo 的控件写法不同，这里按常见约定逐一设置）
+    try {
+      document.body.classList.add('paused');
+      var btns = document.querySelectorAll('#play, #playback, .play-toggle');
+      btns.forEach(function (b) {
+        b.classList.add('paused');
+        b.setAttribute('data-paused', 'true');
+        var zh = /[\u4e00-\u9fff]/.test(b.getAttribute('aria-label') || '');
+        var lab = zh ? '继续播放' : 'Play';
+        b.setAttribute('aria-label', lab); b.title = lab;
+      });
+      document.querySelectorAll('#status, .status, #live-label, #play-label').forEach(function (el) {
+        el.setAttribute('data-paused', '');
+        var leaf = el.children.length ? el.lastElementChild : el;
+        var t = (leaf.textContent || '').trim();
+        if (/^(Playing|Live|PLAYING)$/i.test(t)) leaf.textContent = 'Paused';
+        else if (/^(Pause|PAUSE)$/.test(t)) leaf.textContent = 'Still';
+      });
+    } catch (e) { console.error(e); }
+  }
+  function advance() {
+    if (vnow >= targetMs) { runFrame(); document.documentElement.setAttribute('data-reduced-motion', 'frozen'); markPausedUI(); return; }
+    vnow = Math.min(targetMs, vnow + STEP);
+    runFrame();
+    setTimeout(advance, 0);
+  }
+  function start() { setTimeout(advance, 0); }
+  if (document.readyState === 'complete') start(); else window.addEventListener('load', start);
+})();
+</script>
+<script>
+'use strict';
+const canvas = document.querySelector('canvas');
+const c = canvas.getContext('2d', { alpha:false, willReadFrequently:true });
+const W=canvas.width, H=canvas.height, {sin,cos,PI,sqrt}=Math;
+const ink='#000000', white='#ffffff', ivory='#fff6d9', stone='#d1b996', red='#ff381c';
+const blue='#0071bb', sky='#009ee1', teal='#00486a', sun='#ffb53b';
+const clamp=x=>Math.max(0,Math.min(x,1));
+const mix=(a,b,t)=>a+(b-a)*t;
+const pulse=(t,d)=>Math.exp(-t*t/(d*d));
+let seed=147;
+function rand(a=0,b=1) {
+  seed=(Math.imul(1664525,seed)+1013904223)>>>0;
+  return mix(a,b,seed/4294967296);
+}
+function path(color,d) {
+  c.fillStyle=color; c.fill(new Path2D(d));
+}
+function shape(color,points) {
+  c.beginPath();
+  for(const [x,y] of points) c.lineTo(x,y);
+  c.closePath(); c.fillStyle=color; c.fill();
+}
+function oval(color,x,y,w,h=w,a=0) {
+  c.beginPath(); c.ellipse(x,y,w,h,a,0,PI*2);
+  c.fillStyle=color; c.fill();
+}
+function place(x,y,s=1,a=0) {
+  c.save(); c.translate(x,y); c.rotate(a); c.scale(s,s);
+}
+
+// Fixed paper fibres. Sample neighbouring pixels along the torn edge of
+// each colour plate. No interpolation between inks, including at silhouettes.
+const grain=new Int8Array(W*H), tooth=new Int16Array(W*H);
+function paper() {
+  for(const step of [16,7,3,1]) {
+    const stride=Math.ceil(W/step)+1, rows=Math.ceil(H/step)+1;
+    const noise=Float32Array.from({length:stride*rows},()=>rand(-1,1));
+    const weight=step===1?23:step===3?16:step===7?8:5;
+    for(let y=0,i=0;y<H;y++) {
+      const row=Math.floor(y/step)*stride, v=y%step/step;
+      for(let x=0;x<W;x++,i++) {
+        const n=row+Math.floor(x/step), u=x%step/step;
+        const f=mix(mix(noise[n],noise[n+1],u),mix(noise[n+stride],noise[n+stride+1],u),v);
+        grain[i]+=Math.round(f*weight);
+        if(step===3 || step===7) {
+          tooth[i]+=Math.round(f*1.24)*(step===3?W:1);
+        }
+      }
+    }
+  }
+  for(let i=0;i<grain.length;i++) {
+    tooth[i]+=Math.round(rand(-.65,.65))*W+Math.round(rand(-.65,.65));
+    if(rand()<.009) grain[i]=rand(-106,112);
+  }
+}
+const print=c.createImageData(W,H);
+function impress() {
+  const src=c.getImageData(0,0,W,H).data, dst=print.data;
+  for(let i=0,k=0;i<grain.length;i++,k+=4) {
+    const j=i+tooth[i], offset=(j<0 || j>=grain.length || i%W<4 || i%W>W-5?i:j)*4;
+    const r=src[offset], g=src[offset+1], b=src[offset+2];
+    let d=grain[i];
+    if(r+g+b===0) d=d>63?d*.6:(d-8)*.38;
+    if(r+g+b>740) d*=.28;
+    dst[k]=r+d; dst[k+1]=g+d; dst[k+2]=b+d; dst[k+3]=255;
+  }
+  c.putImageData(print,0,0);
+}
+
+function gull(x,y,s,a,flap) {
+  place(x,y,s,a);
+  c.scale(1,flap);
+  path(ink,'M-50 -15 Q-19 -16 -2 -3 Q14 -24 49 -20 Q19 -16 3 4 L-5 5 Q-19 -8 -50 -15');
+  c.restore();
+}
+function skyline(phase,px,py) {
+  c.fillStyle=sky; c.fillRect(0,0,W,H);
+  place(12*px,10*py+30*cos(phase));
+  oval(sun,870,260,269);
+  place(-44*sin(phase),0);
+  path(white,`M-140 91 Q-15 52 39 127 Q102 95 133 146 Q187 138 218 195
+    Q251 191 274 209 L493 222 L374 230 L413 236 L125 247 L-140 254 Z
+    M-150 283 L82 264 L287 272 L74 286 Z M318 264 L493 258 L526 262 Z`);
+  c.translate(113,-57);
+  path(white,`M1230 413 Q1090 394 1055 465 Q1013 445 977 502 Q914 492 892 527
+    L709 551 L849 552 L795 562 L1250 538 Z M1041 582 L813 597 L1200 592 Z`);
+  c.restore();
+  for(const [x,y,s,a] of [[220,411,.92,-.18],[316,344,.5,.16],[150,340,.4,-.24]]) {
+    gull(x+60*sin(phase),y+45*cos(phase)+14*sin(x+phase*2),s,a,.72+.46*cos(phase*5+x));
+  }
+  c.restore();
+}
+
+// The distant light provides a scale cue between the two piles.
+function headland() {
+  path(teal,`M-260 1138 L98 1031 204 1078 315 1068 378 1103 454 1091 572 1128
+    723 1088 830 1107 1320 986 1320 1220 -260 1220 Z`);
+  place(614,1125,.92);
+  path(ink,'M-163 24 L-115 -6 -47 -17 -28 -40 40 -44 62 -27 101 -21 161 28 Z');
+  path(white,'M-28 -38 L-16 -137 10 -137 21 -38 Z M19 -41 L19 -69 54 -69 54 -37 Z');
+  path(red,'M-22 -86 L-19 -109 13 -109 16 -86 Z M-25 -162 L-4 -178 18 -162 Z M12 -68 L29 -80 56 -80 66 -68 Z');
+  path(ink,'M2 -136 L10 -136 21 -40 8 -39 Z M-24 -137 L-26 -144 19 -144 18 -137 Z M-17 -144 L-17 -162 10 -162 10 -144 Z M-5 -176 L-4 -194 -2 -176 Z M49 -68 L59 -68 59 -37 49 -37 Z');
+  oval(sun,-9,-153,5,7);
+  c.restore();
+  path(ink,'M-350 1170 L-15 1067 158 1112 252 1100 341 1131 448 1134 559 1121 813 1126 921 1085 1290 1106 1399 1200 -330 1200 Z');
+  path(white,'M237 1138 L467 1135 405 1145 279 1148 Z M589 1139 L729 1132 851 1140 652 1146 Z');
+}
+
+// Each beam starts at a free end. The flange and web widen at
+// different rates as they sweep over the viewer.
+function viaduct(right) {
+  c.save();
+  if(right) c.translate(830,866);
+  else { c.translate(250,840); c.scale(-1,1); }
+  const lit=right?stone:white;
+  path(ink,'M116 105 L195 92 319 157 295 221 312 655 172 656 182 219 118 176 Z');
+  path(lit,'M117 125 L191 167 199 637 144 637 145 241 105 188 Z');
+  path(ink,'M145 241 L191 266 195 418 166 286 145 285 Z');
+  path(lit,'M236 297 L283 248 296 638 239 638 Z');
+  path(ink,'M104 191 L155 223 209 213 185 253 142 241 Z');
+  path(ink,'M-52 27 L24 8 795 202 785 625 157 236 -52 65 Z');
+  path(lit,'M-52 0 L23 -9 26 49 -52 66 Z');
+  path(right?white:stone,'M22 -9 L859 292 853 482 22 49 Z');
+  path(ink,'M-53 -1 L-53 -15 20 -25 861 266 860 304 20 -8 Z');
+  path(lit,'M-49 -21 L14 -31 863 253 863 270 16 -22 Z');
+  path(ink,'M31 34 L563 267 562 275 31 38 Z M131 32 L136 34 136 106 130 102 Z M326 102 L333 105 336 204 327 201 Z');
+  path(lit,'M20 61 L112 130 102 130 -8 58 Z M203 166 L364 278 348 285 192 173 Z');
+  path(red,'M-45 10 L-27 7 -44 38 Z M-39 53 L-10 4 6 2 -23 50 Z M-4 47 L16 11 16 43 Z');
+  for(let i=0;i<5;i++) {
+    const x=59+i*61;
+    oval(ink,x,20+x*.391,2+x*.006,3+x*.006);
+  }
+  c.restore();
+}
+
+// Split brush marks into a load of ink, a few bristles and chips at the heel.
+function stroke(x,y,w,h,a,color) {
+  place(x,y,1,a);
+  const hi=[], lo=[], bow=rand(-.46,.46), bend=rand(3,9), offset=rand(-3,3);
+  const head=rand(.15,.83), tail=rand(.15,.83);
+  for(let i=0;i<=22;i++) {
+    const u=i/22, p=w*(u-.5);
+    const spine=h*(bow*sin(u*PI)+.21*sin(bend*u+offset));
+    const r=h*Math.min(1,(head+u*6),(tail+(1-u)*7))*(.24+.26*sin(PI*u));
+    hi.push([p,spine-r*rand(.84,1.15)]);
+    lo.push([p,spine+r*rand(.8,1.08)]);
+  }
+  shape(color,hi.concat(lo.reverse()));
+  for(let i=0;i<5;i++) {
+    const end=i%2?hi[0]:hi[22], X=end[0], Y=end[1]+rand(0,h*.25);
+    const len=rand(.01,.089)*w*Math.sign(X);
+    shape(color,[[X-len,Y-h*.06],[X+len,Y+rand(-.14,.15)*h],[X,Y+.12*h]]);
+  }
+  c.restore();
+}
+function water(phase,front) {
+  seed=front?147:257;
+  const y0=front?1290:1146;
+  const ridge=x=>(front?68:9)*sin(x*.006+phase*2)+(front?13:4)*cos(x*.018-phase*3);
+  const points=[];
+  for(let x=-400;x<=1500;x+=8) points.push([x,y0+ridge(x)+rand(-3,3)]);
+  shape(front?blue:'#008fd3',[...points,[1510,2450],[-410,2450]]);
+  for(let i=0;i<(front?14:8);i++) {
+    const z=front?i/13:i/8;
+    const y=front?y0+30+205*z+824*z*z:y0+6+z*166;
+    const size=front?1+2.95*z:.32+.5*z;
+    for(let j=0;j<(front?11:29);j++) {
+      const p=rand(0,PI*2), span=front?2200:1750;
+      const x=-span/2+540+((j+rand(-.34,.34))*span/(front?11:29))+35*size*sin(phase+p);
+      const slope=front?.18*cos(phase*2+x*.006+i*.75)-.08:.06*sin(p);
+      const Y=y+ridge(x+i*53)*(.99-.46*z)+size*rand(-10,13);
+      const w=rand(36,158)*size, h=rand(5,20)*size;
+      stroke(x,Y,w,h,slope,ink);
+      stroke(x+w*.48,Y+h*.69,w*.23,h*.32,slope-.05,ink);
+      if(j%3===1) stroke(x-w*.11,Y-h*.9,w*.57,h*.21,slope,front?'#009ada':white);
+    }
+  }
+}
+function breaker(t,phase) {
+  // A crest rises over the left pier and falls back into the swell.
+  const rise=pulse(t-9.5,1.12)+.39*pulse(t-2.5,1.1);
+  const height=1450+85*sin(phase*2)-223*rise;
+  place(-56+47*cos(phase),height,1,-.09);
+  c.scale(1,.34+1.09*rise);
+  path(ink,`M-400 44 Q-60 -153 135 -122 C327 -97 353 111 615 150
+    Q388 161 318 136 Q420 199 520 201 Q200 229 -100 179 L-400 140 Z`);
+  path(blue,`M-390 94 Q-72 -116 161 -84 Q54 -54 26 -9 Q149 -63 266 -24
+    Q150 -29 73 42 Q247 -20 305 7 Q232 11 169 61 Q326 39 410 81
+    Q281 61 189 134 Q271 99 339 113 Q109 173 -390 126 Z`);
+  path(white,`M-390 49 Q-53 -91 -32 -152 L-13 -127 Q78 -203 33 -242
+    Q85 -240 78 -194 Q116 -214 124 -264 Q143 -242 133 -218
+    C210 -274 289 -238 335 -183 Q281 -199 250 -173
+    Q275 -175 293 -157 Q290 -123 331 -115 L293 -103
+    Q318 -80 377 -68 L341 -61 Q360 -21 463 6 L415 4 Q446 42 561 96
+    C359 51 269 -161 98 -83 L131 -110 Q13 -90 -113 -13 Z`);
+  path(blue,'M109 -145 Q144 -207 228 -209 Q152 -191 142 -149 L169 -157 153 -130 Z');
+  seed=773;
+  for(let i=0;i<116;i++) {
+    const u=rand(), a=rand(-1.62,-.22), v=rand(23,243), r=rand(1,10)*(1.25-u*.7);
+    const x=40+u*413+v*cos(a)*rise, y=-97+u*u*180+v*sin(a)*rise;
+    oval(white,x,y,r,r*rand(.38,.82),a);
+  }
+  for(let i=0;i<19;i++) {
+    const x=rand(-40,570);
+    stroke(x,rand(-124,-61)+x*x*.00072,rand(10,91),rand(2,9),x*.0016,white);
+  }
+  c.restore();
+}
+
+function glider(register) {
+  // Far wing, keel and sliding shoes.
+  path(ink,'M-95 21 L161 -25 201 -23 170 -4 106 30 125 43 91 66 -99 61 -148 36 Z');
+  path(red,'M126 -21 L171 -31 192 -51 204 -50 201 -23 144 -10 Z');
+  for(const x of [-88,67]) {
+    place(x,59);
+    path(ink,'M-22 -9 L23 -7 18 11 31 16 25 21 -29 22 -38 16 -21 12 Z');
+    path(stone,'M-35 16 L21 14 26 17 -29 19 Z M-15 3 L-3 4 -3 9 -14 9 Z');
+    c.restore();
+  }
+  // Enamel cab and tail fin.
+  place(register,0);
+  path(red,`M-158 -9 L-184 -86 -150 -83 -95 -40
+    L63 -62 Q106 -62 126 -37 L157 -1 Q180 26 147 47
+    Q125 62 74 59 L-124 36 Q-169 28 -158 -9 Z`);
+  path(ivory,`M-165 -53 L-172 -68 -142 -66 -120 -50 Z
+    M-158 -15 L-135 -39 Q-126 -48 -104 -50 L61 -66 Q102 -69 120 -46
+    L154 -4 Q126 1 72 -1 L-155 5 Z`);
+  path(red,'M-139 -35 Q-122 -51 -97 -54 L58 -69 Q101 -75 119 -49 Q92 -67 64 -61 Z');
+  path(ink,`M-159 19 L89 31 Q135 37 162 23 Q151 62 83 65 L-109 47 Q-148 41 -159 19 Z
+    M66 -53 Q106 -55 118 -36 L141 -8 Q121 -2 86 -3 L73 -25 Z`);
+  path(teal,'M102 -46 Q111 -43 117 -34 L138 -9 121 -7 Z');
+  path(white,'M107 -42 L114 -37 134 -11 130 -11 Z');
+  for(let i=0;i<5;i++) {
+    place(-126+36*i,-33-i*3);
+    path(ink,'M-2 5 Q-2 1 3 0 L21 -2 Q26 -2 26 2 L28 29 0 30 Z');
+    if(i===0 || i===3) path(teal,'M2 4 L16 2 26 24 19 26 Z');
+    c.restore();
+  }
+  path(ink,'M53 -48 L61 -49 73 -6 55 -5 Z M-138 6 L-137 -25 -151 -9 -153 6 Z');
+  path(ivory,'M-146 16 L73 10 98 16 55 16 -143 19 Z');
+  oval(ink,117,18,14,12); oval(white,117,18,10,9);
+  oval(white,156,12,4,6);
+  for(let i=0;i<3;i++) oval(stone,35+8*i,42,1.8,6,.3);
+  c.restore();
+  // Near wing with a vermilion tip and black underside.
+  path(ink,'M-8 22 L35 28 -142 113 -201 101 -181 80 Z');
+  path(ivory,'M-38 18 L22 20 -146 95 -200 88 Z');
+  path(red,'M-150 66 L-100 75 -148 98 -203 90 Z');
+  path(ink,'M-200 89 L-212 61 -198 61 -167 93 Z');
+  path(red,'M-196 84 L-211 54 -191 56 -167 88 Z');
+  path(white,'M-172 77 L-130 85 -140 90 -174 83 Z');
+}
+function journey(t) {
+  const u=(t-2)/8, v=clamp(u), lift=4*v*(1-v);
+  const run=t<2?t-2:t>10?t-10:0;
+  const x=250+580*u+run*Math.abs(run)*104;
+  const s=1+.24*lift+.06*cos(PI*v);
+  const angle=mix(-.37,.35,v)-.14*sin(PI*v)-.179*sin(2*PI*v)-.075*sin(4*PI*v);
+  const y=mix(720,763,v)-341*lift+run*Math.abs(run)*(t<2?-.34:.34)*104+run*(t<2?-25:25);
+  return {x,y,s,angle};
+}
+function trail(t,frame) {
+  const {x,y,s,angle}=journey(t);
+  const X=x-s*(148*cos(angle)+4*sin(angle)), Y=y+s*(4*cos(angle)-148*sin(angle));
+  const length=(540+205*sin(PI*t/12))*clamp((12-t)/2);
+  const pos=u=>[X-length*u,Y-length*u*Math.tan(angle)+u*u*456*pulse(t-6,3.7)];
+  seed=903;
+  const top=[],bottom=[];
+  for(let i=0;i<=148;i++) {
+    const u=i/148, [a,b]=pos(u), w=(7+64*u)*(1+.14*sin(u*39+frame*.36))*clamp((1-u)*5)*clamp((12-t)/2);
+    top.push([a,b-rand(.56,1.21)*w]);
+    bottom.push([a,b+rand(.62,1.27)*w]);
+  }
+  shape(white,top.concat(bottom.reverse()));
+  for(let i=0;i<108;i++) {
+    const u=(rand()+t*.4)%1, [a,b]=pos(u), r=rand(1,15)*sqrt(u)*clamp((12-t)/2);
+    oval(white,a,b+rand(-87,87)*u,r*1.8,r,angle-u*.8);
+  }
+  for(let i=0;i<73;i++) {
+    const u=(rand()+t*.23)%1, [a,b]=pos(u), r=rand(1,9)*(.4+u);
+    place(a+rand(-32,32),b+rand(-226,445)*u+u*u*122,r,rand(-3,3)+t*1.5);
+    shape(ink,[[-1,-.7],[.9,-.6],[1.5,.23],[.5,.69],[-1.2,.48]]);
+    c.restore();
+  }
+}
+let px=0, py=0;
+function draw(frame) {
+  const t=frame/12, phase=PI*t/6;
+  const dx=96*sin(phase)+px*47, dy=-74*cos(phase)+py*33;
+  const register=1.6*sin(frame*2.4);
+  skyline(phase,px,py);
+  place(540,1000,1,.087*sin(phase)+.027*px);
+  c.translate(-540,-1000);
+  place(dx*.36,dy);
+  headland();
+  water(phase,false);
+  c.restore();
+  place(dx,dy);
+  viaduct(false);
+  viaduct(true);
+  if(t>.2) trail(t,frame);
+  const {x,y,s,angle}=journey(t);
+  place(x,y,s,angle);
+  glider(register);
+  c.restore();
+  c.restore();
+  place(dx*.35+px*43,dy+register);
+  water(phase,true);
+  breaker(t,phase);
+  c.restore();
+  c.restore();
+  impress();
+}
+
+paper();
+const target=parseFloat(new URLSearchParams(location.search).get('t'));
+const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
+if(Number.isFinite(target) && target>=0 || reduced) {
+  const time=Number.isFinite(target) && target>=0 ? target : +document.documentElement.dataset.reducedMotionT;
+  draw(Math.floor((time%12)*12));
+} else {
+  let epoch=performance.now(), last=-1;
+  const read=()=>((performance.now()-epoch)/1000)%12;
+  canvas.onpointermove=e=>{
+    const b=canvas.getBoundingClientRect();
+    px=2*(e.clientX-b.left)/b.width-1;
+    py=2*(e.clientY-b.top)/b.height-1;
+  };
+  canvas.onpointerleave=()=>{px=py=0};
+  canvas.onclick=()=>{
+    const t=read(), next=t<2.75?2.75:t<6?6:t<9.5?9.5:2.75;
+    epoch=performance.now()-1000*next;
+  };
+  function tick() {
+    const frame=Math.floor(read()*12);
+    if(frame!==last) { draw(frame); last=frame; }
+    requestAnimationFrame(tick);
+  }
+  tick();
+}
+</script>
+</html>

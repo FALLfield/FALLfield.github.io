@@ -1,0 +1,437 @@
+<!doctype html>
+<html lang="zh-CN" data-reduced-motion-t="8.6">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>冲孔石螺 · 厚涂油画透窗卡</title>
+<style>
+  body { margin:0; height:100dvh; background:#08121d; overflow:hidden; display:grid; place-items:center }
+  canvas { display:block; width:min(100vw,56.25dvh); height:auto; cursor:pointer; touch-action:manipulation }
+</style>
+<canvas width="1080" height="1920" aria-label="棉绳悬挂的螺旋冲孔色卡。移动指针改变光影，点击换色。"></canvas>
+<script>
+/* FallArt 约定：URL 参数 ?t=<秒> 跳到该时间点并暂停；?t= 不带值或没有该参数时正常播放。
+   做法：接管 performance.now 与 requestAnimationFrame，用虚拟时钟从 0 快进到 t（不改 demo 自身逻辑）。 */
+(function () {
+  var q = new URLSearchParams(location.search);
+  if (!q.has('t')) return;
+  var raw = (q.get('t') || '').trim();
+  if (raw === '') return;
+  var target = parseFloat(raw);
+  if (!isFinite(target) || target < 0) return;
+  var STEP = 1000 / 30, targetMs = target * 1000;
+  var vnow = 0, frozen = false, cbs = new Map(), nextId = 1;
+  var nativeRAF = window.requestAnimationFrame.bind(window);
+  performance.now = function () { return vnow; };
+  if (window.Date) { var base = Date.now(); Date.now = function () { return base + vnow; }; }
+  window.requestAnimationFrame = function (cb) { var id = nextId++; cbs.set(id, cb); return id; };
+  window.cancelAnimationFrame = function (id) { cbs.delete(id); };
+  function runFrame() { var list = Array.from(cbs.values()); cbs.clear(); list.forEach(function (cb) { try { cb(vnow); } catch (e) { console.error(e); } }); }
+  function advance() {
+    if (vnow >= targetMs) { frozen = true; runFrame(); return; }
+    vnow = Math.min(targetMs, vnow + STEP);
+    runFrame();
+    setTimeout(advance, 0);
+  }
+  function start() { setTimeout(advance, 0); }
+  if (document.readyState === 'complete') start(); else window.addEventListener('load', start);
+})();
+</script>
+<script>
+/* FallArt 约定：响应 prefers-reduced-motion。
+   系统开启「减弱动效」时：demo 停在代表帧（data-reduced-motion-t，默认 6 秒）并暂停；未开启时不改变 demo 行为。
+   做法与 seek.js 相同：接管 performance.now / requestAnimationFrame，用虚拟时钟从 0 快进到代表帧后冻结。
+   若 URL 带 ?t=<秒>（seek.js 接管），本脚本不介入。 */
+(function () {
+  var q = new URLSearchParams(location.search);
+  if (q.has('t') && (q.get('t') || '').trim() !== '') return;
+  var mq = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+  if (!mq || !mq.matches) return;
+  var attr = document.documentElement.getAttribute('data-reduced-motion-t');
+  var target = parseFloat(attr);
+  if (!isFinite(target) || target < 0) target = 6;
+  var STEP = 1000 / 30, targetMs = target * 1000;
+  var vnow = 0, cbs = new Map(), nextId = 1;
+  performance.now = function () { return vnow; };
+  window.requestAnimationFrame = function (cb) { var id = nextId++; cbs.set(id, cb); return id; };
+  window.cancelAnimationFrame = function (id) { cbs.delete(id); };
+  function runFrame() { var list = Array.from(cbs.values()); cbs.clear(); list.forEach(function (cb) { try { cb(vnow); } catch (e) { console.error(e); } }); }
+  function markPausedUI() {
+    // 统一把播放控件显示成暂停态（各 demo 的控件写法不同，这里按常见约定逐一设置）
+    try {
+      document.body.classList.add('paused');
+      var btns = document.querySelectorAll('#play, #playback, .play-toggle');
+      btns.forEach(function (b) {
+        b.classList.add('paused');
+        b.setAttribute('data-paused', 'true');
+        var zh = /[\u4e00-\u9fff]/.test(b.getAttribute('aria-label') || '');
+        var lab = zh ? '继续播放' : 'Play';
+        b.setAttribute('aria-label', lab); b.title = lab;
+      });
+      document.querySelectorAll('#status, .status, #live-label, #play-label').forEach(function (el) {
+        el.setAttribute('data-paused', '');
+        var leaf = el.children.length ? el.lastElementChild : el;
+        var t = (leaf.textContent || '').trim();
+        if (/^(Playing|Live|PLAYING)$/i.test(t)) leaf.textContent = 'Paused';
+        else if (/^(Pause|PAUSE)$/.test(t)) leaf.textContent = 'Still';
+      });
+    } catch (e) { console.error(e); }
+  }
+  function advance() {
+    if (vnow >= targetMs) { runFrame(); document.documentElement.setAttribute('data-reduced-motion', 'frozen'); markPausedUI(); return; }
+    vnow = Math.min(targetMs, vnow + STEP);
+    runFrame();
+    setTimeout(advance, 0);
+  }
+  function start() { setTimeout(advance, 0); }
+  if (document.readyState === 'complete') start(); else window.addEventListener('load', start);
+})();
+</script>
+<script>
+'use strict';
+const canvas=document.querySelector('canvas'), c=canvas.getContext('2d',{alpha:false});
+const {sin,cos,PI,abs,hypot,min,max,floor}=Math, tau=PI*2;
+let seed=149;
+function rand() {
+  seed=(Math.imul(seed,1664525)+1013904223)>>>0;
+  return seed/4294967296;
+}
+const range=(a,b)=>a+(b-a)*rand();
+const mix=(a,b,t)=>a+(b-a)*t;
+const clamp=x=>min(1,max(0,x));
+function ease(a,b,x) {
+  const u=clamp((x-a)/(b-a));
+  return u*u*(3-2*u);
+}
+function surface(w,h) {
+  const s=document.createElement('canvas');
+  s.width=w; s.height=h;
+  return s.getContext('2d');
+}
+
+// Value noise at a fixed pitch. All random fields are baked once in material space.
+function grain(w,h,pitch) {
+  const cols=Math.ceil(w/pitch)+1, rows=Math.ceil(h/pitch)+1;
+  const values=Float32Array.from({length:cols*rows},()=>range(-1,1));
+  const field=new Float32Array(w*h);
+  for(let y=0;y<h;y++) {
+    const v=y%pitch/pitch, row=floor(y/pitch)*cols;
+    for(let x=0;x<w;x++) {
+      const u=x%pitch/pitch, i=row+floor(x/pitch);
+      field[x+y*w]=mix(mix(values[i],values[i+1],u),mix(values[i+cols],values[i+cols+1],u),v);
+    }
+  }
+  return field;
+}
+function painting() {
+  const w=1296,h=2160, g=surface(w,h), image=g.createImageData(w,h), pixels=image.data;
+  const relief=new Float32Array(w*h), warp=grain(w,h,39), grit=grain(w,h,4), tooth=grain(w,h,1);
+  for(let i=0;i<w*h;i++) {
+    const v=warp[i]*8+grit[i]*4;
+    pixels.set([9+v,30+v,45+v,255],4*i);
+  }
+  // The knife carries two pigments. Its parallel grooves bend with the stroke.
+  // Paint rolls up along the blade edge and skips over patches of dry ground.
+  function knife(x0,y0,x1,y1,width,bend,a,b,load=1) {
+    const length=hypot(x1-x0,y1-y0), dx=(x1-x0)/length, dy=(y1-y0)/length;
+    const pad=width*.68+abs(bend)+38;
+    const top=max(0,floor(min(y0,y1)-pad)), bottom=min(h,max(y0,y1)+pad);
+    const left=max(0,floor(min(x0,x1)-pad)), right=min(w,max(x0,x1)+pad);
+    const profile=new Float32Array(Math.ceil(width*1.6)+120);
+    const pigment=new Float32Array(profile.length);
+    const rake=range(-.55,.55), tilt=range(-.6,.6), phase=range(0,tau);
+    let z=0, ink=0;
+    for(let i=0;i<profile.length;i++) {
+      z=z*.63+range(-.4,.4)+(rand()<.06?1.4:0);
+      profile[i]=z;
+      ink=ink*.9+range(-.11,.11);
+      pigment[i]=ink;
+    }
+    for(let y=top;y<bottom;y++) {
+      for(let x=left;x<right;x++) {
+        const u=(x-x0)*dx+(y-y0)*dy, f=u/length;
+        const v=(y-y0)*dx-(x-x0)*dy-4*f*(1-f)*bend;
+        if(abs(v)>width*.7+12) continue;
+        const i=x+y*w, n=warp[i], m=grit[i], t=tooth[i];
+        const p=v+n*2.3+m*.54+sin(phase+f*5)*2;
+        const j=p+profile.length*.5|0, frac=p+profile.length*.5-j;
+        if(j<0||j>=profile.length-1) continue;
+        const furrow=mix(profile[j],profile[j+1],frac);
+        const breadth=width*(.5-.24*(f-.42)**2+.04*n);
+        const side=breadth-abs(p), end=min(u+rake*v,length-u+tilt*v);
+        const d=min(side,end+furrow*10+n*14)+m*1.5+t*.94;
+        if(d<0) continue;
+        const q=clamp(.44+.78*v/width+pigment[j]+.19*n+.18*f+.06*m);
+        const dry=clamp(1-(end/length)*6);
+        const coverage=clamp((load+.2*furrow+.12*n+.08*m+.07*t-dry*.26)*1.25)*clamp(d);
+        const ridge=max(0,1-abs(d-2)*.35);
+        const thickness=1.7+ridge*2.4+furrow*(.8+.45*n)+m*.24+n*.52;
+        relief[i]=relief[i]*(1-.46*coverage)+coverage*thickness;
+        for(let k=0;k<3;k++) pixels[4*i+k]=mix(pixels[4*i+k],mix(a[k],b[k],q),coverage);
+      }
+    }
+  }
+  const black=[5,10,24], indigo=[19,32,78], deep=[7,48,55], green=[9,93,91],
+    jade=[39,142,132], chalk=[195,218,187], claret=[66,24,32], earth=[157,56,30],
+    flame=[225,94,33], bronze=[163,91,16], gold=[245,164,39], lemon=[255,222,127];
+  // Broad underpainting, then broken slabs of pigment across the diagonal.
+  const lanes=[
+    [-120,480,1450,-120,460,60,deep,green],
+    [10,160,1390,580,340,25,black,indigo],
+    [-150,880,1330,210,340,-110,deep,jade],
+    [-120,1120,1400,640,350,-55,indigo,black],
+    [-100,1500,1320,900,390,32,claret,earth],
+    [0,1690,1390,1160,340,-65,deep,green],
+    [-120,2130,1510,1370,470,50,indigo,black],
+    [250,2310,1460,1710,370,-20,earth,claret],
+    [-120,320,650,-90,145,36,green,jade],
+    [680,300,1430,20,166,-8,bronze,gold],
+    [-110,840,1100,340,135,-45,green,chalk],
+    [290,1110,1140,590,232,48,earth,gold],
+    [100,1160,849,765,94,8,bronze,lemon],
+    [210,1350,1190,940,212,-60,green,jade],
+    [550,1390,1310,1100,81,17,jade,chalk],
+    [-20,1940,660,1530,182,30,bronze,flame],
+    [365,2180,1030,1560,190,-26,deep,jade],
+    [940,2300,1080,1680,139,38,claret,flame]
+  ];
+  for(const lane of lanes) knife(...lane);
+  for(const [x,y,X,Y,wid,bend,a,b] of lanes) {
+    for(let i=0;i<24;i++) {
+      const f=range(0,.92), t=range(.07,.43), z=range(-.55,.55)*wid;
+      const sx=mix(x,X,f), sy=mix(y,Y,f)+z+4*bend*f*(1-f);
+      const thick=wid*range(.025,.44);
+      knife(sx,sy,sx+(X-x)*t+range(-28,28),sy+(Y-y)*t+range(-60,60),
+        thick,range(-26,26),a,b,range(.32,.95));
+    }
+  }
+  for(const [x,y,X,Y,wid,bend,a,b] of [
+    [-60,457,543,38,65,-11,green,chalk],[215,235,464,80,38,-16,jade,chalk],
+    [635,342,1345,44,53,-38,bronze,lemon],[894,294,1220,148,24,4,gold,lemon],
+    [415,762,870,535,120,48,deep,jade],[870,880,400,1010,62,12,gold,lemon],
+    [350,1160,970,883,58,3,deep,green],[340,1310,715,1060,95,-18,jade,chalk],
+    [200,1450,1100,1140,83,-16,indigo,deep],[30,1870,550,1630,55,23,earth,gold],
+    [93,1880,380,1720,31,3,gold,lemon],[751,2130,1005,1740,80,-38,indigo,deep]
+  ]) knife(x,y,X,Y,wid,bend,a,b,.83);
+
+  // Alternating warp and weft under the pigment. Raking light travels from upper left.
+  for(let y=0;y<h;y++) for(let x=0;x<w;x++) {
+    const i=x+y*w;
+    const thread=sin(x*1.64+.38*warp[i])*cos(y*1.43+.4*grit[i]);
+    relief[i]+=thread*(.095+.38/(1+abs(relief[i])))+.09*tooth[i];
+  }
+  for(let i=w+1;i<w*h-1;i++) {
+    const slope=(relief[i]-relief[i-1])*.62+(relief[i]-relief[i-w])*.84;
+    const ridge=max(0,1-abs(slope-.98)*1.32);
+    const glint=93*ridge**4+max(0,slope)*6;
+    const diffuse=max(.25,min(1.36,.95+slope*.65+.035*warp[i]));
+    for(let k=0;k<3;k++) pixels[4*i+k]=pixels[4*i+k]*diffuse+glint+tooth[i]*4;
+  }
+  g.putImageData(image,0,0);
+  return g.canvas;
+}
+const paint=painting();
+
+const W=812,H=1176;
+function stock(base) {
+  const g=surface(W,H), image=g.createImageData(W,H), data=image.data;
+  const grainy=grain(W,H,3), cloud=grain(W,H,21);
+  for(let i=0;i<W*H;i++) {
+    const light=1.075-.082*(i%W)/W-.085*i/(W*H);
+    const v=range(-10,10)+grainy[i]*6+cloud[i]*2.6;
+    for(let k=0;k<3;k++) data[4*i+k]=base[k]*light+v;
+    data[4*i+3]=255;
+  }
+  g.putImageData(image,0,0);
+  for(let i=0;i<33000;i++) {
+    const x=rand()*W,y=rand()*H,a=rand()*tau,r=range(1,6);
+    g.strokeStyle=i%2?'#fff4de23':'#2e101020';
+    g.lineWidth=range(.3,.95);
+    g.beginPath(); g.moveTo(x,y); g.lineTo(x+r*cos(a),y+r*sin(a)); g.stroke();
+  }
+  return g.canvas;
+}
+const papers=[[246,71,43],[21,61,180],[255,180,25]].map(stock);
+function grad(x,y,X,Y,...colors) {
+  const g=c.createLinearGradient(x,y,X,Y);
+  colors.forEach((color,i)=>g.addColorStop(i/(colors.length-1),color));
+  return g;
+}
+function disk(p,x,y,r) {
+  p.moveTo(x+r,y); p.arc(x,y,r,0,tau); p.closePath();
+}
+function stroke(p,color,width) {
+  c.strokeStyle=color; c.lineWidth=width; c.stroke(p);
+}
+// A quarter-turn multiplies the distance from the pole by the golden ratio.
+// Reduce angular spacing towards the outside to keep the outer windows in frame.
+const spiral=[], spiralRate=Math.log((1+Math.sqrt(5))/2)/(PI/2);
+for(let i=0,a=0;i<23;i++) {
+  const r=Math.exp(-spiralRate*a);
+  const step=.365+.021*i, next=r*Math.exp(-step*spiralRate);
+  spiral.push([a,r,.45*hypot(r-cos(step)*next,sin(step)*next)]);
+  a+=step;
+}
+const turn=time=>(time-2.55)*.052;
+// Fit the whole sweep once so the pole and the diameter of each punch stay fixed.
+const mounts=[-1.01,2.13,-2.15].map(angle=>{
+  const sweep=[0,2.5,5].flatMap(time=>spiral.map(([a,d,s])=>
+    [d*cos(a+angle+turn(time)),d*sin(a+angle+turn(time)),s]));
+  const bounds=k=>[min(...sweep.map(p=>p[k]-p[2])),max(...sweep.map(p=>p[k]+p[2]))];
+  const [l,r]=bounds(0),[t,b]=bounds(1), scale=min(710/(r-l),934/(b-t));
+  return {angle,scale,cx:-(r+l)*.5*scale,cy:43-(b+t)*.5*scale};
+});
+function holes({angle,scale,cx,cy},time) {
+  const openings=[[0,-H/2+85,27]];
+  spiral.forEach(([a,d,s],i)=>{
+    const start=.12+i*.128;
+    const radius=s*scale*ease(start,start+.33,time);
+    const u=a+angle+turn(time);
+    if(radius>.6) openings.push([cx+d*scale*cos(u),cy+d*scale*sin(u),radius]);
+  });
+  return openings;
+}
+
+// A paired cotton lanyard. Each little diagonal strand follows the local normal.
+function braid(points) {
+  const p=new Path2D();
+  for(const [x,y] of points) p.lineTo(x,y);
+  stroke(p,'#331e18',16);
+  stroke(p,'#977251',14);
+  for(let i=1;i<points.length-1;i++) {
+    const [x,y]=points[i],dx=points[i+1][0]-x,dy=points[i+1][1]-y;
+    const d=hypot(dx,dy),u=dx/d,v=dy/d;
+    const twist=new Path2D();
+    twist.moveTo(x+7*v-3*u,y-7*u-3*v);
+    twist.quadraticCurveTo(x-2*u,y-2*v,x-7*v+3*u,y+7*u+3*v);
+    stroke(twist,grad(x+7*v,y-7*u,x-7*v,y+7*u,'#7c4c2f','#ebcb9d','#fff6d8','#e9c294','#68432c'),d*.97);
+    stroke(twist,i%4?'#fffce18a':'#5b3526b0',.76);
+  }
+}
+function curve(x,y,x1,y1,x2,y2,X,Y,n) {
+  const points=[];
+  for(let i=0;i<=n;i++) {
+    const u=i/n,v=1-u;
+    points.push([v**3*x+3*v*v*u*x1+3*v*u*u*x2+u**3*X,
+                 v**3*y+3*v*v*u*y1+3*v*u*u*y2+u**3*Y]);
+  }
+  return points;
+}
+function stringPaths(index) {
+  const end=[-364,340,-267][index];
+  return [-1,1].map(s=>[
+    ...curve(0,-504,s*8,-501,s*14,-510,s*17,-528,9),
+    ...curve(s*17,-530,s*30,-558,s*18,-586,s*6,-613,24),
+    ...curve(s*6,-616,s*52+end*.16,-732,end+s*65,-886,end+s*110,-1150,144)
+  ]);
+}
+function cordShadow(strings,dx,dy) {
+  for(const points of strings) {
+    const p=new Path2D();
+    for(const [x,y] of points) {
+      const k=mix(.065,1,ease(-518,-915,y));
+      p.lineTo(x+dx*k,y+dy*k);
+    }
+    stroke(p,'#05060cbc',17);
+  }
+}
+const shades=['#762011','#031238','#9c4909'];
+const lips=['#ffae87','#a6c8ff','#fff2a7'];
+function card(index,age,slide,px,py) {
+  c.save();
+  const tilt=[.182,-.147,.082][index]+.014*sin(age*1.2)+.021*px;
+  c.translate(530+slide+px*13,941+py*17+8*cos(age));
+  c.rotate(tilt);
+  const light=.89-tilt+.53*px-.17*py;
+  const ux=cos(light),uy=sin(light), length=139+py*31;
+  const openings=holes(mounts[index],age);
+  const strings=stringPaths(index);
+  const face=new Path2D(), shape=new Path2D();
+  face.rect(-W/2,-H/2,W,H); shape.rect(-W/2,-H/2,W,H);
+  for(const [x,y,r] of openings) disk(face,x,y,r);
+
+  // Exclude the footprint from the cast shadow. Each cutout projects
+  // its own smaller crescent along the same light vector.
+  c.save();
+  const outside=new Path2D(shape);
+  outside.rect(-2000,-2000,4000,4000); c.clip(outside,'evenodd');
+  c.translate(ux*length,uy*length);
+  c.fillStyle='#020309e8'; c.fill(face,'evenodd');
+  c.restore();
+  c.save();
+  c.clip(outside,'evenodd'); cordShadow(strings,ux*length,uy*length);
+  c.restore();
+
+  // Exposed lamination along the two receding edges.
+  c.save();
+  c.clip(outside,'evenodd');
+  for(let i=11;i>0;i--) {
+    c.fillStyle=i===11?'#130912':i===9||i===4?'#ffe2ae':shades[index];
+    c.fillRect(-W/2+i*.55,-H/2+i,W,H);
+  }
+  c.restore();
+  c.save(); c.clip(face,'evenodd');
+  c.drawImage(papers[index],-W/2,-H/2);
+  stroke(shape,grad(-W/2,-H/2,W/2,H/2,'#fff1c6',lips[index],shades[index]),3);
+  cordShadow(strings,ux*length,uy*length);
+  c.restore();
+
+  for(const [x,y,r] of openings) {
+    c.save(); c.translate(x,y); c.rotate(light);
+    const hole=new Path2D(); disk(hole,0,0,r);
+    stroke(hole,grad(-r,0,r,0,shades[index],lips[index],'#fff8d9'),min(2.7,r*.18));
+    c.clip(hole);
+    function crescent(offset,color) {
+      const p=new Path2D();
+      p.rect(-r-1,-r-1,2*r+2,2*r+2); disk(p,offset,0,r);
+      c.fillStyle=color; c.fill(p,'evenodd');
+    }
+    crescent(min(35+py*9,r*.74),'#01040bea');
+    crescent(min(7,r*.23),'#160f16');
+    crescent(-min(6.5,r*.17),grad(0,-r,0,r,shades[index],lips[index],'#ffeccd',lips[index],shades[index]));
+    crescent(-min(1.65,r*.09),'#fff4d8');
+    c.restore();
+  }
+  for(const points of strings) braid(points);
+  const loop=new Path2D();
+  for(const [x,y] of [...strings[0].slice(0,11).reverse(),...strings[1].slice(0,11)]) loop.lineTo(x,y);
+  stroke(loop,grad(0,-533,0,-499,'#16091100','#1b070e9e','#060712f5'),16);
+  // Short red whipping binds both strands just above the paper.
+  for(let i=0;i<7;i++) {
+    const p=new Path2D(),y=-621+i*3.65;
+    p.moveTo(-19,y); p.quadraticCurveTo(-7,y+5,18,y-1);
+    stroke(p,grad(-19,y,18,y,'#451017','#f64930','#a80f12','#2c080e'),4.2);
+    stroke(p,'#ffb58266',1);
+  }
+  c.restore();
+}
+let px=0,py=0;
+function draw(t) {
+  const phase=t*tau/15,age=t%5,index=floor(t/5);
+  c.drawImage(paint,-108+65*sin(phase)-px*35,-120+73*cos(phase)-py*44);
+  const slide=ease(4.42,5,age);
+  if(slide<1) card(index,age,-1210*slide,px,py);
+  if(slide>0) card((index+1)%3,age-5,1210*(1-slide),px,py);
+}
+const raw=new URLSearchParams(location.search).get('t')?.trim();
+const target=parseFloat(raw);
+const reduced=!raw&&matchMedia('(prefers-reduced-motion: reduce)').matches;
+if((Number.isFinite(target)&&target>=0)||reduced) {
+  const time=reduced?Number(document.documentElement.dataset.reducedMotionT):target;
+  draw(time%15);
+} else {
+  let base=performance.now();
+  const readTime=()=>((performance.now()-base)/1000)%15;
+  canvas.onpointermove=e=>{
+    const b=canvas.getBoundingClientRect();
+    px=2*(e.clientX-b.left)/b.width-1; py=2*(e.clientY-b.top)/b.height-1;
+  };
+  canvas.onpointerleave=()=>{px=py=0};
+  canvas.onclick=()=>{
+    const next=(floor(readTime()/5)+1)%3;
+    base=performance.now()-1000*(next*5+3.5);
+  };
+  function play() { draw(readTime()); requestAnimationFrame(play) }
+  requestAnimationFrame(play);
+}
+</script>
+</html>

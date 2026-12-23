@@ -1,0 +1,434 @@
+<!doctype html>
+<html lang="zh-CN" data-reduced-motion-t="6.11">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>街牌射线 · 手绘双影招牌字</title>
+<style>
+  body { margin:0; height:100dvh; background:#091f20; display:grid; place-items:center }
+  canvas { width:min(100vw,56.115dvh); height:auto; display:block; cursor:pointer; touch-action:manipulation }
+</style>
+<script>
+/* FallArt 约定：URL 参数 ?t=<秒> 跳到该时间点并暂停；?t= 不带值或没有该参数时正常播放。
+   做法：接管 performance.now 与 requestAnimationFrame，用虚拟时钟从 0 快进到 t（不改 demo 自身逻辑）。 */
+(function () {
+  var q = new URLSearchParams(location.search);
+  if (!q.has('t')) return;
+  var raw = (q.get('t') || '').trim();
+  if (raw === '') return;
+  var target = parseFloat(raw);
+  if (!isFinite(target) || target < 0) return;
+  var STEP = 1000 / 30, targetMs = target * 1000;
+  var vnow = 0, frozen = false, cbs = new Map(), nextId = 1;
+  var nativeRAF = window.requestAnimationFrame.bind(window);
+  performance.now = function () { return vnow; };
+  if (window.Date) { var base = Date.now(); Date.now = function () { return base + vnow; }; }
+  window.requestAnimationFrame = function (cb) { var id = nextId++; cbs.set(id, cb); return id; };
+  window.cancelAnimationFrame = function (id) { cbs.delete(id); };
+  function runFrame() { var list = Array.from(cbs.values()); cbs.clear(); list.forEach(function (cb) { try { cb(vnow); } catch (e) { console.error(e); } }); }
+  function advance() {
+    if (vnow >= targetMs) { frozen = true; runFrame(); return; }
+    vnow = Math.min(targetMs, vnow + STEP);
+    runFrame();
+    setTimeout(advance, 0);
+  }
+  function start() { setTimeout(advance, 0); }
+  if (document.readyState === 'complete') start(); else window.addEventListener('load', start);
+})();
+</script>
+<script>
+/* FallArt 约定：响应 prefers-reduced-motion。
+   系统开启「减弱动效」时：demo 停在代表帧（data-reduced-motion-t，默认 6 秒）并暂停；未开启时不改变 demo 行为。
+   做法与 seek.js 相同：接管 performance.now / requestAnimationFrame，用虚拟时钟从 0 快进到代表帧后冻结。
+   若 URL 带 ?t=<秒>（seek.js 接管），本脚本不介入。 */
+(function () {
+  var q = new URLSearchParams(location.search);
+  if (q.has('t') && (q.get('t') || '').trim() !== '') return;
+  var mq = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+  if (!mq || !mq.matches) return;
+  var attr = document.documentElement.getAttribute('data-reduced-motion-t');
+  var target = parseFloat(attr);
+  if (!isFinite(target) || target < 0) target = 6;
+  var STEP = 1000 / 30, targetMs = target * 1000;
+  var vnow = 0, cbs = new Map(), nextId = 1;
+  performance.now = function () { return vnow; };
+  window.requestAnimationFrame = function (cb) { var id = nextId++; cbs.set(id, cb); return id; };
+  window.cancelAnimationFrame = function (id) { cbs.delete(id); };
+  function runFrame() { var list = Array.from(cbs.values()); cbs.clear(); list.forEach(function (cb) { try { cb(vnow); } catch (e) { console.error(e); } }); }
+  function markPausedUI() {
+    // 统一把播放控件显示成暂停态（各 demo 的控件写法不同，这里按常见约定逐一设置）
+    try {
+      document.body.classList.add('paused');
+      var btns = document.querySelectorAll('#play, #playback, .play-toggle');
+      btns.forEach(function (b) {
+        b.classList.add('paused');
+        b.setAttribute('data-paused', 'true');
+        var zh = /[\u4e00-\u9fff]/.test(b.getAttribute('aria-label') || '');
+        var lab = zh ? '继续播放' : 'Play';
+        b.setAttribute('aria-label', lab); b.title = lab;
+      });
+      document.querySelectorAll('#status, .status, #live-label, #play-label').forEach(function (el) {
+        el.setAttribute('data-paused', '');
+        var leaf = el.children.length ? el.lastElementChild : el;
+        var t = (leaf.textContent || '').trim();
+        if (/^(Playing|Live|PLAYING)$/i.test(t)) leaf.textContent = 'Paused';
+        else if (/^(Pause|PAUSE)$/.test(t)) leaf.textContent = 'Still';
+      });
+    } catch (e) { console.error(e); }
+  }
+  function advance() {
+    if (vnow >= targetMs) { runFrame(); document.documentElement.setAttribute('data-reduced-motion', 'frozen'); markPausedUI(); return; }
+    vnow = Math.min(targetMs, vnow + STEP);
+    runFrame();
+    setTimeout(advance, 0);
+  }
+  function start() { setTimeout(advance, 0); }
+  if (document.readyState === 'complete') start(); else window.addEventListener('load', start);
+})();
+</script>
+<canvas width="1080" height="1920" role="img" aria-label="手绘太阳与 SOLAR、Ritmo 两行漆字。移动指针改变射线中心和投影方向，点击换色并交换两行字。"></canvas>
+<script>
+'use strict';
+
+const board = document.querySelector('canvas');
+const c = board.getContext('2d', {alpha:false});
+const tau = Math.PI*2;
+const clamp = u => Math.min(1, Math.max(0,u));
+const palettes = [
+  {wall:'#fb351c', ray:'#ffbc10', ink:'#006142', edge:'#fff7ce', depth:'#8d1324', sun:'#ffda12', flash:'#c8f444'},
+  {wall:'#006148', ray:'#cced20', ink:'#f63220', edge:'#fffef0', depth:'#102e32', sun:'#ffcf09', flash:'#ffde3d'},
+  {wall:'#e71935', ray:'#ff8014', ink:'#003d45', edge:'#ffdf16', depth:'#901338', sun:'#ffdc22', flash:'#83edcd'}
+];
+
+let seed = 148;
+function rand() {
+  seed = (Math.imul(1664525, seed)+1013904223) >>> 0;
+  return seed/4294967296;
+}
+
+function paper() {
+  const tile = document.createElement('canvas');
+  tile.width = 1080;
+  tile.height = 1920;
+  const g = tile.getContext('2d');
+  const grain = g.createImageData(1080,1920);
+  for (let i=0; i<grain.data.length; i+=4) {
+    const v = rand()+rand()-1;
+    grain.data[i] = grain.data[i+1] = grain.data[i+2] = v<0 ? 14 : 255;
+    grain.data[i+3] = Math.abs(v)*39;
+  }
+  g.putImageData(grain,0,0);
+  for (let i=0; i<2300; i++) {
+    const x = rand()*1080, y = rand()*2250-310, length = 12+rand()**2*420;
+    g.strokeStyle = rand()<.5 ? '#ffeabb0d' : '#371c190b';
+    for (let j=0; j<5; j++) {
+      const a = x+rand()*11, b = y+rand()*36;
+      g.beginPath();
+      g.moveTo(a,b);
+      g.quadraticCurveTo(a-1,b+length*.43,a+3,b+rand()*length);
+      g.lineWidth = rand()*1.9;
+      g.stroke();
+    }
+  }
+  g.fillStyle = '#fff3cf55';
+  for (let i=0; i<4800; i++) g.fillRect(rand()*1080,rand()*1920,rand()*2,rand()**4*8);
+  return tile;
+}
+
+// Sample each hand-drawn cubic once. Both impressions inherit exactly the
+// same small variations in bristle pressure, even as the shadow turns.
+function brush(outline) {
+  const path = new Path2D();
+  let x, y;
+  for (const segment of outline.match(/[MLCZ][^MLCZ]*/g)) {
+    const [a,b,d,e,f,g] = segment.slice(1).trim().split(/\s+/).map(Number);
+    if (segment[0]==='M') {
+      path.moveTo(x=a,y=b);
+    } else if (segment[0]==='Z') {
+      path.closePath();
+    } else {
+      const line = segment[0]==='L';
+      const n = Math.ceil((Math.hypot(x-a,y-b)+(line ? 0 :
+        Math.hypot(d-a,e-b)+Math.hypot(f-d,g-e)))/4);
+      for (let j=1; j<=n; j++) {
+        const t=j/n, s=1-t;
+        const px = line ? s*x+t*a : x*s**3+3*a*s*s*t+3*d*s*t*t+f*t**3;
+        const py = line ? s*y+t*b : y*s**3+3*b*s*s*t+3*e*s*t*t+g*t**3;
+        path.lineTo(px+Math.sin(py*.071)*.78+rand()-.5,py+Math.sin(px*.094)*.64+rand()-.5);
+      }
+      x=line ? a : f;
+      y=line ? b : g;
+    }
+  }
+  return path;
+}
+
+// Entries give the pen origin, closed outlines, and a short streak of wet paint.
+// Separate passes for cross strokes allow the brush to lift and double back.
+const solar = [
+  [0, [
+    'M125 126 C153 78 141 44 119 49 C92 54 70 100 87 134 C105 169 178 177 187 251 C197 333 127 404 46 382 C-18 364 -11 269 39 233 C38 288 53 329 84 321 C112 314 132 270 91 239 C49 207 5 190 6 129 C7 57 70 -27 148 -7 C206 7 211 102 125 126 Z'
+  ], 'M24 124 C20 78 61 23 108 15 C66 34 43 74 24 124 Z'],
+  [208, [
+    'M110 0 C197 -7 208 85 196 201 C188 287 160 387 77 383 C-8 379 -5 258 1 173 C7 85 33 11 110 0 Z M110 49 C77 51 59 320 86 327 C119 338 144 45 110 49 Z'
+  ], 'M21 211 C21 144 34 64 70 38 C45 74 38 133 21 211 Z'],
+  [420, [
+    'M15 -3 C47 21 104 -6 91 58 C79 115 69 255 72 311 C98 298 120 318 136 283 C130 347 121 378 95 374 C70 370 45 360 12 383 C-17 330 35 63 15 -3 Z'
+  ], 'M35 54 L49 48 C39 124 31 232 20 253 Z'],
+  [564, [
+    'M-9 346 C6 273 60 71 104 -4 C123 10 164 -3 175 34 C185 83 162 323 203 370 C168 364 123 405 117 333 L114 253 L75 263 C59 308 53 351 57 385 C31 373 -18 388 -9 346 Z M84 216 L116 209 L122 85 C108 122 93 179 84 216 Z',
+    'M19 244 C48 210 133 190 195 198 L191 238 C126 238 58 260 22 288 Z'
+  ], 'M39 213 C54 142 88 63 112 33 L76 136 Z'],
+  [778, [
+    'M10 27 C43 10 76 11 84 37 C70 133 62 315 76 379 C49 364 -6 397 0 326 C4 232 36 62 10 27 Z',
+    'M-6 86 C0 57 -9 41 6 24 C89 -28 201 -8 194 99 C187 174 140 218 41 237 L40 183 C136 166 153 27 64 62 Z',
+    'M56 207 L113 180 C136 240 153 344 218 362 C139 423 98 358 83 303 Z'
+  ], 'M42 40 C101 2 153 22 161 51 C122 26 96 27 42 40 Z']
+];
+
+const ritmo = [
+  [0, [
+    'M51 77 C77 43 134 46 136 71 C118 126 83 320 87 398 C36 379 3 387 12 335 C26 255 71 116 51 77 Z',
+    'M-18 125 C-29 38 95 -28 191 -12 C309 7 275 202 89 238 L71 195 C191 173 232 27 135 44 C77 54 24 101 14 162 Z',
+    'M66 214 L145 179 C175 282 215 393 321 356 C236 478 146 413 112 323 Z'
+  ], 'M6 97 C25 37 113 1 164 6 C111 12 53 40 6 97 Z'],
+  [231, [
+    'M25 130 C50 140 105 109 96 167 C54 334 64 364 138 247 L147 268 C113 355 51 414 11 358 C-15 319 35 179 25 130 Z',
+    'M31 94 C41 70 21 39 69 23 C136 0 124 91 80 99 C65 103 49 102 31 94 Z'
+  ], 'M26 284 L46 159 L56 155 Z'],
+  [353, [
+    'M51 18 C80 36 133 -1 120 67 C91 185 24 453 157 242 L164 273 C93 414 -17 422 4 269 C17 182 55 61 51 18 Z',
+    'M-36 111 C24 81 126 116 175 75 C165 142 130 130 57 142 C18 147 -13 171 -36 161 Z'
+  ], 'M24 266 L65 48 L78 48 Z'],
+  [486, [
+    'M10 129 C36 149 96 98 78 191 C121 93 196 112 183 196 C241 71 322 116 291 227 C252 370 286 344 344 241 L346 277 C315 367 252 414 219 356 C193 310 253 174 219 187 C190 198 164 301 158 379 C125 363 82 397 100 314 C156 97 89 175 65 318 C61 345 56 362 62 384 C30 369 -12 389 -8 334 C-4 276 20 172 10 129 Z'
+  ], 'M16 306 C29 218 37 187 33 162 L47 163 Z'],
+  [798, [
+    'M101 117 C183 110 197 188 174 270 C153 346 100 398 40 374 C-11 354 -14 300 5 226 C21 165 57 121 101 117 Z M105 163 C76 168 35 335 71 331 C101 328 143 157 105 163 Z',
+    'M117 144 C151 202 196 202 214 156 C218 226 142 236 110 204 Z'
+  ], 'M15 279 C24 208 48 159 82 145 C52 178 42 211 15 279 Z']
+];
+
+const words = [solar,ritmo].map(row => row.map(([x,shapes,glint]) => ({
+  x, passes:shapes.map(brush), glint:brush(glint)
+})));
+const swipe = [
+  brush('M-10 118 C19 42 684 -25 923 16 C633 25 221 95 24 195 C35 165 -23 167 -10 118 Z'),
+  brush('M185 194 C271 112 706 44 881 60 C760 78 442 132 252 231 C250 202 220 194 185 194 Z')
+];
+const texture = paper();
+
+function paint(path, color, border, width) {
+  if (typeof path==='string') path = new Path2D(path);
+  if (border) {
+    c.lineWidth=width;
+    c.strokeStyle=border;
+    c.stroke(path);
+  }
+  c.fillStyle=color;
+  c.fill(path,'evenodd');
+}
+
+function star(x,y,size,angle=0,color='#ffffff') {
+  if (size<=0) return;
+  c.save();
+  c.translate(x,y);
+  c.rotate(angle);
+  c.scale(size*.76,size);
+  paint('M0 -1 Q.055 -.09 1 0 Q.065 .06 0 1 Q-.075 .08 -1 0 Q-.05 -.07 0 -1', color);
+  c.restore();
+}
+
+function rays(p, t, scene, px, py) {
+  c.fillStyle=p.wall;
+  c.fillRect(0,0,1080,1920);
+  c.save();
+  c.translate([422,610,817][scene]+245*px,935+295*py);
+  const count = [14,12,16][scene];
+  c.rotate(scene*.24+Math.floor(t*4)*.017);
+  for (let i=0; i<count; i++) {
+    c.rotate(tau/count);
+    const w = 1780*Math.tan(tau/count*(i%2 ? .21 : .27));
+    const beam = new Path2D();
+    beam.moveTo(0,0);
+    beam.lineTo(-w,1780);
+    beam.lineTo(w,1780);
+    beam.lineTo(w*.37,760);
+    beam.lineTo(w*.52,788);
+    beam.closePath();
+    paint(beam,p.ray);
+  }
+  c.restore();
+}
+
+// A rotating crown with a stationary, slightly tilted face.
+function sun(p,t,scene) {
+  c.save();
+  c.translate([437,504,672][scene],scene===2 ? 254 : 292);
+  if (scene===2) c.scale(.88,.88);
+  c.rotate((scene===2 ? .2 : -.19)+.028*Math.sin(t*tau));
+  c.save();
+  c.rotate(.045*Math.floor(t*4));
+  for (let i=0; i<16; i++) {
+    c.rotate(tau/16);
+    paint(i%2 ? 'M-26 -147 Q-12 -177 13 -211 L25 -142 Z'
+      : 'M-37 -144 C-9 -179 -22 -226 15 -253 C6 -208 50 -182 34 -142 Z',
+      p.sun,p.depth,13);
+  }
+  c.restore();
+  paint('M0 -164 C207 -166 219 166 0 164 C-222 161 -210 -161 0 -164',p.sun,p.depth,17);
+  paint('M-113 -83 Q-70 -154 29 -140 Q-51 -119 -113 -83','#fff6ba');
+  for (const side of [-1,1]) {
+    c.save();
+    c.scale(side,1);
+    paint('M25 -2 C29 -56 78 -72 99 -4 Q61 -35 25 -2',p.depth);
+    paint('M30 -64 Q56 -102 84 -69 Q63 -77 30 -64',p.depth);
+    paint('M77 36 C62 10 112 -3 121 15 C129 36 92 53 77 36',p.ink);
+    c.restore();
+  }
+  paint('M-62 37 Q1 71 71 32 C45 117 -27 125 -62 37',p.depth);
+  paint('M-38 56 Q2 73 49 51 Q15 88 -38 56','#ffffec');
+  paint('M-14 87 Q4 70 27 83 Q8 98 -14 87',p.ink);
+  paint('M-2 -28 Q-3 6 -15 15 Q-2 28 21 14 Q8 17 0 12 Z',p.depth);
+  c.restore();
+}
+
+function accents(p,t,scene) {
+  const splashes = scene===2 ? [[300,318,1],[899,168,-1]] : [[175,326,1],[799,215,-1]];
+  for (const [x,y,r] of [...splashes,[839,1616,-1]]) {
+    c.save();
+    c.translate(x,y);
+    c.scale(r,r);
+    c.rotate(-.21);
+    for (let i=-1; i<=1; i++) {
+      c.save();
+      c.rotate(i*.51);
+      c.scale(i===0 ? 1.21 : .82,1);
+      paint('M-19 0 C-68 9 -139 26 -137 -1 Q-135 -33 -19 0','#fffbe6',p.depth,5);
+      c.restore();
+    }
+    c.restore();
+  }
+  star(scene===2 ? 334 : 878,scene===2 ? 151 : 341,41,-.08);
+  star(808,1725,66,.19);
+  star(725,1780,29,-.18);
+  star(144,157,52,.15);
+  if (Math.floor(t*4)%2) star(197,114,19,.2);
+}
+
+function impression(marks,p,dx,dy) {
+  c.lineJoin='round';
+  for (const [distance,color,width] of [[1,p.depth,27],[.57,p.edge,23],[0,p.edge,13],[0,p.ink,0]]) {
+    c.save();
+    c.translate(distance*dx,distance*dy);
+    for (const {path,x,amount,across} of marks) {
+      c.save();
+      c.translate(x,0);
+      if (amount<1) {
+        // A ragged, angled brush tip advances down the stem or across the bar.
+        if (across) c.transform(0,1,1,0,0,0);
+        const h = -110 + amount*(across ? 1170 : 600);
+        c.beginPath();
+        c.moveTo(-90,-150);
+        for (let i=-90; i<=1050; i+=6) c.lineTo(i,h+14*Math.sin(i*.036)+6*Math.sin(i*2));
+        c.lineTo(1050,-150);
+        c.clip();
+        if (across) c.transform(0,1,1,0,0,0);
+      }
+      paint(path,color,width ? color : null,width);
+      c.restore();
+    }
+    c.restore();
+  }
+}
+
+function lettering(row,y,time,p,dx,dy,top) {
+  const marks=[];
+  const progress=[];
+  for (const [i,glyph] of words[row].entries()) {
+    const u = (time-i*.117)/.34;
+    progress.push(u);
+    glyph.passes.forEach((path,j) => {
+      const amount=clamp(u*1.45-.22*j);
+      if (amount>0) marks.push({path,x:glyph.x,amount});
+    });
+  }
+  c.save();
+  c.translate(535,y);
+  c.transform(.89,-.172,-.297,1.155,0,0);
+  c.translate(-490,-186);
+  const drop=clamp((time-.63)*4.8);
+  impression(marks,p,dx*drop,dy*drop);
+  words[row].forEach(({x,glint},i) => {
+    if (progress[i]<1) return;
+    c.save();
+    c.translate(x,0);
+    paint(glint,p.flash);
+    c.restore();
+  });
+  // Anchors follow corners in the two different alphabets.
+  const lights = row ? [[76,31],[316,52],[713,157],[945,298]] :
+    [[94,238],[286,8],[536,323],[921,35]];
+  lights.forEach(([x,y],i) => {
+    const beat=(time+.31*i+(top ? .70 : .28))%1.36;
+    const pulse = clamp(1-Math.abs(beat-.69)*3);
+    if (time>.36+i*.117) star(x,y,88*pulse**1.15,.13);
+  });
+  c.restore();
+}
+
+function flourish(p,time,dx,dy) {
+  c.save();
+  c.translate(101,1589);
+  c.transform(.95,-.168,-.18,.94,0,0);
+  const passes = swipe.map((path,j)=>({
+    path, x:0, amount:clamp((time-1.24-j*.4)/.48), across:true
+  }));
+  impression(passes.filter(mark=>mark.amount>0),p,dx*.7,dy*.72);
+  c.restore();
+}
+
+let px=0, py=0, flip=0;
+function draw(t) {
+  const scene = Math.floor(t/4);
+  const p=palettes[scene], beat=t%4;
+  const first=(scene+flip)%2;
+  const dx=-23+px*43, dy=44+py*14;
+  rays(p,beat,scene,px,py);
+  c.lineJoin='round';
+  accents(p,beat,scene);
+  sun(p,beat,scene);
+  lettering(first,736,beat+.29,p,dx,dy,true);
+  lettering(1-first,1241,beat-.39,p,dx,dy,false);
+  flourish(p,beat,dx,dy);
+  c.drawImage(texture,0,0);
+}
+
+const seek = parseFloat(new URLSearchParams(location.search).get('t'));
+const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+const still = Number.isFinite(seek) && seek>=0 ? seek :
+  reduced.matches ? Number(document.documentElement.dataset.reducedMotionT) : null;
+if (still!==null) {
+  draw(still%12);
+} else {
+  let start=performance.now();
+  function point(e) {
+    const box=board.getBoundingClientRect();
+    px=clamp((e.clientX-box.left)/box.width)*2-1;
+    py=clamp((e.clientY-box.top)/box.height)*2-1;
+  }
+  board.addEventListener('pointermove',point);
+  board.addEventListener('pointerdown',point);
+  board.addEventListener('pointerleave',()=>{px=py=0;});
+  board.addEventListener('click',()=>{
+    const now=performance.now(), scene=Math.floor((now-start)/4000)%3;
+    if (scene===2) flip=1-flip;
+    start=now-((scene+1)%3)*4000-1440;
+  });
+  function play() {
+    draw(((performance.now()-start)/1000)%12);
+    requestAnimationFrame(play);
+  }
+  play();
+}
+</script>
+</html>

@@ -1,0 +1,565 @@
+<!doctype html>
+<html lang="zh-CN" data-reduced-motion-t="8.6">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>霜隙 · 冰针与冻泡折射</title>
+<style>
+body { margin:0; display:grid; place-items:center; height:100dvh; background:#03050a; overflow:hidden }
+canvas { width:min(100vw,56.25dvh); height:auto; display:block; touch-action:none; cursor:crosshair }
+</style>
+<canvas width="1080" height="1920" aria-label="暗棚中的冰晶裂谷。移动指针调节侧光，轻触生成一簇冰针。"></canvas>
+<script>
+/* FallArt 约定：URL 参数 ?t=<秒> 跳到该时间点并暂停；?t= 不带值或没有该参数时正常播放。
+   做法：接管 performance.now 与 requestAnimationFrame，用虚拟时钟从 0 快进到 t（不改 demo 自身逻辑）。 */
+(function () {
+  var q = new URLSearchParams(location.search);
+  if (!q.has('t')) return;
+  var raw = (q.get('t') || '').trim();
+  if (raw === '') return;
+  var target = parseFloat(raw);
+  if (!isFinite(target) || target < 0) return;
+  var STEP = 1000 / 30, targetMs = target * 1000;
+  var vnow = 0, frozen = false, cbs = new Map(), nextId = 1;
+  var nativeRAF = window.requestAnimationFrame.bind(window);
+  performance.now = function () { return vnow; };
+  if (window.Date) { var base = Date.now(); Date.now = function () { return base + vnow; }; }
+  window.requestAnimationFrame = function (cb) { var id = nextId++; cbs.set(id, cb); return id; };
+  window.cancelAnimationFrame = function (id) { cbs.delete(id); };
+  function runFrame() { var list = Array.from(cbs.values()); cbs.clear(); list.forEach(function (cb) { try { cb(vnow); } catch (e) { console.error(e); } }); }
+  function advance() {
+    if (vnow >= targetMs) { frozen = true; runFrame(); return; }
+    vnow = Math.min(targetMs, vnow + STEP);
+    runFrame();
+    setTimeout(advance, 0);
+  }
+  function start() { setTimeout(advance, 0); }
+  if (document.readyState === 'complete') start(); else window.addEventListener('load', start);
+})();
+</script>
+<script>
+/* FallArt 约定：响应 prefers-reduced-motion。
+   系统开启「减弱动效」时：demo 停在代表帧（data-reduced-motion-t，默认 6 秒）并暂停；未开启时不改变 demo 行为。
+   做法与 seek.js 相同：接管 performance.now / requestAnimationFrame，用虚拟时钟从 0 快进到代表帧后冻结。
+   若 URL 带 ?t=<秒>（seek.js 接管），本脚本不介入。 */
+(function () {
+  var q = new URLSearchParams(location.search);
+  if (q.has('t') && (q.get('t') || '').trim() !== '') return;
+  var mq = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+  if (!mq || !mq.matches) return;
+  var attr = document.documentElement.getAttribute('data-reduced-motion-t');
+  var target = parseFloat(attr);
+  if (!isFinite(target) || target < 0) target = 6;
+  var STEP = 1000 / 30, targetMs = target * 1000;
+  var vnow = 0, cbs = new Map(), nextId = 1;
+  performance.now = function () { return vnow; };
+  window.requestAnimationFrame = function (cb) { var id = nextId++; cbs.set(id, cb); return id; };
+  window.cancelAnimationFrame = function (id) { cbs.delete(id); };
+  function runFrame() { var list = Array.from(cbs.values()); cbs.clear(); list.forEach(function (cb) { try { cb(vnow); } catch (e) { console.error(e); } }); }
+  function markPausedUI() {
+    // 统一把播放控件显示成暂停态（各 demo 的控件写法不同，这里按常见约定逐一设置）
+    try {
+      document.body.classList.add('paused');
+      var btns = document.querySelectorAll('#play, #playback, .play-toggle');
+      btns.forEach(function (b) {
+        b.classList.add('paused');
+        b.setAttribute('data-paused', 'true');
+        var zh = /[\u4e00-\u9fff]/.test(b.getAttribute('aria-label') || '');
+        var lab = zh ? '继续播放' : 'Play';
+        b.setAttribute('aria-label', lab); b.title = lab;
+      });
+      document.querySelectorAll('#status, .status, #live-label, #play-label').forEach(function (el) {
+        el.setAttribute('data-paused', '');
+        var leaf = el.children.length ? el.lastElementChild : el;
+        var t = (leaf.textContent || '').trim();
+        if (/^(Playing|Live|PLAYING)$/i.test(t)) leaf.textContent = 'Paused';
+        else if (/^(Pause|PAUSE)$/.test(t)) leaf.textContent = 'Still';
+      });
+    } catch (e) { console.error(e); }
+  }
+  function advance() {
+    if (vnow >= targetMs) { runFrame(); document.documentElement.setAttribute('data-reduced-motion', 'frozen'); markPausedUI(); return; }
+    vnow = Math.min(targetMs, vnow + STEP);
+    runFrame();
+    setTimeout(advance, 0);
+  }
+  function start() { setTimeout(advance, 0); }
+  if (document.readyState === 'complete') start(); else window.addEventListener('load', start);
+})();
+</script>
+<script>
+'use strict';
+const canvas=document.querySelector('canvas'), ctx=canvas.getContext('2d',{alpha:false});
+const {PI,sin,cos,exp,abs,sqrt,pow,max,min}=Math, turn=2*PI;
+let seed=151;
+function rand() {
+  seed=(Math.imul(seed,1664525)+1013904223)>>>0;
+  return seed/4294967296;
+}
+const between=(a,b)=>a+(b-a)*rand();
+const list=(n,f)=>Array.from({length:n},(_,i)=>f(i));
+const clamp=x=>max(0,min(1,x));
+function smooth(a,b,t) {
+  const u=clamp((t-a)/(b-a));
+  return u*u*(3-2*u);
+}
+function surface(w,h) {
+  const c=document.createElement('canvas');
+  c.width=w; c.height=h;
+  return c.getContext('2d');
+}
+function poly(c,points,fill,stroke,width=1) {
+  c.beginPath();
+  for(const p of points) c.lineTo(...p);
+  if(fill) { c.closePath(); c.fillStyle=fill; c.fill() }
+  if(stroke) { c.strokeStyle=stroke; c.lineWidth=width; c.stroke() }
+}
+function gradient(c,x,y,u,v,stops) {
+  const g=c.createLinearGradient(x,y,u,v);
+  for(const [p,color] of stops) g.addColorStop(p,color);
+  return g;
+}
+
+// Each prism has a transmission layer and a separate silver reflection.
+// The inset ridge, blunt fracture and point share one local coordinate system.
+function prism(index) {
+  const base=surface(768,100), mirror=surface(768,100);
+  const cut=index%4===0?between(572,695):between(714,757);
+  const bevel=between(.35,.98), ridge=between(22,73);
+  const root=[0,between(33,64)], top=[between(43,236),3], bottom=[between(60,298),97];
+  const a=[cut,46-42*bevel], b=[cut+between(-40,8),52+43*bevel];
+  const tip=[765,between(22,72)], spine=[cut-between(7,84),ridge];
+  const outline=[root,top,a,tip,b,bottom,root];
+  const hues=['#7894c6','#98b6ee','#adc8ff','#9394dd','#c8ddff'];
+  const ice=hues[index%hues.length];
+  const p=ridge/100;
+  poly(base,outline,gradient(base,0,0,0,100,[
+    [0,'#f4ffff'],[.04,'#7d9ad7ce'],[.085,'#111e42cf'],[p-.09,'#203269a6'],
+    [p-.02,ice+'bf'],[p,'#e4faff'],[p+.018,'#041027b3'],[.82,'#142b57ad'],
+    [.925,ice+'89'],[.964,'#253e86a8'],[1,'#ecffff']
+  ]),'#d2e4ffb5',1.7);
+  poly(base,[root,top,a,spine],gradient(base,0,0,cut,0,[
+    [0,'#061024a8'],[.25,'#afccff47'],[.31,'#050d23ad'],[.8,ice+'52'],[1,'#070f23c0']
+  ]));
+  poly(base,[root,spine,b,bottom],'#03081c63');
+  poly(base,[a,tip,spine],ice+'ba','#f6ffffaf',1.5);
+  poly(base,[spine,tip,b],'#08225d96','#abd4ff94');
+  poly(base,[top,a,tip],null,'#e1f9ffce',2);
+  poly(base,[root,spine,tip],null,'#d1e9ffd9',1.7);
+  poly(mirror,[root,top,a,spine],gradient(mirror,0,0,cut,0,[
+    [0,'#060d2b'],[.28,ice],[.4,'#f1ffff'],[.43,'#8395b5'],[.65,'#132f6d'],[1,ice]
+  ]));
+  poly(mirror,[spine,b,tip],'#f9ffff');
+  poly(mirror,[bottom,b,tip],null,'#ffffff',4);
+  poly(mirror,[root,spine,tip],null,'#ffffff',3);
+  for(const c of [base,mirror]) {
+    poly(c,outline); c.clip();
+    // Fine capillaries run mostly parallel, breaking up near the sheared ends.
+    for(let i=0;i<235;i++) {
+      let x=between(0,754), y=between(2,98);
+      const l=between(6,289), dy=(y-50)*between(-.26,.08)+between(-3,3);
+      if(i%4===0) y=ridge+between(-7,7);
+      c.globalAlpha=between(.04,.58);
+      poly(c,[[x,y],[x+l*.36,y+dy*.39],[x+l,y+dy]],
+           rand()<.32?'#010617':'#eefaff',null);
+      poly(c,[[x,y],[x+l,y+dy]],null,rand()<.31?'#010514':'#d5eaff',between(.23,1.4));
+    }
+    for(let i=0;i<44;i++) {
+      const x=rand()<.45?cut+between(-75,21):between(20,750), y=rand()*100;
+      const dx=between(-40,36), dy=between(-24,30);
+      c.globalAlpha=between(.08,.57);
+      poly(c,[[x,y],[x+dx,y+dy],[x+dx+between(-36,47),y+dy*.8]],
+        rand()<.49?'#040d23':ice,'#c3e0ff',.75);
+    }
+    for(let i=0;i<580;i++) {
+      const x=rand()*768, y=rand()*100;
+      c.globalAlpha=rand()*.73;
+      c.fillStyle=rand()<.34?'#02041a':'#f4ffff';
+      c.fillRect(x,y,rand()*3.4,rand()*1.8);
+    }
+    c.globalAlpha=1;
+  }
+  return [base.canvas,mirror.canvas];
+}
+const prisms=list(24,prism);
+
+// Brittle, torn films of frost. Sample the same multi-scale noise field
+// along the direction of crystal growth and across the narrower veins.
+function frost(c) {
+  const w=768,h=100;
+  const field=Float32Array.from({length:65536},rand);
+  function noise(x,y) {
+    const ix=Math.floor(x),iy=Math.floor(y);
+    const i=ix+iy*256,a=x-ix,b=y-iy;
+    return (field[i&65535]*(1-a)+field[(i+1)&65535]*a)*(1-b)
+         + (field[(i+256)&65535]*(1-a)+field[(i+257)&65535]*a)*b;
+  }
+  const image=c.getImageData(0,0,w,h), d=image.data;
+  for(let y=0,i=0;y<h;y++) for(let x=0;x<w;x++,i+=4) {
+    if(!d[i+3]) continue;
+    const flake=noise(x*.044,y*.092);
+    const warp=noise(x*.09,y*.11)*2.3+noise(x*.38,y*.4);
+    const vein=noise(x*.017,y*.47+warp*.26);
+    const cloud=noise(x*.012,y*.043);
+    const scatter=(.21+rand()*.91)*max(0,(vein*.5+flake*.36+cloud*.46)-.76);
+    const gleam=scatter*scatter*1150;
+    const shade=.42+cloud*.62+rand()*.32;
+    d[i]=d[i]*shade+gleam;
+    d[i+1]=d[i+1]*shade+gleam*1.04;
+    d[i+2]=d[i+2]*(.15+shade)+gleam*1.2;
+  }
+  c.putImageData(image,0,0);
+}
+const textureSeed=seed;
+for(const pair of prisms) frost(pair[0].getContext('2d'));
+seed=textureSeed;
+// Keep facets crisp on the short, broad plates. Pre-filter small copies
+// once so the live render never downsamples a long prism to a few pixels.
+function scaled(source,w,h) {
+  const c=surface(w,h);
+  c.imageSmoothingQuality='high';
+  c.drawImage(source,0,0,w,h);
+  return c.canvas;
+}
+const chips=prisms.map(pair=>pair.map(p=>scaled(p,92,40)));
+const splinters=prisms.map(pair=>pair.map(p=>scaled(p,224,18)));
+const slivers=prisms.map(pair=>pair.map(p=>scaled(p,465,38)));
+
+// Angular strips in the frozen shell reflect the rectangular studio lights.
+// The dark meniscus and the displaced inner wall have separate caustics.
+function shell(k) {
+  const n=384,c=surface(n,n), image=c.createImageData(n,n), d=image.data;
+  const peak=x=>1/(1+x*x);
+  for(let y=0,i=0;y<n;y++) for(let x=0;x<n;x++,i+=4) {
+    const u=(x+.5)/192-1,v=(y+.5)/192-1;
+    const r=sqrt(u*u+v*v);
+    if(r>=1) continue;
+    const a=Math.atan2(v,u), w=cos(a), s=sin(a);
+    const q=r-.67-.063*k-.062*w+.041*s+.006*sin(5*a+k);
+    const grain=rand()-.5;
+    const strip=peak((s-.24)*6)+.43*peak((s+.55)*11);
+    const f=strip*(w>0?1:.63);
+    const fine=peak((r-.985)*220)+.66*peak((r-.954)*254);
+    const inner=peak((q-.012)*170)+.26*peak((q+.022)*280);
+    const band=peak((q-.06)*19)+peak((r-.936)*19);
+    const spot=peak((u-.808)*10)*peak((v+.37)*19);
+    const glare=peak((u+.85)*16)*peak((v+.24)*9);
+    const l=(.18+1.46*f)*fine+(.19+2.25*f)*inner+(.08+.69*f)*band
+        +spot*1.74+glare*1.8+.125*peak((r-.84)*6)*(.6+w*w)
+        +.16*peak((u+.48)*2.6)*peak((v+.43)*4);
+    const light=l*(1+grain*.48)+.022;
+    const blue=peak((q-.022)*89)*(.13+f)+peak((r-.968)*93)*f;
+    const warm=peak((r-.995)*205)*peak((s+.14)*6);
+    d[i]=220*light+165*warm;
+    d[i+1]=248*light+22*blue+62*warm;
+    d[i+2]=306*light+121*blue+17;
+    d[i+3]=255*clamp(.25+light*1.9+.55*peak((q+.002)*96)+.4*peak((r-.91)*53));
+  }
+  c.putImageData(image,0,0);
+  for(let i=0;i<1300;i++) {
+    const a=between(-PI,PI), r=rand()<.85?between(134,184):sqrt(rand())*145;
+    const x=192+r*cos(a), y=192+r*sin(a);
+    c.globalAlpha=rand()**3*(.3+.7*cos(a)**2);
+    c.beginPath(); c.arc(x,y,between(.45,2.2),0,turn);
+    c.strokeStyle='#eaf8ff'; c.lineWidth=1.06; c.stroke();
+  }
+  c.globalAlpha=1;
+  for(const [x,y,rx,ry,rot] of [[339,131,8,19,.46],[353,147,3,6,.46],[30,141,4,9,-.33],[324,225,2.7,4.4,.2]]) {
+    c.beginPath(); c.ellipse(x,y,rx,ry,rot,0,turn); c.fillStyle='#fff'; c.fill();
+  }
+  return c.canvas;
+}
+const skins=list(4,shell);
+const shellSeed=seed;
+const flecks=skins.map(()=>{
+  const c=surface(384,384);
+  c.translate(192,192);
+  for(let i=0;i<14;i++) {
+    const a=between(-PI,PI), r=between(92,168);
+    const x=r*cos(a), y=r*sin(a);
+    for(let j=0;j<42;j++) {
+      c.save(); c.translate(x+between(-8,8),y+between(-8,8));
+      c.rotate(a+(j%6)*PI/3+between(-.14,.14));
+      c.globalAlpha=between(.1,.68);
+      c.drawImage(prisms[j%24][0],0,-2,between(4,27),between(2,5));
+      c.restore();
+    }
+  }
+  return c.canvas;
+});
+const droplets=skins.map(p=>scaled(p,24,24));
+seed=shellSeed;
+
+// A seam runs from lower left to upper right. Neighbouring nuclei have
+// different rotations, so the six growth directions interlock at the edges.
+function blade(x,y,angle,len,width,start,span,depth) {
+  const id=Math.floor(rand()*prisms.length);
+  return {x,y,angle,len,width,start,span,depth,id,
+    normal:angle+between(-.83,.83)+PI/2,
+    flip:rand()<.5?-1:1,base:between(.54,1),facet:rand()};
+}
+function cluster(x,y,size,angle,start,burst=false) {
+  const parts=[];
+  for(let arm=0;arm<6;arm++) {
+    const axis=angle+arm*PI/3;
+    const reach=size*(arm%3===0?1.28:between(.48,1.06));
+    const lag=between(0,.88);
+    for(let i=0;i<(burst?6:13);i++) {
+      const length=reach*(i===0?1:between(.17,.96));
+      const thick=length*between(.025,i<4?.162:.089);
+      const a=axis+(i===0?0:between(-.295,.295));
+      const r=i===0?0:between(-.075,.08)*size;
+      const dx=r*sin(a), dy=-r*cos(a);
+      const delay=start+lag+rand()*1.47;
+      const stem=blade(x+dx,y+dy,a,length,thick,delay,1.38+length/318,i===0?.72:rand());
+      parts.push(stem);
+      if(i%3===1 && !burst) {
+        const z=between(.27,.72), branch=a+(rand()>.5?1:-1)*PI/3;
+        for(let j=0;j<4;j++) {
+          const d=(z+j*.046)*length;
+          const twig=blade(x+dx+d*cos(a),y+dy+d*sin(a),branch+between(-.08,.08),
+            length*between(.08,.36),thick*between(.1,.57),delay+z*2.8+j*.09,1.28,.45);
+          twig.stem=stem;
+          twig.at=d/length;
+          parts.push(twig);
+        }
+      }
+    }
+  }
+  // Squashed bed of overlapping broken plates, with a finer ring of frost.
+  for(let i=0;i<(burst?60:270);i++) {
+    const a=rand()*turn, r=(i<90?between(.16,.194):sqrt(rand())*.19)*size;
+    const dx=r*cos(a),dy=r*.65*sin(a);
+    const l=size*between(.016,.138);
+    parts.push(blade(x+dx*.92+dy*.39,y+dy*.92-dx*.39,
+      a+between(-1.7,1.7),l,l*between(.08,.68),start-2+rand()*1.6,.9,
+      i<200?rand()*.24:.84+rand()*.16));
+  }
+  return parts.sort((a,b)=>a.depth-b.depth);
+}
+const clusters=[
+  cluster(1121,114,450,-1.21,3.35),
+  cluster(-45,1792,522,-.94,3.06),
+  cluster(848,582,474,-1.31,1.88),
+  cluster(165,1426,435,-.77,2.46),
+  cluster(487,1013,599,-1.02,.44)
+];
+let light,phase,beam;
+function crystal(b,gain,opacity) {
+  if(gain*b.len<1.8) return;
+  const {x,y,angle,len,width,normal,id,depth,flip}=b;
+  const l=len*gain, w=width*sqrt(gain);
+  const facing=cos(normal-light);
+  const flash=pow(abs(facing),24);
+  const sweep=exp(-((x*.001+y*.00052+cos(angle)*l*.0006-beam)**2)*45);
+  const spec=flash*(.81+sweep*1.96)+.044+.20*sweep;
+  const [body,reflection]=(l<95?chips:w<18?splinters:w<55?slivers:prisms)[id];
+  ctx.save(); ctx.translate(x,y); ctx.rotate(angle); ctx.scale(1,flip);
+  ctx.globalAlpha=opacity*b.base*(.57+depth*.43);
+  ctx.drawImage(body,0,-w*.5,l,w);
+  if(spec*opacity>.078) {
+    ctx.globalAlpha=clamp(spec*opacity*(.62+depth*.54));
+    ctx.globalCompositeOperation='lighter';
+    ctx.drawImage(reflection,0,-w*.5,l,w);
+  }
+  if(l>85 && w>4) {
+    // A sliver of warm dispersion next to the cold blue specular edge.
+    const offset=facing*flip>0?-.353:.358;
+    const y0=w*offset;
+    ctx.globalAlpha=opacity*clamp(.23+spec*1.5);
+    const x0=l*(.08+.24*b.facet), x1=l*(.92-.17*b.facet);
+    const hot=clamp(.5+.39*sin(phase*2+angle*2+b.facet*9));
+    const line=gradient(ctx,x0,y0,x1,y0,[[0,'#203abc00'],[hot-.06,'#6eb7ff8a'],
+      [hot,'#ffffff'],[hot+.064,'#cdefffac'],[1,'#416cff00']]);
+    poly(ctx,[[x0,y0],[x1,y0*.84]],null,line,.78+min(2.2,spec*2.42));
+    if(b.facet>.81) poly(ctx,[[x0,y0-1.9],[x1,y0*.84-1.9]],null,'#ff984aaa',1.35);
+  }
+  ctx.restore();
+}
+
+// Thin capillary fractures join the plates. A mix of narrow, almost
+// transparent shards and short bright splinters gathers along their banks.
+const bedSeed=seed;
+const frostBed=[];
+for(const [x,y,l,a] of [[-25,1780,400,-1.09],[165,1430,510,-.9],
+                         [476,1010,589,-.89],[837,575,536,-1.01]]) {
+  for(let i=0;i<244;i++) {
+    const z=rand(), shift=between(-1,1)**3*128;
+    const u=x+l*z*cos(a)+shift*sin(a),v=y+l*z*sin(a)-shift*cos(a);
+    const angle=a+PI/3*(i%6)+between(-.27,.27);
+    const size=between(18,215)*rand()**1.2+12;
+    frostBed.push(blade(u,v,angle,size,size*between(.021,.103),1.5+z*3.3,1.5,rand()));
+  }
+}
+seed=bedSeed;
+const bubbles=[];
+function bubble(x,y,r,layer) {
+  bubbles.push({x,y,r,layer,drift:rand()*turn,k:Math.floor(rand()*4)});
+}
+for(const [x,y,r,z] of [
+  [303,414,158,1],[393,240,46,1],[456,347,18,1],[97,557,39,1],
+  [905,877,86,0],[513,802,58,1],[778,1338,131,1],[949,1242,47,1],
+  [708,1516,31,1],[102,1114,58,0],[499,1640,81,0],[432,1756,23,1],
+  [748,1921,55,1],[1058,1570,32,0],[672,163,28,0],[52,750,17,1]
+]) {
+  bubble(x,y,r,z);
+  const a=rand()*turn;
+  for(let i=0;i<14;i++) {
+    const theta=a+between(-.94,.94), distance=r+between(6,82);
+    bubble(x+distance*cos(theta),y+distance*sin(theta),between(1.7,12.5),z);
+  }
+}
+const specks=list(2470,()=> {
+  const x=between(-150,1230), v=rand();
+  const y=rand()<.58?1800-x*1.62+between(-380,380):between(-180,2100);
+  return {x,y,r:.35+1.58*v**6,a:rand()**2,drift:rand()*turn};
+});
+const scene=surface(540,960);
+function lenses(layer,zoom,shiftX,shiftY,roll) {
+  // Snapshot before drawing this depth so a bubble never refracts itself.
+  scene.drawImage(canvas,0,0,540,960);
+  for(const b of bubbles) {
+    if(b.layer!==layer) continue;
+    const {r,drift,k}=b;
+    const x=b.x+17*sin(phase+drift), y=b.y+38*cos(phase+drift)+13*sin(phase);
+    const s=r*(1+.028*cos(phase*2+drift));
+    ctx.save(); ctx.translate(x,y);
+    if(s>27) {
+      const sx=540+shiftX+zoom*((x-540)*cos(roll)-(y-960)*sin(roll));
+      const sy=960+shiftY+zoom*((x-540)*sin(roll)+(y-960)*cos(roll));
+      ctx.save(); ctx.rotate(-roll);
+      ctx.beginPath(); ctx.arc(0,0,s*.991,0,turn); ctx.clip();
+      ctx.fillStyle='#030714cc'; ctx.fillRect(-s,-s,s*2,s*2);
+      ctx.rotate(PI);
+      const scale=(.22+.033*k)/zoom;
+      ctx.globalAlpha=.95;
+      ctx.drawImage(scene.canvas,-sx*scale,-sy*scale,1080*scale,1920*scale);
+      ctx.beginPath(); ctx.arc(-s*.05,0,s*(.67+.063*k),0,turn); ctx.clip();
+      ctx.fillStyle='#030614'; ctx.fillRect(-s,-s,s*2,s*2);
+      const inner=.49/zoom;
+      ctx.globalAlpha=.84;
+      ctx.drawImage(scene.canvas,-sx*inner,-sy*inner,1080*inner,1920*inner);
+      ctx.restore();
+    }
+    const spin=light+.31*sin(drift+phase);
+    ctx.rotate(spin);
+    ctx.globalAlpha=layer ? .99 : .72;
+    ctx.drawImage(s>18?skins[k]:droplets[k],-s,-s,2*s,2*s);
+    if(s>30) {
+      ctx.rotate(drift+.067*sin(phase)-spin);
+      ctx.drawImage(flecks[k],-s,-s,2*s,2*s);
+    }
+    ctx.restore();
+  }
+}
+
+// Glitter in the fractured faces at each junction. Only a fraction of
+// these facets align with the key light at any one time.
+const nuclei=[[487,1013,125,0],[848,582,91,2],[165,1426,95,2.6],
+              [-45,1792,127,3.1],[1121,114,95,3.4]];
+const flakes=nuclei.map(([x,y,r,delay])=>{
+  const chips=list(277,()=>{
+    const a=rand()*turn, d=between(.38,1.3)*r;
+    const u=x+d*cos(a),v=y+d*.66*sin(a)-d*.37*cos(a);
+    return {u,v,tilt:rand()*turn,size:between(1.3,15),alpha:rand()};
+  });
+  return {delay,chips};
+});
+function glitter(t) {
+  ctx.save();
+  ctx.globalCompositeOperation='lighter';
+  for(const {chips,delay} of flakes) {
+    const growth=smooth(delay,delay+1.8,t)*smooth(12.8,10.3,t);
+    const power=delay?growth:.74+.26*growth;
+    if(!power) continue;
+    for(const {u,v,tilt,size,alpha} of chips) {
+      const bright=pow(abs(cos(light-tilt)),8);
+      ctx.globalAlpha=power*alpha*(.19+bright*.81);
+      const dx=size*cos(tilt),dy=size*sin(tilt);
+      poly(ctx,[[u,v],[u+dx,v+dy],[u+dx*.3-dy*.17,v+dy*.3+dx*.17]],
+        bright>.5?'#ffffff':'#96bcff','#c7e3ff',.68);
+    }
+  }
+  ctx.restore();
+}
+function growth(b,t) {
+  const onset=max(0,b.start);
+  const gain=smooth(onset,onset+b.span,t)*smooth(13-b.facet*1.1,9.1-onset*.16,t);
+  const floor=b.start<0 ? .86 : b.start<2 ? .148 : 0;
+  return floor+(1-floor)*gain;
+}
+
+const waves=[];
+let pointer=null;
+function draw(t,elapsed=t) {
+  phase=t/13*turn;
+  const open=(1-cos(phase))*.5;
+  const zoom=1.51-.57*open+.05*sin(phase);
+  const shiftX=48*sin(phase+.43)+42,shiftY=201*cos(phase-.91)+28;
+  const roll=.158*sin(phase+.52);
+  light=(pointer??(-2.32+phase+.39*sin(phase*2)))-roll;
+  beam=-.35+(t-6)*.53;
+  ctx.imageSmoothingQuality='low';
+  ctx.fillStyle='#03050a'; ctx.fillRect(0,0,1080,1920);
+  ctx.save(); ctx.translate(540+shiftX,960+shiftY); ctx.rotate(roll);
+  ctx.scale(zoom,zoom); ctx.translate(-540,-960);
+  ctx.fillStyle='#c8deff';
+  for(const p of specks) {
+    if(p.a<.08) continue;
+    ctx.globalAlpha=p.a*(.55+.44*sin(p.drift+phase));
+    ctx.fillRect(p.x+7*sin(p.drift+phase),p.y+9*cos(p.drift+phase),p.r,p.r);
+  }
+  ctx.globalAlpha=1;
+  lenses(0,zoom,shiftX,shiftY,roll);
+  for(const b of frostBed) {
+    const g=smooth(b.start,b.start+b.span,t)*smooth(12.9,9.6,t);
+    crystal(b,.09+.91*g,.56);
+  }
+  for(const group of clusters) for(const b of group) {
+    const attached=b.stem?smooth(b.at-.04,b.at+.12,growth(b.stem,t)):1;
+    crystal(b,growth(b,t)*attached,1);
+  }
+  glitter(t);
+  lenses(1,zoom,shiftX,shiftY,roll);
+  ctx.restore();
+  light+=roll;
+  for(let i=waves.length-1;i>=0;i--) {
+    const {time,parts}=waves[i], age=elapsed-time;
+    if(age>2.5) { waves.splice(i,1); continue }
+    for(const b of parts) {
+      const lag=.068*max(0,b.start);
+      crystal(b,smooth(lag,lag+.27,age)*smooth(2.5,1.22,age),smooth(2.5,1.48,age));
+    }
+  }
+}
+
+const value=parseFloat(new URLSearchParams(location.search).get('t'));
+const seek=Number.isFinite(value)&&value>=0;
+const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
+if(seek||reduced) {
+  draw((seek?value:Number(document.documentElement.dataset.reducedMotionT))%13);
+} else {
+  const start=performance.now();
+  const seconds=()=>(performance.now()-start)*.001;
+  function position(e) {
+    const b=canvas.getBoundingClientRect();
+    return [(e.clientX-b.left)*1080/b.width,(e.clientY-b.top)*1920/b.height];
+  }
+  canvas.onpointermove=e=>{
+    const [x,y]=position(e);
+    pointer=Math.atan2(y-960,x-540);
+  };
+  canvas.onpointerleave=()=>pointer=null;
+  canvas.onpointerdown=e=>{
+    const [x,y]=position(e);
+    waves.push({time:seconds(),parts:cluster(x,y,302,rand()*turn,0,true)});
+    if(waves.length>5) waves.shift();
+  };
+  function play() {
+    const elapsed=seconds();
+    draw(elapsed%13,elapsed);
+    requestAnimationFrame(play);
+  }
+  play();
+}
+</script>
+</html>

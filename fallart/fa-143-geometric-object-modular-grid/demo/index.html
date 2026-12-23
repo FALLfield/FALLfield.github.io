@@ -1,0 +1,463 @@
+<!doctype html>
+<html lang="zh-CN" data-reduced-motion-t="5.4">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>日常图鉴 · 硬边几何模块盘</title>
+<style>
+  body { margin:0; background:#060709; height:100dvh; display:grid; place-items:center }
+  canvas { display:block; width:min(100vw,56.25dvh); height:auto; cursor:pointer; touch-action:manipulation }
+</style>
+</head>
+<body>
+<canvas width="1080" height="1920" role="button" tabindex="0"
+  aria-label="卷盘、方向牌、时间票和彩条轨道。点击或按空格步进。"></canvas>
+<script>
+/* FallArt 约定：URL 参数 ?t=<秒> 跳到该时间点并暂停；?t= 不带值或没有该参数时正常播放。
+   做法：接管 performance.now 与 requestAnimationFrame，用虚拟时钟从 0 快进到 t（不改 demo 自身逻辑）。 */
+(function () {
+  var q = new URLSearchParams(location.search);
+  if (!q.has('t')) return;
+  var raw = (q.get('t') || '').trim();
+  if (raw === '') return;
+  var target = parseFloat(raw);
+  if (!isFinite(target) || target < 0) return;
+  var STEP = 1000 / 30, targetMs = target * 1000;
+  var vnow = 0, frozen = false, cbs = new Map(), nextId = 1;
+  var nativeRAF = window.requestAnimationFrame.bind(window);
+  performance.now = function () { return vnow; };
+  if (window.Date) { var base = Date.now(); Date.now = function () { return base + vnow; }; }
+  window.requestAnimationFrame = function (cb) { var id = nextId++; cbs.set(id, cb); return id; };
+  window.cancelAnimationFrame = function (id) { cbs.delete(id); };
+  function runFrame() { var list = Array.from(cbs.values()); cbs.clear(); list.forEach(function (cb) { try { cb(vnow); } catch (e) { console.error(e); } }); }
+  function advance() {
+    if (vnow >= targetMs) { frozen = true; runFrame(); return; }
+    vnow = Math.min(targetMs, vnow + STEP);
+    runFrame();
+    setTimeout(advance, 0);
+  }
+  function start() { setTimeout(advance, 0); }
+  if (document.readyState === 'complete') start(); else window.addEventListener('load', start);
+})();
+</script>
+<script>
+/* FallArt 约定：响应 prefers-reduced-motion。
+   系统开启「减弱动效」时：demo 停在代表帧（data-reduced-motion-t，默认 6 秒）并暂停；未开启时不改变 demo 行为。
+   做法与 seek.js 相同：接管 performance.now / requestAnimationFrame，用虚拟时钟从 0 快进到代表帧后冻结。
+   若 URL 带 ?t=<秒>（seek.js 接管），本脚本不介入。 */
+(function () {
+  var q = new URLSearchParams(location.search);
+  if (q.has('t') && (q.get('t') || '').trim() !== '') return;
+  var mq = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+  if (!mq || !mq.matches) return;
+  var attr = document.documentElement.getAttribute('data-reduced-motion-t');
+  var target = parseFloat(attr);
+  if (!isFinite(target) || target < 0) target = 6;
+  var STEP = 1000 / 30, targetMs = target * 1000;
+  var vnow = 0, cbs = new Map(), nextId = 1;
+  performance.now = function () { return vnow; };
+  window.requestAnimationFrame = function (cb) { var id = nextId++; cbs.set(id, cb); return id; };
+  window.cancelAnimationFrame = function (id) { cbs.delete(id); };
+  function runFrame() { var list = Array.from(cbs.values()); cbs.clear(); list.forEach(function (cb) { try { cb(vnow); } catch (e) { console.error(e); } }); }
+  function markPausedUI() {
+    // 统一把播放控件显示成暂停态（各 demo 的控件写法不同，这里按常见约定逐一设置）
+    try {
+      document.body.classList.add('paused');
+      var btns = document.querySelectorAll('#play, #playback, .play-toggle');
+      btns.forEach(function (b) {
+        b.classList.add('paused');
+        b.setAttribute('data-paused', 'true');
+        var zh = /[\u4e00-\u9fff]/.test(b.getAttribute('aria-label') || '');
+        var lab = zh ? '继续播放' : 'Play';
+        b.setAttribute('aria-label', lab); b.title = lab;
+      });
+      document.querySelectorAll('#status, .status, #live-label, #play-label').forEach(function (el) {
+        el.setAttribute('data-paused', '');
+        var leaf = el.children.length ? el.lastElementChild : el;
+        var t = (leaf.textContent || '').trim();
+        if (/^(Playing|Live|PLAYING)$/i.test(t)) leaf.textContent = 'Paused';
+        else if (/^(Pause|PAUSE)$/.test(t)) leaf.textContent = 'Still';
+      });
+    } catch (e) { console.error(e); }
+  }
+  function advance() {
+    if (vnow >= targetMs) { runFrame(); document.documentElement.setAttribute('data-reduced-motion', 'frozen'); markPausedUI(); return; }
+    vnow = Math.min(targetMs, vnow + STEP);
+    runFrame();
+    setTimeout(advance, 0);
+  }
+  function start() { setTimeout(advance, 0); }
+  if (document.readyState === 'complete') start(); else window.addEventListener('load', start);
+})();
+</script>
+<script>
+'use strict';
+const paper = document.querySelector('canvas');
+const c = paper.getContext('2d', {alpha:false});
+const ink='#060709', ivory='#fff9e6', red='#ff401b', coral='#ff807e', pink='#ff1382',
+      lime='#c0f524', blue='#204aff', ochre='#ffac22', ice='#8cdcff', cyan='#00bfff';
+const tau = 2*Math.PI;
+const clamp = x => Math.max(0,Math.min(x,1));
+const mod = (x,n) => (x%n+n)%n;
+// The drive engages briefly at the start of a tick, then locks.
+function step(t, travel=.3) {
+  const tick = Math.floor(t);
+  const s = clamp((t-tick)/travel);
+  return tick+s*s*(3-2*s);
+}
+function rect(x,y,w,h,color,r=0) {
+  c.fillStyle=color;
+  if (!r) return c.fillRect(x,y,w,h);
+  c.beginPath(); c.roundRect(x,y,w,h,r); c.fill();
+}
+function disc(x,y,r,color,width=0) {
+  c.beginPath(); c.arc(x,y,r,0,tau);
+  if (width) stroke(color,width);
+  else { c.fillStyle=color; c.fill(); }
+}
+function stroke(color,width=1) {
+  c.strokeStyle=color; c.lineWidth=width; c.stroke();
+}
+function line(color,width,...p) {
+  c.beginPath();
+  for(let i=0;i<p.length;i+=2) c.lineTo(p[i],p[i+1]);
+  stroke(color,width);
+}
+function poly(color,...p) {
+  c.beginPath();
+  for(let i=0;i<p.length;i+=2) c.lineTo(p[i],p[i+1]);
+  c.fillStyle=color; c.fill();
+}
+function clip(x,y,w,h) {
+  c.beginPath(); c.rect(x,y,w,h); c.clip();
+}
+function surface(size) {
+  const image=document.createElement('canvas');
+  image.width=image.height=size;
+  return image.getContext('2d');
+}
+let seed=143;
+function noise() {
+  seed=(Math.imul(seed,1664525)+1013904223)>>>0;
+  return seed/4294967296;
+}
+function grain() {
+  const g=surface(512), p=g.createImageData(512,512);
+  for(let i=0;i<p.data.length;i+=4) {
+    const v=noise()>.5?255:0;
+    p.data[i]=p.data[i+1]=p.data[i+2]=v;
+    p.data[i+3]=noise()**2*16;
+  }
+  g.putImageData(p,0,0);
+  return c.createPattern(g.canvas,'repeat');
+}
+const stock=grain();
+
+function reel(t,hot) {
+  c.save();
+  c.translate(252,332);
+  disc(0,0,345,hot?ivory:'#a9b1bd',1.3);
+  disc(0,0,318,red);
+  c.rotate(step(t*4)*tau/24);
+  // Two inks separated along a diameter, with a sliced halftone join.
+  c.save();
+  c.beginPath(); c.arc(0,0,318,0,tau); c.clip();
+  rect(-320,-320,640,264,coral);
+  for(let y=-130;y<15;y+=10) {
+    poly(y<-56?red:coral, -340,y,340,y,340,y+(y<-56?(y+140)/8:(20-y)/9));
+  }
+  c.restore();
+  disc(0,0,302,ink,2);
+  for(let i=0;i<5;i++) {
+    c.rotate(tau/5);
+    disc(0,-193,88,ink);
+    disc(0,-193,98,'#fff7dbb0',1.3);
+    rect(-7,-296,14,8,ivory,2);
+    disc(0,-73,6,ink);
+  }
+  for(let i=0;i<60;i++) {
+    c.rotate(tau/60);
+    rect(-2,-339,4,i%5===0?15:6,i%5===0?ivory:'#85909b');
+  }
+  disc(0,0,55,ink); disc(0,0,39,ivory);
+  rect(-16,-16,32,32,ink,4);
+  c.restore();
+  // Fixed registration circle and film guide.
+  disc(252,332,193,'#fff9e678',1.3);
+  line('#fff9e68a',1,252,-10,252,682);
+  line('#fff9e68a',1,0,332,613,332);
+  for(const [x,y] of [[252,139],[252,525],[59,332],[445,332]]) {
+    disc(x,y,6,ivory,1.5);
+  }
+  for(let i=0;i<12;i++) {
+    const x=458+i*13;
+    rect(x,686,6,14,i===Math.floor(t*4)%12?pink:ivory);
+  }
+}
+
+function arrow(x,y,w,h,paint,angle,hot) {
+  c.save();
+  rect(x,y,w,h,paint,Math.min(w,h)*.14);
+  c.translate(x+w/2,y+h/2);
+  c.rotate(angle);
+  const size=Math.min(w,h);
+  const extension=(w-size)*.45*Math.cos(angle)**2;
+  const length=size*.402+extension, head=size*.31, stem=size*.112;
+  const color=hot?ivory:ink;
+  c.lineJoin='round';
+  poly(color,-length,-stem,length-head,-stem,length-head,-head,
+       length,0,length-head,head,length-head,stem,-length,stem);
+  c.closePath(); stroke(color,6);
+  c.restore();
+}
+function directions(t,hot) {
+  const a=step(t/1.5,.09)*tau/4;
+  const b=step(t*2/3+.5,.09)*tau/4;
+  arrow(-34,732,628,348,ochre,a,hot===0);
+  arrow(0,1094,290,264,blue,-b+tau/4,hot===1);
+  arrow(304,1094,290,264,lime,a+tau/2,hot===2);
+  for(const offset of [-116,-105,0,105,116]) {
+    line('#fff9e69c',1.35,-12,739+offset,638,1090+offset);
+    line('#fff9e69c',1.35,-12,1073+offset,638,722+offset);
+  }
+  c.setLineDash([3,5]);
+  line('#fff9e6bb',1,280,695,280,1090);
+  c.setLineDash([]);
+}
+
+// The ticket face uses a 334 × 450 printing area.
+function motif(k,t) {
+  if(k===0) {
+    rect(0,0,334,450,ink);
+    c.save(); c.translate(167,77);
+    for(let i=-4;i<=4;i++) {
+      c.save(); c.rotate(i*.225);
+      const color=[red,ochre,lime,ice,blue][Math.abs(i)];
+      const h=384-27*Math.abs(i);
+      poly(color,0,-8,-46,h,46,h);
+      disc(0,h,46,color);
+      c.restore();
+    }
+    disc(0,0,41,ivory); disc(0,0,19,ink);
+    c.restore();
+  } else if(k===1) {
+    rect(0,0,334,450,ice);
+    disc(167,89,87,ochre);
+    c.save(); c.translate(167,255); c.rotate(tau/8);
+    rect(-118,-118,236,236,blue);
+    rect(-118,-118,118,236,ink);
+    rect(-83,-83,166,166,ivory);
+    rect(-83,-83,166,83,red);
+    rect(-47,-47,94,94,ink);
+    rect(0,-47,47,94,lime);
+    c.restore();
+    disc(167,255,23,ivory);
+  } else {
+    rect(0,0,334,450,blue);
+    disc(167,164,150,red);
+    disc(167,286,150,ink);
+    c.save();
+    c.beginPath(); c.arc(167,164,150,0,tau); c.clip();
+    disc(167,286,150,ivory);
+    c.restore();
+    function ticks(color) {
+      c.save(); c.translate(167,225);
+      for(let i=0;i<60;i++) {
+        c.rotate(tau/60);
+        const long=i%5===0;
+        rect(long?-4:-1,-139,long?8:2,long?20:8,color);
+      }
+      c.restore();
+    }
+    ticks(ivory);
+    c.save();
+    for(const y of [164,286]) {
+      c.beginPath(); c.arc(167,y,150,0,tau); c.clip();
+    }
+    ticks(ink);
+    c.restore();
+    c.save(); c.translate(167,225);
+    c.rotate(step(t,.12)*tau/12);
+    line(ink,16,0,-77,0,0,55,21);
+    line(pink,6,0,30,0,-143);
+    disc(0,0,14,ink); disc(0,0,6,ivory);
+    c.restore();
+  }
+}
+function ticket(t,hot) {
+  c.save(); c.translate(648,0);
+  const drive=t+.25;
+  const index=Math.floor(drive/2);
+  const flip=clamp(mod(drive,2)/.22);
+  const height=506;
+  // The upper leaf closes first. Its reverse opens into the lower half.
+  function leaf(k,top,scale=1) {
+    c.save();
+    c.translate(28,253);
+    c.scale(1,scale);
+    c.translate(0,-225);
+    clip(0,top?0:225,334,225);
+    motif(mod(k,3),t);
+    c.restore();
+  }
+  rect(0,0,390,754,ivory);
+  for(let row=-1;row<=1;row++) {
+    c.save(); clip(0,0,390,754);
+    c.translate(0,112+row*height);
+    if(row===0 && flip<1) {
+      leaf(index,true);
+      leaf(index-1,false);
+      if(flip<.5) leaf(index-1,true,1-2*flip);
+      if(flip>.5) leaf(index,false,2*flip-1);
+      rect(0,251,390,4,ink);
+    } else {
+      c.save(); c.translate(28,28); clip(0,0,334,450);
+      motif(mod(index+row-(flip<.5?1:0),3),t);
+      c.restore();
+    }
+    for(let i=0;i<26;i++) {
+      disc(0,i*height/26,6.5,ink);
+      disc(390,i*height/26,6.5,ink);
+    }
+    for(let i=1;i<20;i++) disc(i*19.5,0,5.5,ink);
+    c.restore();
+  }
+  for(let i=0;i<=20;i++) disc(i*19.5,754,6,ink);
+  for(const x of [-7,397]) rect(x,351,18,28,hot?pink:ink,6);
+  c.restore();
+}
+
+const bands=[
+  [38,ivory],[11,coral],[18,red],[67,'#c4bde8'],[24,lime],[33,'#252359'],
+  [18,ivory],[66,ice],[13,ochre],[45,blue],[9,ink],[36,pink],[64,red]
+];
+function signals(t,hot) {
+  c.save(); c.translate(648,802); clip(0,0,432,556);
+  const phase=step(t*2)*556/24;
+  function strip(y,h,dx) {
+    let x=mod(dx,442)-442;
+    for(let j=0;j<2;j++) for(const [w,color] of bands) {
+      rect(x,y,w,h,color); x+=w;
+    }
+  }
+  strip(0,556,Math.floor(t*2)%4*4);
+  for(const [y,h,dx] of [[0,16,43],[16,46,94],[62,12,-24],[185,96,9],[369,28,-66],[397,6,40]]) {
+    const pos=mod(y+Math.round(phase),556);
+    strip(pos,h,dx);
+    if(pos+h>556) strip(0,pos+h-556,dx);
+  }
+  if(hot) rect(0,0,432,10,ivory);
+  c.restore();
+  for(let i=0;i<58;i++) {
+    rect(619,815+i*9,9,5,[ivory,blue,ivory,red,ice][i%5]);
+  }
+}
+
+// Reflect an overhead panel, a dark horizon and strip lights in polished steel.
+// Surface normals wrap the reflections tightly around the silhouette.
+function chrome() {
+  const d=352, g=surface(d), p=g.createImageData(d,d);
+  for(let j=0;j<d;j++) {
+    const brush=(noise()-.5)*9;
+    for(let i=0;i<d;i++) {
+      const x=(2*i+1)/d-1, y=(2*j+1)/d-1, r=x*x+y*y;
+      if(r>1) continue;
+      const z=Math.sqrt(1-r);
+      const u=2*x*z, v=2*y*z, w=2*z*z-1;
+      const horizon=v+.19*u+.23*w;
+      let l=horizon<0 ? 60+168*(-horizon)**.62 : 12+164*horizon**3;
+      l-=52*Math.max(0,u);
+      l+=120*Math.max(0,-.58*u-.72*v+.38*w)**12;
+      if(horizon>0 && horizon<.22) l+=60*(1-horizon/.22)**3;
+      if(horizon<0 && w<-.32) l*=.36;
+      if(w>0 && Math.abs(u+.42-.3*v)<.32 && Math.abs(v+.64+.3*u)<.17) l=255;
+      if(u>.89 && Math.abs(w)<.22) l+=202;
+      l+=210*Math.max(0,.48*u+.78*v-.405*w)**36;
+      l+=130*Math.max(0,-.68*u+.22*v-.7*w)**60;
+      l=l*(1-z**12*.19)+brush+(noise()-.5)*8;
+      l=l*(1-(1-z)**7)+245*(1-z)**7;
+      const k=(j*d+i)*4;
+      p.data[k]=l*.98;
+      p.data[k+1]=l;
+      p.data[k+2]=l*1.02+5;
+      p.data[k+3]=255*clamp((1-r)*d/4);
+    }
+  }
+  g.putImageData(p,0,0);
+  return g.canvas;
+}
+const ball=chrome();
+function rail(t,hot) {
+  // A stack of parallel bent rails in oblique projection.
+  for(let i=0;i<29;i++) {
+    c.save(); c.translate(-i*3,i*10);
+    c.beginPath(); c.moveTo(-20,1748); c.lineTo(220,1748);
+    c.bezierCurveTo(410,1748,408,1530,598,1530);
+    c.lineTo(939,1530); c.arcTo(1100,1530,1100,1691,161);
+    c.lineTo(1100,1940);
+    stroke(i===0||i===28?ice:hot?cyan:'#008dc9',1.6);
+    c.restore();
+  }
+  const tick=step(t*2,.29);
+  const progress=1-Math.abs(tick/12-1);
+  const x=Math.round(186+708*progress);
+  const level = p => 1624-138*step(Math.max(0,p-.03),.57);
+  const y=Math.round(level(progress));
+  for(let i=0;i<=12;i++) {
+    const px=186+i*59;
+    const py=level(i/12);
+    disc(px,py+174,5,i%3===0?pink:ivory);
+  }
+  c.save(); c.translate(x,y);
+  disc(0,0,186,hot?ivory:'#adb7be',1.2);
+  c.drawImage(ball,-176,-176);
+  c.rotate((x-186)/176);
+  disc(0,-186,7,pink);
+  c.restore();
+  // Partial dial below the crop.
+  c.save(); c.translate(823,2080);
+  disc(0,0,316,pink); disc(0,0,214,ink);
+  for(let i=0;i<7;i++) disc(0,0,228+i*13,ink,1.3);
+  c.rotate(step(t*2)*tau/24);
+  for(let i=0;i<12;i++) {
+    c.rotate(tau/12);
+    disc(0,-263,20,ink);
+  }
+  c.restore();
+}
+let over=-1, advance=0;
+const start=performance.now();
+function render() {
+  const t=mod((performance.now()-start)/1000+advance,12);
+  rect(0,0,1080,1920,ink);
+  reel(t,over===3);
+  directions(t,over);
+  ticket(t,over===4);
+  signals(t,over===5);
+  rail(t,over===6);
+  rect(0,0,1080,1920,stock);
+}
+function frame() {
+  render();
+  requestAnimationFrame(frame);
+}
+paper.addEventListener('pointermove',event=>{
+  const bounds=paper.getBoundingClientRect();
+  const x=(event.clientX-bounds.left)*1080/bounds.width;
+  const y=(event.clientY-bounds.top)*1920/bounds.height;
+  const next=y>1358?6:x>622?(y<778?4:5):y<718?3:y<1090?0:x<297?1:2;
+  if(over!==next) { over=next; render(); }
+});
+paper.addEventListener('pointerleave',()=>{ over=-1; render(); });
+function engage() {
+  advance=mod(advance+(over===4?2:1.5),12);
+  render();
+}
+paper.addEventListener('click',engage);
+paper.addEventListener('keydown',event=>{
+  if(event.key==='Enter'||event.key===' ') {event.preventDefault(); engage();}
+});
+frame();
+</script>
+</body>
+</html>

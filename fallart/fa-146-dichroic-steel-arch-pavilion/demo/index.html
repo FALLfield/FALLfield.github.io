@@ -1,0 +1,403 @@
+<!doctype html>
+<html lang="zh-CN" data-reduced-motion-t="8">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>棱影拱廊 · 二向色钢骨穹亭</title>
+<style>
+body { margin:0; display:grid; place-items:center; height:100dvh; background:#03050a; overflow:hidden }
+canvas { width:min(100vw,56.25dvh); height:auto; display:block; touch-action:manipulation; cursor:pointer }
+</style>
+<canvas width="1080" height="1920" aria-label="夜间观测穹廊，移动指针改变视角，点击切换主光角度"></canvas>
+<script>
+/* FallArt 约定：URL 参数 ?t=<秒> 跳到该时间点并暂停；?t= 不带值或没有该参数时正常播放。
+   做法：接管 performance.now 与 requestAnimationFrame，用虚拟时钟从 0 快进到 t（不改 demo 自身逻辑）。 */
+(function () {
+  var q = new URLSearchParams(location.search);
+  if (!q.has('t')) return;
+  var raw = (q.get('t') || '').trim();
+  if (raw === '') return;
+  var target = parseFloat(raw);
+  if (!isFinite(target) || target < 0) return;
+  var STEP = 1000 / 30, targetMs = target * 1000;
+  var vnow = 0, frozen = false, cbs = new Map(), nextId = 1;
+  var nativeRAF = window.requestAnimationFrame.bind(window);
+  performance.now = function () { return vnow; };
+  if (window.Date) { var base = Date.now(); Date.now = function () { return base + vnow; }; }
+  window.requestAnimationFrame = function (cb) { var id = nextId++; cbs.set(id, cb); return id; };
+  window.cancelAnimationFrame = function (id) { cbs.delete(id); };
+  function runFrame() { var list = Array.from(cbs.values()); cbs.clear(); list.forEach(function (cb) { try { cb(vnow); } catch (e) { console.error(e); } }); }
+  function advance() {
+    if (vnow >= targetMs) { frozen = true; runFrame(); return; }
+    vnow = Math.min(targetMs, vnow + STEP);
+    runFrame();
+    setTimeout(advance, 0);
+  }
+  function start() { setTimeout(advance, 0); }
+  if (document.readyState === 'complete') start(); else window.addEventListener('load', start);
+})();
+</script>
+<script>
+/* FallArt 约定：响应 prefers-reduced-motion。
+   系统开启「减弱动效」时：demo 停在代表帧（data-reduced-motion-t，默认 6 秒）并暂停；未开启时不改变 demo 行为。
+   做法与 seek.js 相同：接管 performance.now / requestAnimationFrame，用虚拟时钟从 0 快进到代表帧后冻结。
+   若 URL 带 ?t=<秒>（seek.js 接管），本脚本不介入。 */
+(function () {
+  var q = new URLSearchParams(location.search);
+  if (q.has('t') && (q.get('t') || '').trim() !== '') return;
+  var mq = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+  if (!mq || !mq.matches) return;
+  var attr = document.documentElement.getAttribute('data-reduced-motion-t');
+  var target = parseFloat(attr);
+  if (!isFinite(target) || target < 0) target = 6;
+  var STEP = 1000 / 30, targetMs = target * 1000;
+  var vnow = 0, cbs = new Map(), nextId = 1;
+  performance.now = function () { return vnow; };
+  window.requestAnimationFrame = function (cb) { var id = nextId++; cbs.set(id, cb); return id; };
+  window.cancelAnimationFrame = function (id) { cbs.delete(id); };
+  function runFrame() { var list = Array.from(cbs.values()); cbs.clear(); list.forEach(function (cb) { try { cb(vnow); } catch (e) { console.error(e); } }); }
+  function markPausedUI() {
+    // 统一把播放控件显示成暂停态（各 demo 的控件写法不同，这里按常见约定逐一设置）
+    try {
+      document.body.classList.add('paused');
+      var btns = document.querySelectorAll('#play, #playback, .play-toggle');
+      btns.forEach(function (b) {
+        b.classList.add('paused');
+        b.setAttribute('data-paused', 'true');
+        var zh = /[\u4e00-\u9fff]/.test(b.getAttribute('aria-label') || '');
+        var lab = zh ? '继续播放' : 'Play';
+        b.setAttribute('aria-label', lab); b.title = lab;
+      });
+      document.querySelectorAll('#status, .status, #live-label, #play-label').forEach(function (el) {
+        el.setAttribute('data-paused', '');
+        var leaf = el.children.length ? el.lastElementChild : el;
+        var t = (leaf.textContent || '').trim();
+        if (/^(Playing|Live|PLAYING)$/i.test(t)) leaf.textContent = 'Paused';
+        else if (/^(Pause|PAUSE)$/.test(t)) leaf.textContent = 'Still';
+      });
+    } catch (e) { console.error(e); }
+  }
+  function advance() {
+    if (vnow >= targetMs) { runFrame(); document.documentElement.setAttribute('data-reduced-motion', 'frozen'); markPausedUI(); return; }
+    vnow = Math.min(targetMs, vnow + STEP);
+    runFrame();
+    setTimeout(advance, 0);
+  }
+  function start() { setTimeout(advance, 0); }
+  if (document.readyState === 'complete') start(); else window.addEventListener('load', start);
+})();
+</script>
+<script>
+'use strict';
+const canvas=document.querySelector('canvas'), c=canvas.getContext('2d',{alpha:false});
+const {PI,cos,sin,hypot}=Math, TAU=2*PI;
+const range=(n,f)=>Array.from({length:n},(_,i)=>f(i));
+const curve=(f,n=40)=>range(n+1,i=>f(i/n));
+const mix=(a,b,t)=>a+(b-a)*t;
+const between=(p,q,t)=>p.map((x,i)=>mix(x,q[i],t));
+const shift=([x,y],dx,dy)=>[x+dx,y+dy];
+const polar=(a,r,z)=>[cos(a)*r,sin(a)*r,z];
+function path(points,close=false) {
+  const p=new Path2D();
+  p.moveTo(...points[0]);
+  for(let i=1;i<points.length;i++) p.lineTo(...points[i]);
+  if(close) p.closePath();
+  return p;
+}
+function stroke(p,color,w) { c.strokeStyle=color; c.lineWidth=w; c.stroke(p) }
+function paint(p,color) { c.fillStyle=color; c.fill(p,'evenodd') }
+function line(points,color,w=1) { stroke(path(points),color,w) }
+function dot([x,y],r,color) {
+  c.beginPath(); c.arc(x,y,r,0,TAU); c.fillStyle=color; c.fill();
+}
+function grad(a,b,...colors) {
+  const g=c.createLinearGradient(...a,...b);
+  colors.forEach((color,i)=>g.addColorStop(i/(colors.length-1),color));
+  return g;
+}
+function glow([x,y],r,color) {
+  const g=c.createRadialGradient(x,y,0,x,y,r);
+  g.addColorStop(0,color); g.addColorStop(1,color.slice(0,7)+'00');
+  c.fillStyle=g; c.fillRect(x-r,y-r,2*r,2*r);
+}
+let seed=146;
+function random() {
+  seed=(Math.imul(seed,1664525)+1013904223)>>>0;
+  return seed/4294967296;
+}
+// A seamless aggregate texture. Use fine grains for cut stone and larger
+// mottled patches for the natural variations in the slate.
+function aggregate() {
+  const s=512, tile=document.createElement('canvas');
+  tile.width=tile.height=s;
+  const ctx=tile.getContext('2d'), img=ctx.createImageData(s,s);
+  const field=new Float32Array(s*s);
+  for(let step=128;step>=1;step/=2) {
+    const n=s/step, samples=range(n*n,()=>random()-.5);
+    for(let y=0;y<s;y++) {
+      const j=Math.floor(y/step)*n, k=(j+n)%(n*n);
+      for(let x=0;x<s;x++) {
+        const i=Math.floor(x/step), l=(i+1)%n, u=x%step/step;
+        field[y*s+x]+=mix(mix(samples[j+i],samples[j+l],u),
+          mix(samples[k+i],samples[k+l],u),y%step/step)*(step===1?105:31);
+      }
+    }
+  }
+  for(let i=0;i<s*s;i++) {
+    const v=128+field[i]+(random()<.017?100*(random()-.7):0);
+    img.data.set([v,v,v,255],4*i);
+  }
+  ctx.putImageData(img,0,0);
+  return c.createPattern(tile,'repeat');
+}
+const stone=aggregate();
+const N=12, pitch=TAU/N, half=PI/2, radius=645, sill=446;
+function arch(a,u,v=0,d=0) {
+  return polar(a+.34*sin(u)+pitch*v,170+(475-d)*sin(u),sill+(385-d)*cos(u));
+}
+const ribs=[], panes=[];
+function rail(points,width=7) { ribs.push({points,width}) }
+function pane(outline,holes,axis,angle,kind,pins) {
+  panes.push({outline,holes,axis,angle,kind,pins});
+}
+// All holes are cut in surface coordinates before camera and light projection.
+for(let i=0;i<N;i++) {
+  const a=i*pitch, foot=a+.34;
+  for(const d of [0,32]) {
+    const at=u=>arch(a,u,0,d);
+    rail([...curve(t=>at(t*half),60),polar(foot,radius-d,0)],d?5.8:8);
+  }
+  for(const z of [0,19,153,sill]) rail([polar(foot,radius,z),polar(foot,radius-32,z)],5);
+  for(const u of [0,.24,.56,.9,1.19,1.44]) rail([arch(a,u),arch(a,u,0,32)],4);
+  for(const d of [0,32]) rail(curve(t=>arch(a,0,t,d),14),d?5:10);
+
+  // A pair of swept lunar blades in each bay. The smaller one reaches
+  // across the rim of the oculus, the long blade bends over the shoulder.
+  function blade(start,end,side,kind) {
+    const uv=(x,y)=>arch(a,mix(start,end,x),side?1-y:y,5);
+    const edge=(t,outer)=>uv(.5-.5*cos(t*PI),(outer?.98:.31)*sin(t*PI));
+    const cut=(x,y,r)=>curve(t=>uv(x+r*cos(t*TAU)/(end-start)/438,
+        y+r*sin(t*TAU)/(pitch*(170+475*sin(mix(start,end,x))))),42);
+    const holes=kind===0?[cut(.53,.635,49),cut(.76,.525,19),cut(.26,.53,11)]:[cut(.51,.61,18)];
+    pane([...curve(t=>edge(t,true)),...curve(t=>edge(1-t,false))],holes,
+      [uv(0,0),uv(1,0)],a,kind,[edge(.078,true),edge(.93,true),edge(.5,true)]);
+  }
+  blade(.23,1.51,false,0);
+  blade(.01,.5,true,1);
+
+  // A scalloped arcade closes the perimeter between successive uprights.
+  const gate=(x,z)=>polar(foot+x/radius,radius,z+101*Math.min(1,(z+10)/245));
+  const span=radius*pitch, mid=span/2;
+  const crown=(t,rise,w)=>gate(mid-w*cos(PI*t),235+rise*sin(PI*t));
+  const outer=curve(t=>crown(t,184,mid-3));
+  const inner=curve(t=>crown(t,104,mid-65));
+  const leg=(x,z,dir)=>curve(t=>gate(x+dir*31*(1-cos(PI*t)),z-31*sin(PI*t)),18);
+  const holes=[];
+  for(const x of [34,span-34]) {
+    for(const [h,r] of [[170,18],[223,9]]) holes.push(curve(t=>gate(x+r*cos(TAU*t),h+r*sin(TAU*t)),30));
+  }
+  holes.push(curve(t=>gate(mid+23*cos(TAU*t),378+23*sin(TAU*t)),40));
+  pane([...outer,...leg(span-3,108,-1),...inner.slice().reverse(),...leg(65,108,-1)],
+    holes,[gate(0,112),gate(span,388)],a+.54,2,[gate(33,127),gate(span-33,127),gate(mid+50,383),gate(mid-50,383)]);
+  rail(outer,7); rail([gate(65,108),...inner,gate(span-65,108)],4);
+}
+
+// Keep the circular terrace on the same ground plane as the projected glass.
+function terrace(project,azimuth) {
+  const disc=r=>path(curve(t=>project(polar(t*TAU,r,0)),180),true);
+  const origin=project([0,0,0]);
+  c.fillStyle=grad([0,0],[0,1920],'#04060d','#2c3440','#131824');
+  c.fillRect(-150,-150,1380,2220);
+  for(const [r,w,col] of [[1290,6,'#070b12'],[1075,4,'#444c59'],[1067,9,'#04060c'],
+    [909,10,'#070810'],[903,3,'#64707b'],[835,24,'#03050b'],[820,3,'#e0e8f7']]) stroke(disc(r),col,w);
+  paint(disc(818),grad([0,0],[600,1750],'#343d50','#929dad','#c2c6c6','#98a4b0'));
+  paint(disc(488),grad([0,500],[740,1400],'#131a2a','#293449','#0c101d'));
+  stroke(disc(489),'#050916',7); stroke(disc(495),'#e7eaff',2);
+  const tile=(x,y)=>[x*cos(.4)-y*sin(.4),x*sin(.4)+y*cos(.4),0];
+  for(let j=-24;j<=24;j++) for(let i=-18;i<=18;i++) {
+    const corners=[[i,j],[i+1,j],[i+1,j+1],[i,j+1]].map(([x,y])=>tile(x*254,y*178));
+    if(corners.some(([x,y])=>x*sin(azimuth)+y*cos(azimuth)>1900)) continue;
+    const poly=corners.map(project);
+    if(poly.every(p=>p[0]<-150)||poly.every(p=>p[0]>1230)||poly.every(p=>p[1]<-130)||poly.every(p=>p[1]>2050)) continue;
+    const shape=path(poly,true);
+    paint(shape,sin(31*i+59*j)>0?'#c4c9ea0d':'#00031817');
+    stroke(shape,'#02040ba0',1.8); line(poly.slice(0,3),'#edf4ff54',.9);
+  }
+  c.fillStyle=grad([0,-40],[0,390],'#02040bfe','#02040b00');
+  c.fillRect(-150,-150,1380,540);
+  glow(origin,465,'#010512a0');
+  for(let i=0;i<N;i++) {
+    const a=(i+.5)*pitch+.34, p=project(polar(a,747,0));
+    const rim=r=>path(curve(t=>project([747*cos(a)+r*cos(t*TAU),747*sin(a)+r*sin(t*TAU),0]),32),true);
+    paint(rim(17),'#090d17'); stroke(rim(16),'#f8fbff',1.8);
+    glow(p,68,'#ffd6a16a'); paint(rim(11),'#fffff5'); glow(p,24,'#fff5cd');
+  }
+}
+function glassPath(pane,project) {
+  const p=path(pane.outline.map(project),true);
+  const holes=pane.holes.map(ring=>path(ring.map(project),true));
+  for(const hole of holes) p.addPath(hole);
+  return {p,holes};
+}
+function hsl(h,l,a=1) {
+  // Compress the yellow-green band, leaving amber and turquoise wide.
+  h=(h%360+360)%360;
+  if(h>32&&h<161) h=96.5+64.5*Math.tanh((h-96.5)/21)/Math.tanh(64.5/21);
+  return `hsla(${h},100%,${l}%,${a})`;
+}
+function spectrum(pane,light) {
+  // Reflectance shifts steeply when the surface swings past grazing incidence.
+  const incidence=cos(light-pane.angle+.5*pane.kind);
+  return 271+85*Math.tanh(2.4*incidence)+23*sin(2*light+pane.angle);
+}
+function caustics(shadow,light) {
+  for(const {points,width} of ribs) line(points.map(shadow),'#01031980',width*.82);
+  for(const pane of panes) {
+    const {p,holes}=glassPath(pane,shadow);
+    const h=spectrum(pane,light)+38, [a,b]=pane.axis.map(shadow);
+    paint(p,grad(a,b,hsl(h-57,40,.74),hsl(h,52,.71),hsl(h+52,47,.66)));
+    stroke(p,hsl(h,53,.64),5);
+    c.save();
+    c.translate(4*cos(light),6*sin(light));
+    stroke(p,hsl(h+66,54,.7),3);
+    c.translate(-8*cos(light),-12*sin(light));
+    stroke(p,hsl(h-58,55,.55),4);
+    c.restore();
+    c.save(); c.globalCompositeOperation='lighter';
+    stroke(p,grad(a,b,hsl(h+50,59,.35),'#fffde8c0',hsl(h-65,63,.61)),1.9);
+    for(const hole of holes) {
+      paint(hole,'#fffede4a'); stroke(hole,'#fffee8a8',2);
+    }
+    c.restore();
+  }
+}
+function bolt(p,r) {
+  dot(shift(p,.7,1),r+1,'#172039'); dot(p,r,'#e3eeff');
+  dot(p,r*.55,'#484c5a'); dot(shift(p,-r*.38,-r*.36),r*.39,'#ffffff');
+}
+function steel(points,w,project) {
+  const xy=points.map(project), p=path(xy);
+  const a=xy[0],b=xy.at(-1);
+  c.save(); c.translate(1.4,2.1); stroke(p,'#080a229e',w+1.5); c.restore();
+  stroke(p,grad(a,b,'#848ca3','#c0c9cf','#716f87','#b5c1cd'),w);
+  c.save(); c.translate(-w*.10,-w*.14);
+  stroke(p,grad(a,b,'#e0e4ed','#ffffff','#fffaf0','#e2eefa'),w*.7);
+  c.restore();
+}
+function glass(pane,project,light) {
+  const {p}=glassPath(pane,project), [a,b]=pane.axis.map(project);
+  const h=spectrum(pane,light), wave=sin(pane.angle-light*2);
+  const rim=grad(a,b,'#e7fff9',hsl(h+60,76),'#ffffff',hsl(h-55,68),'#fffff1');
+  c.save(); c.translate(.6,3.2); stroke(p,'#050622bb',4.8); stroke(p,rim,2.7); c.restore();
+  paint(p,grad(a,b,hsl(h-66,40,.87),hsl(h-26,53,.66),hsl(h+12,59,.88),
+    hsl(h+49,48,.78),hsl(h+65,35,.86)));
+  c.save(); c.clip(p,'evenodd');
+  // Broken bands of reflected sky and neighboring arches on the coating.
+  const dx=b[0]-a[0],dy=b[1]-a[1],len=hypot(dx,dy)||1;
+  const across=(t,s)=>[a[0]+dx*t-dy*s/len,a[1]+dy*t+dx*s/len];
+  const skew=.34*wave;
+  const glint=grad(across(-.18,0),across(1.2,skew*len));
+  for(const [t,col] of [[0,'#02063499'],[.18,'#f1ffff50'],[.23,'#ffffff14'],[.24,'#05014555'],
+    [.47,hsl(h+85,54,.6)],[.48,'#eefffe7c'],[.63,'#ffffff0a'],[.87,'#07043870'],[1,'#00ffff33']]) glint.addColorStop(t,col);
+  paint(p,glint);
+  for(let j=0;j<7;j++) {
+    const t=.06+j*.145+.078*wave, delta=.19*sin(j*5.12+pane.angle)+.12*wave;
+    const at=(s,v)=>across(t+s*delta+v,s*len);
+    paint(path([at(-3,0),at(3,0),at(3,.08),at(-3,.006)],true),
+      j%2?'#ffffff29':hsl(h-86,60,.29));
+    line([at(-3,0),at(3,0)],j%3?'#ffffff66':'#18125895',j%3?1.2:3.3);
+  }
+  // Echo the machined edge in the back face of the sheet.
+  c.translate(12+wave*8,-14);
+  stroke(p,hsl(h+100,76,.28),5);
+  c.translate(18*wave,-21);
+  stroke(p,'#eafeff55',2);
+  for(let j=0;j<3;j++) {
+    const reflected=curve(s=>across(s,.22*len*cos(s*5+j+wave)+(.25-j*.24)*len),28);
+    line(reflected,hsl(h-50,40,.28),5+j*4);
+    line(reflected,'#ffffff55',1.4);
+  }
+  c.restore();
+  stroke(p,'#f0ffffad',3); stroke(p,rim,1.3);
+  for(const pt of pane.pins) bolt(project(pt),3);
+  if(wave>.7) {
+    const focus=project(pane.outline[17]);
+    c.save(); c.globalAlpha=(wave-.7)/.3; c.globalCompositeOperation='lighter';
+    glow(focus,52,'#ffb46f66'); glow(focus,14,'#fff7e6'); dot(focus,4,'#ffffff');
+    c.restore();
+  }
+}
+
+let px=0,py=0;
+function draw(t) {
+  const phase=t*TAU/16, azimuth=.35+.57*sin(phase-.35)+px*.16;
+  const elevation=.936+.458*cos(phase-.58)+py*.08;
+  const roll=.12*sin(phase+.9);
+  const light=phase-half;
+  const close=Math.pow(.5+.5*cos(phase-5.11),8);
+  const scale=2140+275*sin(phase+2.82)+660*close, distance=2100;
+  const cx=540+123*sin(phase+.2)+px*44-281*close, cy=861+63*cos(phase)+py*45-157*close;
+  const ca=cos(azimuth),sa=sin(azimuth), ce=cos(elevation),se=sin(elevation);
+  function project([x,y,z]) {
+    const u=x*ca-y*sa,v=x*sa+y*ca;
+    const k=scale/(distance-ce*v-se*(z-350));
+    return [cx+k*u,cy+k*(v*se-(z-350)*ce)];
+  }
+  const reach=1.09+.19*cos(phase*2);
+  const shadow=([x,y,z])=>project([x+z*reach*cos(light-azimuth),y+z*reach*sin(light-azimuth),0]);
+  c.save(); c.translate(540,960); c.rotate(roll); c.translate(-540,-960);
+  c.lineCap=c.lineJoin='round';
+  terrace(project,azimuth);
+  caustics(shadow,light-azimuth);
+  c.save(); c.globalCompositeOperation='overlay'; c.globalAlpha=.33;
+  c.fillStyle=stone; c.fillRect(-150,-150,1380,2220); c.restore();
+  for(let i=0;i<N;i++) {
+    const a=i*pitch+.34;
+    const shoe=path([[-10,656],[10,656],[10,602],[-10,602]].map(([x,r])=>project(polar(a+x/r,r,0))),true);
+    paint(shoe,'#e6eaf0'); stroke(shoe,'#111624',1.7);
+    for(const r of [651,606]) bolt(project(polar(a,r,0)),2);
+    glow(project(polar(a,629,0)),33,'#0002158f');
+  }
+  const layers=[];
+  function order([x,y,z]) { return ce*(x*sa+y*ca)+se*z }
+  for(const pane of panes) {
+    const depth=pane.outline.reduce((s,p)=>s+order(p),0)/pane.outline.length;
+    layers.push({depth,render:()=>glass(pane,project,light-azimuth)});
+  }
+  for(const {points,width} of ribs) {
+    const step=points.length===62?12:points.length-1;
+    for(let i=0;i<points.length-1;i+=step) {
+      const part=points.slice(i,i+step+1);
+      const depth=order(between(part[0],part.at(-1),.5));
+      layers.push({depth,render:()=>steel(part,width*scale/(distance-depth+se*350),project)});
+    }
+  }
+  layers.sort((a,b)=>a.depth-b.depth);
+  for(const layer of layers) layer.render();
+  c.restore();
+}
+
+const value=parseFloat(new URLSearchParams(location.search).get('t'));
+const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
+const seek=Number.isFinite(value)&&value>=0;
+if(seek||reduced) {
+  draw((seek?value:Number(document.documentElement.dataset.reducedMotionT))%16);
+} else {
+  let start=performance.now(), tx=0,ty=0;
+  const time=()=>((performance.now()-start)/1000)%16;
+  canvas.onpointermove=e=>{
+    const b=canvas.getBoundingClientRect();
+    tx=2*(e.clientX-b.left)/b.width-1; ty=2*(e.clientY-b.top)/b.height-1;
+  };
+  canvas.onpointerleave=()=>{tx=ty=0};
+  canvas.onclick=()=>{
+    const t=time(), next=t<5?8:t<10.5?13:1.5;
+    start=performance.now()-next*1000;
+  };
+  function play() {
+    px=mix(px,tx,.13); py=mix(py,ty,.13);
+    draw(time()); requestAnimationFrame(play);
+  }
+  requestAnimationFrame(play);
+}
+</script>
+</html>
