@@ -1,0 +1,413 @@
+<!doctype html>
+<html lang="zh-CN" data-reduced-motion-t="1.5">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>风塔信号 · 桁架旋绸剧场</title>
+<style>
+body { margin:0; height:100dvh; display:grid; place-items:center; background:#080b10; overflow:hidden }
+canvas { display:block; width:min(100vw,56.25dvh); height:auto; touch-action:none; cursor:pointer }
+</style>
+<canvas width="1080" height="1920" aria-label="五座风塔依次旋转丝绸旗带。横移改变风速，纵移改变塔间相位，点击切换阵型。"></canvas>
+<script>
+/* FallArt 约定：URL 参数 ?t=<秒> 跳到该时间点并暂停；?t= 不带值或没有该参数时正常播放。
+   做法：接管 performance.now 与 requestAnimationFrame，用虚拟时钟从 0 快进到 t（不改 demo 自身逻辑）。 */
+(function () {
+  var q = new URLSearchParams(location.search);
+  if (!q.has('t')) return;
+  var raw = (q.get('t') || '').trim();
+  if (raw === '') return;
+  var target = parseFloat(raw);
+  if (!isFinite(target) || target < 0) return;
+  var STEP = 1000 / 30, targetMs = target * 1000;
+  var vnow = 0, frozen = false, cbs = new Map(), nextId = 1;
+  var nativeRAF = window.requestAnimationFrame.bind(window);
+  performance.now = function () { return vnow; };
+  if (window.Date) { var base = Date.now(); Date.now = function () { return base + vnow; }; }
+  window.requestAnimationFrame = function (cb) { var id = nextId++; cbs.set(id, cb); return id; };
+  window.cancelAnimationFrame = function (id) { cbs.delete(id); };
+  function runFrame() { var list = Array.from(cbs.values()); cbs.clear(); list.forEach(function (cb) { try { cb(vnow); } catch (e) { console.error(e); } }); }
+  function advance() {
+    if (vnow >= targetMs) { frozen = true; runFrame(); return; }
+    vnow = Math.min(targetMs, vnow + STEP);
+    runFrame();
+    setTimeout(advance, 0);
+  }
+  function start() { setTimeout(advance, 0); }
+  if (document.readyState === 'complete') start(); else window.addEventListener('load', start);
+})();
+</script>
+<script>
+/* FallArt 约定：响应 prefers-reduced-motion。
+   系统开启「减弱动效」时：demo 停在代表帧（data-reduced-motion-t，默认 6 秒）并暂停；未开启时不改变 demo 行为。
+   做法与 seek.js 相同：接管 performance.now / requestAnimationFrame，用虚拟时钟从 0 快进到代表帧后冻结。
+   若 URL 带 ?t=<秒>（seek.js 接管），本脚本不介入。 */
+(function () {
+  var q = new URLSearchParams(location.search);
+  if (q.has('t') && (q.get('t') || '').trim() !== '') return;
+  var mq = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+  if (!mq || !mq.matches) return;
+  var attr = document.documentElement.getAttribute('data-reduced-motion-t');
+  var target = parseFloat(attr);
+  if (!isFinite(target) || target < 0) target = 6;
+  var STEP = 1000 / 30, targetMs = target * 1000;
+  var vnow = 0, cbs = new Map(), nextId = 1;
+  performance.now = function () { return vnow; };
+  window.requestAnimationFrame = function (cb) { var id = nextId++; cbs.set(id, cb); return id; };
+  window.cancelAnimationFrame = function (id) { cbs.delete(id); };
+  function runFrame() { var list = Array.from(cbs.values()); cbs.clear(); list.forEach(function (cb) { try { cb(vnow); } catch (e) { console.error(e); } }); }
+  function markPausedUI() {
+    // 统一把播放控件显示成暂停态（各 demo 的控件写法不同，这里按常见约定逐一设置）
+    try {
+      document.body.classList.add('paused');
+      var btns = document.querySelectorAll('#play, #playback, .play-toggle');
+      btns.forEach(function (b) {
+        b.classList.add('paused');
+        b.setAttribute('data-paused', 'true');
+        var zh = /[\u4e00-\u9fff]/.test(b.getAttribute('aria-label') || '');
+        var lab = zh ? '继续播放' : 'Play';
+        b.setAttribute('aria-label', lab); b.title = lab;
+      });
+      document.querySelectorAll('#status, .status, #live-label, #play-label').forEach(function (el) {
+        el.setAttribute('data-paused', '');
+        var leaf = el.children.length ? el.lastElementChild : el;
+        var t = (leaf.textContent || '').trim();
+        if (/^(Playing|Live|PLAYING)$/i.test(t)) leaf.textContent = 'Paused';
+        else if (/^(Pause|PAUSE)$/.test(t)) leaf.textContent = 'Still';
+      });
+    } catch (e) { console.error(e); }
+  }
+  function advance() {
+    if (vnow >= targetMs) { runFrame(); document.documentElement.setAttribute('data-reduced-motion', 'frozen'); markPausedUI(); return; }
+    vnow = Math.min(targetMs, vnow + STEP);
+    runFrame();
+    setTimeout(advance, 0);
+  }
+  function start() { setTimeout(advance, 0); }
+  if (document.readyState === 'complete') start(); else window.addEventListener('load', start);
+})();
+</script>
+<script>
+'use strict';
+const canvas = document.querySelector('canvas');
+const W=canvas.width, H=canvas.height, {sin,cos,PI,pow}=Math, tau=2*PI;
+let c=canvas.getContext('2d',{alpha:false,willReadFrequently:true}), seed=154;
+const mix=(a,b,k)=>a+(b-a)*k;
+function rand(a=0,b=1) {
+  seed=(Math.imul(seed,1664525)+1013904223)>>>0;
+  return mix(a,b,seed/4294967296);
+}
+function layer(w,h,paint) {
+  const old=c, b=document.createElement('canvas');
+  b.width=w; b.height=h;
+  c=b.getContext('2d');
+  paint();
+  c=old;
+  return b;
+}
+function ramp(x,y,u,v,...colors) {
+  const g=c.createLinearGradient(x,y,u,v);
+  colors.forEach((color,i)=>g.addColorStop(i/(colors.length-1),color));
+  return g;
+}
+function rect(x,y,w,h,color) {
+  c.fillStyle=color; c.fillRect(x,y,w,h);
+}
+function line(x,y,u,v,w,color) {
+  c.beginPath(); c.moveTo(x,y); c.lineTo(u,v);
+  c.strokeStyle=color; c.lineWidth=w; c.stroke();
+}
+function poly(color,...points) {
+  c.beginPath(); c.moveTo(points[0],points[1]);
+  for(let i=2;i<points.length;i+=2) c.lineTo(points[i],points[i+1]);
+  c.closePath(); c.fillStyle=color; c.fill();
+}
+function disc(x,y,r,color) {
+  c.beginPath(); c.arc(x,y,r,0,tau);
+  c.fillStyle=color; c.fill();
+}
+function glow(x,y,w,h,color) {
+  c.save(); c.translate(x,y); c.scale(w,h);
+  const g=c.createRadialGradient(0,0,0,0,0,1);
+  g.addColorStop(0,color); g.addColorStop(1,'transparent');
+  disc(0,0,1,g); c.restore();
+}
+
+// Shaft positions are given at the pivot. All five feet share the floor plane.
+const towers=[
+  [596,744,1,0], [342,787,.694,1], [504,825,.476,2],
+  [374,856,.326,0], [451,880,.216,1]
+];
+const vx=416, vy=925;
+function arch(r,y,h,color,width) {
+  c.beginPath(); c.moveTo(vx-r,vy+h);
+  c.lineTo(vx-r,y); c.arc(vx,y,r,PI,tau); c.lineTo(vx+r,vy+h);
+  c.strokeStyle=color; c.lineWidth=width; c.stroke();
+}
+function vault() {
+  rect(0,0,W,H,ramp(0,0,0,1200,'#0a1016','#2e3840','#59616a'));
+  glow(vx,860,245,300,'#cddded');
+  // Receding transverse ribs, reveals, and narrow openings in the side walls.
+  for(let s=.123;s<2.1;s/=.755) {
+    const r=600*s, y=vy-409*s, h=654*s;
+    const light=ramp(vx-r,0,vx+r,0,'#47515b','#151e25','#060a10','#212832','#10151b');
+    arch(r,y,h,light,r*.32);
+    arch(r*.947,y,h,'#06090b',r*.144);
+    arch(r*.989,y,h,'#8999a2',r*.005);
+    arch(r*.949,y,h,'#272e34',r*.073);
+    arch(r*.912,y,h,'#0c1016',r*.041);
+    arch(r*.889,y,h,'#444b54',r*.006);
+    for(let j=1;j<24;j++) {
+      const a=PI+j*PI/24;
+      line(vx+r*.888*cos(a),y+r*.888*sin(a),vx+r*1.16*cos(a),y+r*1.16*sin(a),2*s,'#04080caa');
+    }
+    for(const side of [-1,1]) {
+      c.save(); c.translate(vx,vy); c.scale(side*s,s);
+      poly(side<0?'#303940':'#1c222a',530,-413,408,-314,408,510,530,655);
+      poly('#12181e',530,-410,488,-375,488,610,530,655);
+      for(let j=-3;j<6;j++) line(407,j*81,531,j*106,2,'#070c10aa');
+      poly('#090c11',448,-312,497,-354,497,242,448,219);
+      poly('#576573',458,-298,497,-330,497,225,458,207);
+      poly(ramp(0,-327,0,218,'#d7efff','#97b4ce','#445868'),465,-304,489,-326,489,193,465,183);
+      glow(475,-154,97,388,'#a4d6ff43');
+      for(const x of [411,419,525]) line(x,-317,x,507,3,'#02060b');
+      poly('#05080c',411,461,530,596,530,657,411,510);
+      line(411,461,530,596,3,'#6b7276');
+      rect(528,-425,75,32,'#070a0d');
+      rect(528,-425,75,4,'#909598');
+      c.restore();
+    }
+  }
+  for(let i=-1;i<=1;i++) rect(vx+i*19-4,829+Math.abs(i)*21,8,113,'#e2faff');
+  glow(vx,927,130,134,'#c2e3ff95');
+
+  // Honed stone slabs, hard pools of clerestory light and reflected slots.
+  const z0=vy+79;
+  poly(ramp(0,z0,0,H,'#5a6369','#242d32','#13181d','#0a0e14'),
+       vx-64,z0,vx+64,z0,vx+898,H,vx-898,H);
+  for(let s=.145;s<2;s/=.755) {
+    poly('#aaccdf23',vx-514*s,vy+653*s,vx-478*s,vy+597*s,
+         vx+879*s,vy+1100*s,vx+906*s,vy+1220*s);
+    for(const d of [-1,1]) {
+      const x=vx+d*465*s, y=vy+643*s;
+      glow(x,y,86*s,285*s,'#a4c5df40');
+      for(let j=0;j<260;j++){
+        const w=rand(3,57)*s;
+        rect(x+rand(-35,35)*s-w/2,y+rand(-36,197)*s,w,rand(.3,2)*s,'#bedaf016');
+      }
+    }
+  }
+  for(let j=-5;j<6;j++) {
+    const u=j*.226;
+    line(vx+80*u,z0,vx+995*u,H,2,'#05090dbc');
+  }
+  for(let z=82;z<1000;z*=1.283) {
+    line(vx-z*.8,vy+z,vx+z*.8,vy+z,2,'#010308');
+    line(vx-z*.8,vy+z+2,vx+z*.8,vy+z+2,1,'#8994a66b');
+  }
+  for(const [x,y,s] of towers) {
+    const fy=y+1035*s;
+    glow(x,fy,282*s,53*s,'#000000ec');
+    for(const d of [-1,1]) {
+      const a=x+d*125*s;
+      poly('#020204ac',a-13*s,fy,a+16*s,fy,a+775*s,H+100*s,a+652*s,H+100*s);
+      glow(a,fy,45*s,9*s,'#000');
+    }
+  }
+  // Fixed mineral mottling at three scales, then fine sensor grain.
+  for(const size of [7,29,107]) {
+    const b=layer(size,size,()=>{
+      for(let i=0;i<size*size;i++) rect(i%size,Math.floor(i/size),1,1,rand()>.52?'#fff':'#000');
+    });
+    c.globalCompositeOperation='overlay'; c.globalAlpha=.135;
+    c.drawImage(b,0,0,W,H); c.globalAlpha=1; c.globalCompositeOperation='source-over';
+  }
+  const pic=c.getImageData(0,0,W,H), p=pic.data;
+  for(let i=0;i<p.length;i+=4) {
+    const k=(rand()+rand()-1)*(8+.19*p[i]);
+    p[i]+=k; p[i+1]+=k; p[i+2]+=k;
+  }
+  c.putImageData(pic,0,0);
+  for(let j=0;j<850;j++) disc(rand(0,W),rand(0,1450),rand(.18,1.8),'#f3dcbc52');
+}
+const stage=layer(W,H,vault);
+
+function bolt(x,y,r) {
+  disc(x+1,y+2,r+1,'#18100e');
+  disc(x,y,r,ramp(x-r,y-r,x+r,y+r,'#fffde1','#aa896a','#23191b','#ffeac0'));
+  disc(x,y,r*.51,'#33241d');
+  line(x-r*.26,y+r*.28,x+r*.26,y-r*.28,1,'#fce2bc');
+}
+function spar(x,y,u,v,w,wood=true) {
+  c.save(); c.translate(x,y); c.rotate(Math.atan2(v-y,u-x));
+  const len=Math.hypot(u-x,v-y), h=w/2;
+  rect(0,-h,len,w*1.32,'#1c100c');
+  rect(0,-h,len,w,wood?ramp(0,-h,0,h,'#fff3ce','#d2a072','#efc899','#bd895c'):
+    ramp(0,-h,0,h,'#c28a59','#764427','#371e17','#a65a31'));
+  rect(0,-h,len,1.4,'#fff4d3');
+  for(let j=0;j<w*2;j++){
+    const a=rand(0,len), b=rand(-h,h);
+    line(a,b,Math.min(a+rand(11,147),len),b+rand(-.7,.7),rand(.3,1.5),'#4f21142b');
+  }
+  for(let a=rand(12,94);a<len-15;a+=rand(80,154)) rect(a,-h,rand(4,14),w,'#3515072b');
+  c.restore();
+}
+function truss() {
+  c.translate(240,64);
+  const bays=[15,178,359,552,769,992];
+  const half=y=>26+Math.max(0,y-302)*.165;
+  for(const d of [-1,1]){
+    spar(-192,1034+d*18,200,1034+d*18,16,d===1);
+    spar(23+d*19,15,23+d*117,1010,16,false);
+  }
+  spar(23,0,23,1010,13,false);
+  for(let i=1;i<bays.length;i++){
+    const a=bays[i-1], b=bays[i], x=half(a), u=half(b);
+    spar(x,a,-u,b,12,false);
+    spar(-x,a,u,b,13);
+    spar(-u-8,b,u+8,b,14,i%2===0);
+    bolt(0,mix(a,b,x/(x+u)),4);
+  }
+  for(const d of [-1,1]){
+    spar(26*d,4,26*d,302,17,d<0);
+    spar(26*d,302,d*149,1043,20);
+    for(const y of bays){
+      const x=d*half(y);
+      rect(x-10,y-10,21,20,'#683c24');
+      bolt(x,y,6.6);
+    }
+    spar(d*149,1028,d*200,1060,20,false);
+    rect(149*d-17,1018,34,28,'#241710');
+    bolt(149*d,1032,9);
+    line(d*12,20,0,584,3,'#080707');
+    line(0,584,d*116,1041,2,'#171112');
+  }
+  spar(-53,14,54,14,20);
+  rect(-31,-17,64,35,'#1b1411');
+  for(let i=0;i<9;i++) rect(-27+7*i,-16,3,28,'#916340');
+  for(const d of [-1,1]) bolt(43*d,14,6);
+}
+const frame=layer(480,1160,truss);
+
+// Weave the cloth in material coordinates. Sparse sharp ridges sit on broader
+// longitudinal pleats. The two sides exchange colour at the stitched join.
+const dyes=[[255,39,13],[206,221,234],[255,184,0],[21,54,207],[0,223,241],[28,34,45]];
+const lengthPx=1408, breadth=144;
+function weave(dye) {
+  const w=lengthPx, h=breadth;
+  const pic=c.createImageData(w,h), p=pic.data;
+  for(let x=0;x<w;x++) {
+    const u=x/w, a=u*tau, pinch=sin(2*a)+.54*sin(a*5+.45);
+    for(let y=0;y<h;y++) {
+      const v=y/h, b=tau*v, edge=Math.min(y,h-y-1);
+      const ripple=sin(1.7*b+3*sin(a)+a)+.6*cos(3*b-a*3);
+      const crease=sin(4*b+2.6*pinch+.74*ripple)+.43*sin(7*b-a*5+pinch);
+      const ridge=sin(2.42*a+v*1.2+.38*crease)+.4*sin(6*a-b*.7)+.2*ripple;
+      const thread=sin(y*2.9+pinch*4)+.5*sin(x*3.04)+.76*rand(-1,1);
+      const l=.78+.28*ridge+.117*ripple+.128*crease+.038*thread;
+      const spec=pow(Math.max(0,cos(2.42*a+v*1.2+.25*crease)),10)*.26+
+        pow(Math.max(0,cos(4*b+pinch*2.6+.74*ripple)),14)*.17;
+      const seam=edge===0||edge===4||x===w/2 ? .34 : edge<4 ? -.14 : 0;
+      for(let k=0;k<3;k++) p[(x+y*w)*4+k]=dyes[dye][k]*l+255*(spec+seam)+thread*4;
+      p[(x+y*w)*4+3]=255;
+    }
+  }
+  c.putImageData(pic,0,0);
+}
+const silk=dyes.map((_,i)=>layer(lengthPx,breadth,()=>weave(i)));
+
+function streamer(phase,side,pair,s,beat,rest) {
+  const start=phase+side*PI, N=2*Math.ceil(74*s), wave=phase*2+side;
+  const samples=[];
+  for(let j=0;j<=N;j++){
+    const u=j/N, flutter=sin(15*u-wave)*u*u, roll=sin(8*u+wave);
+    const theta=start-u*(2.54+.37*sin(beat))-.12*flutter;
+    const radius=439+u*(-43+58*roll)+u*u*17*sin(21*u+wave);
+    const arcX=radius*cos(theta)+u*u*14*cos(18*u-wave);
+    const arcY=radius*sin(theta)+u*(104+72*cos(beat))+.13*u*u*radius;
+    const fall=1-u*u+.052*sin(8*u-wave)*u;
+    const x=mix(arcX,439*cos(start)*fall,rest) + 740*rest*(1-rest)*sin(PI*u)*side;
+    const y=mix(arcY,439*sin(start)*(1-u)+845*sin(1.46*u),rest);
+    const twist=.32+1.12*sin(4.5*u+wave*.5)+.32*flutter+.25*u*sin(22*u+wave);
+    const width=126*Math.cos(twist*(1-.35*rest))*(1+.13*roll);
+    samples.push({x,y,width});
+  }
+  const p=samples[0], dx=cos(start), dy=sin(start);
+  line(0,0,p.x,p.y,6,'#0c0b0a');
+  line(0,-2,p.x,p.y-2,1.7,'#ffdea8');
+  line(p.x-34*dx,p.y-34*dy,p.x,p.y,7,'#bc7740');
+  bolt(p.x,p.y,6);
+
+  // For still frames trim overscan along the continuous selvedges. During
+  // playback the strips meet directly to avoid a clip per slice.
+  for(let j=0;j<=N;j++) {
+    const a=samples[Math.max(0,j-1)], b=samples[Math.min(j+1,N)], m=samples[j];
+    const len=Math.hypot(b.x-a.x,b.y-a.y)||1;
+    m.u=(a.y-b.y)/len; m.v=(b.x-a.x)/len;
+  }
+  c.save();
+  if(fixed!==null) {
+    c.beginPath();
+    for(const d of [1,-1]) for(let i=0;i<=N;i++){
+      const m=samples[d>0?i:N-i], r=Math.abs(m.width)*.5*d;
+      c.lineTo(m.x+r*m.u,m.y+r*m.v);
+    }
+    c.closePath(); c.clip();
+  }
+  const step=lengthPx/N, base=c.getTransform();
+  for(let j=0;j<N;j++) {
+    const a=samples[j], b=samples[j+1], w=(a.width+b.width)*.5;
+    const k=pair*2+((j<N/2?side:1-side)^(w<0?1:0));
+    const width=Math.max(1,Math.abs(w))+(fixed===null?0:10);
+    const overlap=1+Math.hypot(b.u-a.u,b.v-a.v)*width*.55;
+    c.setTransform(s*(b.x-a.x),s*(b.y-a.y),s*a.u,s*a.v,s*a.x+base.e,s*a.y+base.f);
+    const extra=overlap/Math.max(1,Math.hypot(b.x-a.x,b.y-a.y));
+    c.drawImage(silk[k],step*j,0,step,breadth,0,-width*.5,1+extra,width);
+  }
+  c.restore();
+}
+function render(time,offset,formation) {
+  const beat=tau*(time%12)/12;
+  c.drawImage(stage,0,0);
+  for(let i=towers.length-1;i>=0;i--) {
+    const [x,y,s,pair]=towers[i];
+    const delta=formation[i]+offset*i;
+    const spin=beat*3+.58*sin(beat*2+delta)+.28*sin(beat*5+delta)+delta-1.6;
+    const rest=pow(.5+.5*cos(beat-PI-.075*delta),12);
+    const phase=mix(spin,1.5*tau+.23*sin(delta+beat*3),rest);
+    c.save(); c.translate(x,y); c.scale(s,s);
+    c.save(); c.scale(.86,1); c.drawImage(frame,-240,-64); c.restore();
+    for(let side=0;side<2;side++) streamer(phase,side,pair,s,beat+delta,rest);
+    disc(0,0,26,'#150e0a');
+    disc(0,0,22,ramp(-15,-17,16,14,'#fff4cc','#9a5e34','#422116','#cc8549'));
+    disc(0,0,17,'#171516'); bolt(0,0,11);
+    bolt(cos(phase)*18,sin(phase)*18,3);
+    c.restore();
+  }
+}
+const codes=towers.map((_,i)=>[i*.84,i%2*PI/2,-i*.77]);
+const formation=codes.map(row=>row[0]);
+const raw=parseFloat(new URLSearchParams(location.search).get('t'));
+const fixed=Number.isFinite(raw)&&raw>=0 ? raw :
+  matchMedia('(prefers-reduced-motion: reduce)').matches ? +document.documentElement.dataset.reducedMotionT : null;
+if(fixed!==null) {
+  render(fixed,0,formation);
+} else {
+  let prev=performance.now(), time=0, speed=1, phase=0, desired=0, mode=0;
+  canvas.addEventListener('pointermove',e=>{
+    const box=canvas.getBoundingClientRect();
+    speed=.35+1.65*(e.clientX-box.left)/box.width;
+    desired=1.65*((e.clientY-box.top)/box.height-.5);
+  });
+  canvas.addEventListener('pointerleave',()=>{speed=1; desired=0;});
+  canvas.addEventListener('click',()=>{mode=(mode+1)%3;});
+  function tick(now) {
+    const dt=Math.max(0,(now-prev)/1000); prev=now;
+    time+=speed*dt; phase+=(desired-phase)*(1-Math.exp(-dt*6));
+    for(let i=0;i<formation.length;i++) formation[i]=mix(formation[i],codes[i][mode],1-Math.exp(-dt*5));
+    render(time,phase,formation);
+    requestAnimationFrame(tick);
+  }
+  tick(prev);
+}
+</script>
+</html>

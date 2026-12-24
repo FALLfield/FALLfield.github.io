@@ -1,0 +1,483 @@
+<!doctype html>
+<html lang="zh-CN" data-reduced-motion-t="5">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>经络标本 · 亚麻车线与离散方格浮雕</title>
+<style>
+  body { margin:0; display:grid; height:100dvh; place-items:center; overflow:hidden; background:#fafaf8 }
+  canvas { display:block; width:min(100vw,56.25dvh); height:auto; cursor:pointer; touch-action:none }
+</style>
+<canvas width="1080" height="1920" role="button" tabindex="0" aria-label="悬空的扇状亚麻植物。移动指针改变侧光，点击或按空格切换脉络生长和方格消散。"></canvas>
+<script>
+/* FallArt 约定：URL 参数 ?t=<秒> 跳到该时间点并暂停；?t= 不带值或没有该参数时正常播放。
+   做法：接管 performance.now 与 requestAnimationFrame，用虚拟时钟从 0 快进到 t（不改 demo 自身逻辑）。 */
+(function () {
+  var q = new URLSearchParams(location.search);
+  if (!q.has('t')) return;
+  var raw = (q.get('t') || '').trim();
+  if (raw === '') return;
+  var target = parseFloat(raw);
+  if (!isFinite(target) || target < 0) return;
+  var STEP = 1000 / 30, targetMs = target * 1000;
+  var vnow = 0, frozen = false, cbs = new Map(), nextId = 1;
+  var nativeRAF = window.requestAnimationFrame.bind(window);
+  performance.now = function () { return vnow; };
+  if (window.Date) { var base = Date.now(); Date.now = function () { return base + vnow; }; }
+  window.requestAnimationFrame = function (cb) { var id = nextId++; cbs.set(id, cb); return id; };
+  window.cancelAnimationFrame = function (id) { cbs.delete(id); };
+  function runFrame() { var list = Array.from(cbs.values()); cbs.clear(); list.forEach(function (cb) { try { cb(vnow); } catch (e) { console.error(e); } }); }
+  function advance() {
+    if (vnow >= targetMs) { frozen = true; runFrame(); return; }
+    vnow = Math.min(targetMs, vnow + STEP);
+    runFrame();
+    setTimeout(advance, 0);
+  }
+  function start() { setTimeout(advance, 0); }
+  if (document.readyState === 'complete') start(); else window.addEventListener('load', start);
+})();
+</script>
+<script>
+/* FallArt 约定：响应 prefers-reduced-motion。
+   系统开启「减弱动效」时：demo 停在代表帧（data-reduced-motion-t，默认 6 秒）并暂停；未开启时不改变 demo 行为。
+   做法与 seek.js 相同：接管 performance.now / requestAnimationFrame，用虚拟时钟从 0 快进到代表帧后冻结。
+   若 URL 带 ?t=<秒>（seek.js 接管），本脚本不介入。 */
+(function () {
+  var q = new URLSearchParams(location.search);
+  if (q.has('t') && (q.get('t') || '').trim() !== '') return;
+  var mq = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+  if (!mq || !mq.matches) return;
+  var attr = document.documentElement.getAttribute('data-reduced-motion-t');
+  var target = parseFloat(attr);
+  if (!isFinite(target) || target < 0) target = 6;
+  var STEP = 1000 / 30, targetMs = target * 1000;
+  var vnow = 0, cbs = new Map(), nextId = 1;
+  performance.now = function () { return vnow; };
+  window.requestAnimationFrame = function (cb) { var id = nextId++; cbs.set(id, cb); return id; };
+  window.cancelAnimationFrame = function (id) { cbs.delete(id); };
+  function runFrame() { var list = Array.from(cbs.values()); cbs.clear(); list.forEach(function (cb) { try { cb(vnow); } catch (e) { console.error(e); } }); }
+  function markPausedUI() {
+    // 统一把播放控件显示成暂停态（各 demo 的控件写法不同，这里按常见约定逐一设置）
+    try {
+      document.body.classList.add('paused');
+      var btns = document.querySelectorAll('#play, #playback, .play-toggle');
+      btns.forEach(function (b) {
+        b.classList.add('paused');
+        b.setAttribute('data-paused', 'true');
+        var zh = /[\u4e00-\u9fff]/.test(b.getAttribute('aria-label') || '');
+        var lab = zh ? '继续播放' : 'Play';
+        b.setAttribute('aria-label', lab); b.title = lab;
+      });
+      document.querySelectorAll('#status, .status, #live-label, #play-label').forEach(function (el) {
+        el.setAttribute('data-paused', '');
+        var leaf = el.children.length ? el.lastElementChild : el;
+        var t = (leaf.textContent || '').trim();
+        if (/^(Playing|Live|PLAYING)$/i.test(t)) leaf.textContent = 'Paused';
+        else if (/^(Pause|PAUSE)$/.test(t)) leaf.textContent = 'Still';
+      });
+    } catch (e) { console.error(e); }
+  }
+  function advance() {
+    if (vnow >= targetMs) { runFrame(); document.documentElement.setAttribute('data-reduced-motion', 'frozen'); markPausedUI(); return; }
+    vnow = Math.min(targetMs, vnow + STEP);
+    runFrame();
+    setTimeout(advance, 0);
+  }
+  function start() { setTimeout(advance, 0); }
+  if (document.readyState === 'complete') start(); else window.addEventListener('load', start);
+})();
+</script>
+<script>
+'use strict';
+const canvas = document.querySelector('canvas');
+const ctx = canvas.getContext('2d',{alpha:false});
+const W=canvas.width, H=canvas.height;
+const {sin,cos,PI,hypot,exp,sqrt}=Math;
+const clamp=x=>Math.max(0,Math.min(1,x));
+const mix=(x,y,t)=>x+(y-x)*t;
+function smooth(x) { x=clamp(x); return x*x*(3-2*x) }
+let seed=157;
+function rand(a=0,b=1) {
+  seed=(Math.imul(seed,1664525)+1013904223)>>>0;
+  return mix(a,b,seed/4294967296);
+}
+const jitter=a=>rand(-a,a);
+const pick=items=>items[Math.floor(rand()*items.length)];
+const dist=(a,b)=>hypot(b.x-a.x,b.y-a.y);
+const between=(a,b,t)=>({x:mix(a.x,b.x,t),y:mix(a.y,b.y,t)});
+const offset=(a,s)=>({x:a.x+jitter(s),y:a.y+jitter(s)});
+
+function sheet(w=W,h=H) {
+  const el=document.createElement('canvas');
+  el.width=w; el.height=h;
+  return el.getContext('2d',{willReadFrequently:true});
+}
+function path(c,points) {
+  c.beginPath();
+  for(const p of points) c.lineTo(p.x,p.y);
+}
+function thread(c,points,color,width,alpha=1) {
+  path(c,points);
+  c.globalAlpha=alpha; c.strokeStyle=color; c.lineWidth=width; c.stroke();
+}
+function wash(c,points,color,alpha) {
+  path(c,points);
+  c.globalAlpha=alpha; c.fillStyle=color; c.fill();
+}
+const wall=sheet(), linen=sheet(), veins=sheet(), stalk=sheet();
+const white='#fafaf8';
+wall.fillStyle=white; wall.fillRect(0,0,W,H);
+{
+  const plaster=wall.getImageData(0,0,W,H);
+  for(let i=0;i<plaster.data.length;i+=4) {
+    const x=i/4%W, y=Math.floor(i/4/W);
+    const side=Math.min(1,x/80,(W-x)/80);
+    const v=(jitter(4)+jitter(2)+2-x/235+1.3*cos(y/380))*side;
+    for(let k=0;k<3;k++) plaster.data[i+k]+=v;
+}
+wall.putImageData(plaster,0,0);
+}
+
+// Irregular Voronoi cells are cut in an undeformed sheet, then pulled
+// vertically. Adjacent cells share both a seam and its frayed outline.
+const outline=new Path2D(`
+ M 484 1454 C 416 1362 203 1320 151 1113
+ Q 98 948 165 974 Q 275 1045 300 1004
+ C 164 878 58 776 117 594 Q 140 530 198 614
+ Q 262 716 304 691 C 250 550 143 401 276 308
+ Q 367 249 416 552 Q 455 586 431 397
+ C 407 171 525 120 615 204 Q 666 251 612 434
+ Q 582 542 627 526 C 691 323 843 235 858 399
+ Q 883 554 740 748 Q 743 801 816 699
+ Q 959 500 949 740 C 930 931 747 1005 766 1045
+ C 804 1066 927 906 905 1066 Q 868 1246 636 1343
+ Q 531 1399 527 1456 Z`);
+const sites=[], nodes=new Map(), edges=[], cells=[];
+for(let i=0;i<1680;i++) {
+  const p={x:rand(0,1050),y:rand(25,1120)};
+  if(sites.every(q=>dist(p,q)>25)) sites.push(p);
+}
+function stretch(x,y) {
+  y*=1.44;
+  return {x:x+15*sin(y/63+x/160)+6*sin(y/27+x/49),
+          y:y+13*sin(x/65+y/250)+6*sin(x/23-y/48)};
+}
+function joint(p) {
+  const key=Math.round(p.x*100)+','+Math.round(p.y*100);
+  if(!nodes.has(key)) nodes.set(key,{...stretch(p.x,p.y),links:new Map(),cost:Infinity,load:1});
+  return nodes.get(key);
+}
+function polygon(p) {
+  let poly=[[-100,-100],[100,-100],[100,100],[-100,100]].map(([x,y])=>({x:p.x+x,y:p.y+y}));
+  for(const q of sites) {
+    if(q===p||dist(p,q)>160) continue;
+    const m=between(p,q,.5);
+    const side=v=>(v.x-m.x)*(q.x-p.x)+(v.y-m.y)*(q.y-p.y);
+    const cut=[];
+    let a=poly.at(-1), u=side(a);
+    for(const b of poly) {
+      const v=side(b);
+      if((v<0)!==(u<0)) cut.push(between(a,b,u/(u-v)));
+      if(v<0) cut.push(b);
+      a=b; u=v;
+    }
+    poly=cut;
+  }
+  return poly.map(joint);
+}
+function kink(a,b,amount) {
+  const n=Math.ceil(dist(a,b)/5), line=[a];
+  let drift={x:0,y:0};
+  for(let i=1;i<n;i++) {
+    drift=between(drift,offset({x:0,y:0},amount),.48);
+    const p=between(a,b,i/n);
+    line.push({x:p.x+drift.x,y:p.y+drift.y});
+  }
+  line.push(b);
+  return line;
+}
+function density({x,y}) {
+  const fold=sin(x/51+y/115)+.65*cos(x/26-y/79)+.3*sin(y/30);
+  return clamp(.31+.24*fold+.35*sin(x/115-y/320)+.47*(y-690)/700);
+}
+for(const p of sites) {
+  if(!linen.isPointInPath(outline,p.x,p.y*1.44)) continue;
+  const ring=polygon(p), border=[];
+  let a=ring.at(-1);
+  for(const b of ring) {
+    let seam=a.links.get(b);
+    if(!seam) {
+      seam={a,b,line:kink(a,b,5),cost:dist(a,b)*rand(.6,1.4),count:0};
+      a.links.set(b,seam); b.links.set(a,seam); edges.push(seam);
+    }
+    seam.count++;
+    border.push(...(seam.a===a?seam.line:seam.line.slice().reverse()));
+    a=b;
+  }
+  const center=stretch(p.x,p.y);
+  cells.push({center,border,weight:density(center)});
+}
+// Route each junction back to the stem. Shared stretches carry the
+// accumulated branch load, which sets the number of twisted filaments.
+const joints=[...nodes.values()];
+const base={x:486,y:1420};
+const root=joints.reduce((a,b)=>dist(a,base)<dist(b,base)?a:b);
+root.cost=0;
+const queue=[root];
+while(queue.length) {
+  queue.sort((a,b)=>b.cost-a.cost);
+  const v=queue.pop();
+  for(const [next,e] of v.links) {
+    const cost=v.cost+e.cost;
+    if(cost>=next.cost) continue;
+    next.cost=cost; next.parent=e;
+    if(!queue.includes(next)) queue.push(next);
+  }
+}
+for(const v of joints.sort((a,b)=>b.cost-a.cost)) {
+  const e=v.parent;
+  if(!e) continue;
+  e.load=v.load;
+  (v===e.a?e.b:e.a).load+=e.load;
+}
+
+const straw=['#584433','#8a6042','#c6996c','#482f23','#b89667','#696256','#f4e4c2','#916e54','#242426'];
+// A tuft follows the pull of the seam but the broken ends float loose.
+function tow(c,line,radius,count,alpha) {
+  for(let i=0;i<count;i++) {
+    const s=rand(.2,1.3)*radius;
+    const a=offset(line[0],s), b=offset(line.at(-1),s);
+    const t=rand(-.27,.08), u=rand(.8,1.3);
+    const l=kink(between(a,b,t),between(a,b,u),rand(1,6));
+    thread(c,l,pick(straw),rand(.28,1.1),alpha*rand(.4,1));
+  }
+}
+for(const {weight:w,border,center} of cells) {
+  if(w<.1) continue;
+  wash(linen,border,pick(['#d4b480','#ab8969','#ecd6ad','#94765a']),w*.44);
+  const amount=8+240*w*w;
+  for(let i=0;i<amount;i++) {
+    const a=offset(pick(border),rand(1,9)), b=offset(pick(border),rand(2,11));
+    if(dist(a,b)<7) continue;
+    const mid=offset(between(a,b,.5),rand(1,16));
+    const line=kink(a,mid,5).concat(kink(mid,b,4));
+    thread(linen,line,pick(straw),rand(.25,.93),rand(.18,.67));
+    if(rand()<.12) {
+      linen.beginPath();
+      linen.moveTo(a.x,a.y);
+      const f=offset(center,38), g=offset(center,38);
+      linen.bezierCurveTo(f.x,f.y,g.x,g.y,b.x,b.y);
+      linen.stroke();
+    }
+  }
+}
+function cord(c,line,w) {
+  const deep=pick(['#102d43','#123f61','#122d47','#162536','#192128']);
+  thread(c,line,'#16171c',w,.99);
+  thread(c,line,deep,w*.78);
+  for(let i=0;i<3+w*.9;i++) {
+    const strand=line.map(p=>offset(p,w*rand(.25,.65)));
+    thread(c,strand,pick(['#082339','#09121e','#195985','#172d50','#78a0b5','#c4c8c1']),rand(.35,1.35),.76);
+  }
+  if(w<2) return;
+  c.setLineDash([4.6,2.2]);
+  thread(c,line,'#030d1b',Math.min(w*.6,2.3));
+  thread(c,line,'#d1e6e2',.88,.94);
+  c.setLineDash([]);
+}
+const seams=[];
+for(const e of edges) {
+  const w=density(between(e.a,e.b,.5)), rim=e.count===1;
+  const size=rim?6+9*w:2+6*w;
+  tow(linen,e.line,size,rim?35+55*w:3+32*w,.58);
+  if(rim) tow(linen,e.line,22,4,.65);
+  thread(linen,e.line,'#3c3028',rim?1.2:.53,.83);
+  if(e.load||rand()<.45) {
+    // Cache a tight transparent cutout for each seam. A moving needle can
+    // uncover it without touching a neighbouring branch or its shadow.
+    const {a,b,line}=e;
+    const x=Math.floor(Math.min(a.x,b.x))-15, y=Math.floor(Math.min(a.y,b.y))-15;
+    const sprite=sheet(Math.ceil(Math.abs(b.x-a.x))+30,Math.ceil(Math.abs(b.y-a.y))+30);
+    sprite.translate(-x,-y);
+    cord(sprite,line,e.load?Math.min(16,.72+1.02*sqrt(e.load)):rand(.55,1.35));
+    const start=a.cost<=b.cost?a:b, stop=start===a?b:a;
+    const alongX=Math.abs(b.x-a.x)>Math.abs(b.y-a.y);
+    seams.push({sprite:sprite.canvas,x,y,alongX,start:start.cost,
+      duration:Math.max(5,stop.cost-start.cost),reverse:alongX?start.x>stop.x:start.y>stop.y});
+  }
+}
+
+// The cut stem bends away from the fan and frays into separate fibres.
+function stem(t) {
+  return {x:root.x-162*t+58*sin(t*5),y:root.y+301*t};
+}
+for(let i=0;i<640;i++) {
+  const end=rand(.76,1.06), v=jitter(1), line=[];
+  const drift=jitter(43);
+  for(let j=0;j<67;j++) {
+    const t=j/66*end, p=stem(t);
+    line.push({x:p.x+v*(46-37*t)+drift*t*t+jitter(1.8),y:p.y+jitter(2.2)});
+  }
+  thread(linen,line,pick(straw),rand(.3,1.35),rand(.2,.84));
+}
+for(let i=-3;i<=3;i++) {
+  const line=[], end=rand(.65,1.11);
+  for(let j=0;j<70;j++) {
+    const t=end*j/69, p=stem(t);
+    line.push({x:p.x+i*(7+4*sin(6*t))+jitter(2),y:p.y+jitter(2)});
+  }
+  cord(stalk,line,i===0?11:rand(1,4));
+}
+
+function shadow(c) {
+  const s=sheet(c.canvas.width,c.canvas.height);
+  s.drawImage(c.canvas,0,0);
+  s.globalCompositeOperation='source-in';
+  s.fillStyle='#313438'; s.fillRect(0,0,s.canvas.width,s.canvas.height);
+  return s.canvas;
+}
+const flaxShadow=shadow(linen), threadShadow=sheet();
+const fullLength=Math.max(...seams.map(s=>s.start+s.duration));
+seams.sort((a,b)=>a.start-b.start);
+function embroider(growth) {
+  veins.clearRect(0,0,W,H);
+  veins.drawImage(stalk.canvas,0,0);
+  const limit=fullLength*(.36+.65*growth);
+  for(const {sprite,x,y,alongX,start,duration,reverse} of seams) {
+    if(start>=limit) break;
+    const f=clamp((limit-start)/duration);
+    const w=Math.ceil(sprite.width*(alongX?f:1));
+    const h=Math.ceil(sprite.height*(alongX?1:f));
+    const u=reverse?sprite.width-w:0,v=reverse?sprite.height-h:0;
+    veins.drawImage(sprite,u,v,w,h,x+u,y+v,w,h);
+  }
+  threadShadow.globalCompositeOperation='copy';
+  threadShadow.drawImage(veins.canvas,0,0);
+  threadShadow.globalCompositeOperation='source-in';
+  threadShadow.fillStyle='#272e39'; threadShadow.fillRect(0,0,W,H);
+}
+
+// Little cut swatches of woven yarn, each with a separate lockstitch.
+const greens=['#185133','#067c57','#0b463b','#077074','#07977c','#648332','#183a2c','#368346','#094e51','#35a166'];
+const atlas=sheet(512,512);
+for(let k=0;k<64;k++) {
+  atlas.save();
+  atlas.translate(k%8*64+32,Math.floor(k/8)*64+32);
+  atlas.rotate(jitter(.12));
+  atlas.fillStyle='#102e21'; atlas.fillRect(-19,-18,40,40);
+  atlas.fillStyle=pick(greens); atlas.fillRect(-20,-20,40,40);
+  for(let i=0;i<2;i++) {
+    atlas.rotate(PI/2);
+    for(let j=0;j<86;j++) {
+      const y=jitter(20);
+      thread(atlas,kink({x:-20-rand(0,3),y},{x:20+rand(0,3),y:y+jitter(3)},1.5),
+        pick(['#fcffce','#021524','#06201e']),rand(.45,1.8),rand(.045,.25));
+    }
+  }
+  atlas.setLineDash([5,3]); atlas.lineWidth=1.35;
+  atlas.strokeStyle='#08191e'; atlas.globalAlpha=.95; atlas.strokeRect(-17,-17,34,34);
+  atlas.strokeStyle='#dce5b4'; atlas.globalAlpha=.64; atlas.strokeRect(-16,-16,32,32);
+  atlas.restore();
+}
+const patches=[];
+for(let row=0;row<43;row++) {
+  for(let col=0;col<28;col++) {
+    const x=104+32*col+5*sin(row/3)+jitter(3);
+    const y=149+31*row+6*cos(col/3)+jitter(3);
+    const inside=linen.isPointInPath(outline,x,y);
+    const band=(x-625+185*sin((y-670)/174))/225;
+    const chance=.88*exp(-band*band)+.05;
+    const detached=x>500&&y<860;
+    if(rand()>chance*(inside?1:detached ? .25 : 0)) continue;
+
+    patches.push({x,y,k:Math.floor(rand(0,64)),size:rand(17,25),phase:rand(),
+      dx:(x-520)*rand(.07,.44)+jitter(43),dy:(y-805)*rand(.1,.36)+jitter(53)});
+  }
+}
+function swatches(t) {
+  for(const p of patches) {
+    const d=smooth((t-.5*p.phase)*1.8);
+    const size=p.size*(1-.6*d*p.phase);
+    p.px=Math.round(p.x+p.dx*d); p.py=Math.round(p.y+p.dy*d);
+    p.w=Math.round(size*1.6);
+    const margin=Math.min(p.px,W-p.px,p.py);
+    p.opacity=(1-smooth((d*p.phase-.49)*2))*smooth((margin-86)/78);
+  }
+}
+function tiles(dx,dy,alpha,shade) {
+  for(const p of patches) {
+    if(!p.opacity) continue;
+    ctx.globalAlpha=alpha*p.opacity;
+    const x=p.px+dx,y=p.py+dy;
+    if(shade) {
+      const a=Math.round(p.w*.625);
+      ctx.fillRect(x-(a>>1),y-(a>>1),a,a);
+    } else {
+      ctx.drawImage(atlas.canvas,p.k%8*64,Math.floor(p.k/8)*64,64,64,
+        x-(p.w>>1),y-(p.w>>1),p.w,p.w);
+    }
+  }
+}
+let lightX=0,lightY=0,aimX=0,aimY=0,mode=0,override=0;
+const time=parseFloat(new URLSearchParams(location.search).get('t'));
+const freeze=Number.isFinite(time)&&time>=0?time:
+  matchMedia('(prefers-reduced-motion: reduce)').matches?+document.documentElement.dataset.reducedMotionT:null;
+function paint(t) {
+  const wave=2*PI*(t%14)/14;
+  const scatter=mix(.5-.5*cos(wave-1.3),mode,override);
+  const growth=mix(.5+.5*sin(wave-.9),1-mode,override);
+  const x=40*cos(wave-1.6)+lightX, y=40+16*sin(wave)+lightY;
+  swatches(scatter);
+  ctx.globalAlpha=1;
+  ctx.drawImage(wall.canvas,0,0);
+  ctx.fillStyle='#262c2e';
+  embroider(growth);
+  for(const [depth,alpha] of [[.44,.14],[1,.29]]) {
+    const dx=Math.round(x*depth),dy=Math.round(y*depth);
+    ctx.globalAlpha=alpha;
+    ctx.drawImage(flaxShadow,dx,dy);
+    ctx.drawImage(threadShadow.canvas,Math.round(dx*1.12),Math.round(dy*1.12));
+    tiles(Math.round(dx*1.3),Math.round(dy*1.3),alpha,true);
+  }
+  ctx.globalAlpha=1;
+  ctx.drawImage(linen.canvas,0,0);
+  ctx.drawImage(veins.canvas,0,0);
+  tiles(0,0,1,false);
+}
+if(freeze!==null) {
+  paint(freeze);
+} else {
+  let target=null, holdUntil=0;
+  function toggle() {
+    holdUntil=performance.now()+4000;
+    if(target===null) {
+      mode=.5-.5*cos(2*PI*(performance.now()-start)/14000-1.3);
+      target=mode<.5?1:0;
+    } else target=1-target;
+  }
+  canvas.addEventListener('pointermove',e=>{
+    const rect=canvas.getBoundingClientRect();
+    aimX=120*(.5-(e.clientX-rect.left)/rect.width);
+    aimY=90*(.5-(e.clientY-rect.top)/rect.height);
+  });
+  canvas.addEventListener('pointerleave',()=>{aimX=aimY=0});
+  canvas.addEventListener('click',toggle);
+  canvas.addEventListener('keydown',e=>{
+    if(e.key===' '||e.key==='Enter') { e.preventDefault(); toggle() }
+  });
+  const start=performance.now();
+  let prev=start;
+  function frame(now) {
+    const dt=Math.max(0,(now-prev)/1000); prev=now;
+    lightX=mix(lightX,aimX,1-exp(-10*dt));
+    lightY=mix(lightY,aimY,1-exp(-10*dt));
+    if(target!==null) {
+      override=mix(override,now<holdUntil?1:0,1-exp(-3*dt));
+      mode=mix(mode,target,1-exp(-3*dt));
+      if(now>holdUntil&&override<.001) { target=null; override=0 }
+    }
+    paint((now-start)/1000);
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+}
+</script>

@@ -1,0 +1,493 @@
+<!doctype html>
+<html lang="zh-CN" data-reduced-motion-t="8.4">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>脉冲织机 · 暗框经纬码谱</title>
+<style>
+  body { margin:0; background:#020203; overflow:hidden }
+  canvas { display:block; width:100vw; height:100dvh; touch-action:none; cursor:pointer }
+</style>
+<canvas aria-label="双梭沿两个方向织出彩色脉冲。移动指针拨动经线并改变纱线频率与颜色，点击加织一行。"></canvas>
+<script>
+/* FallArt 约定：URL 参数 ?t=<秒> 跳到该时间点并暂停；?t= 不带值或没有该参数时正常播放。
+   做法：接管 performance.now 与 requestAnimationFrame，用虚拟时钟从 0 快进到 t（不改 demo 自身逻辑）。 */
+(function () {
+  var q = new URLSearchParams(location.search);
+  if (!q.has('t')) return;
+  var raw = (q.get('t') || '').trim();
+  if (raw === '') return;
+  var target = parseFloat(raw);
+  if (!isFinite(target) || target < 0) return;
+  var STEP = 1000 / 30, targetMs = target * 1000;
+  var vnow = 0, frozen = false, cbs = new Map(), nextId = 1;
+  var nativeRAF = window.requestAnimationFrame.bind(window);
+  performance.now = function () { return vnow; };
+  if (window.Date) { var base = Date.now(); Date.now = function () { return base + vnow; }; }
+  window.requestAnimationFrame = function (cb) { var id = nextId++; cbs.set(id, cb); return id; };
+  window.cancelAnimationFrame = function (id) { cbs.delete(id); };
+  function runFrame() { var list = Array.from(cbs.values()); cbs.clear(); list.forEach(function (cb) { try { cb(vnow); } catch (e) { console.error(e); } }); }
+  function advance() {
+    if (vnow >= targetMs) { frozen = true; runFrame(); return; }
+    vnow = Math.min(targetMs, vnow + STEP);
+    runFrame();
+    setTimeout(advance, 0);
+  }
+  function start() { setTimeout(advance, 0); }
+  if (document.readyState === 'complete') start(); else window.addEventListener('load', start);
+})();
+</script>
+<script>
+/* FallArt 约定：响应 prefers-reduced-motion。
+   系统开启「减弱动效」时：demo 停在代表帧（data-reduced-motion-t，默认 6 秒）并暂停；未开启时不改变 demo 行为。
+   做法与 seek.js 相同：接管 performance.now / requestAnimationFrame，用虚拟时钟从 0 快进到代表帧后冻结。
+   若 URL 带 ?t=<秒>（seek.js 接管），本脚本不介入。 */
+(function () {
+  var q = new URLSearchParams(location.search);
+  if (q.has('t') && (q.get('t') || '').trim() !== '') return;
+  var mq = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+  if (!mq || !mq.matches) return;
+  var attr = document.documentElement.getAttribute('data-reduced-motion-t');
+  var target = parseFloat(attr);
+  if (!isFinite(target) || target < 0) target = 6;
+  var STEP = 1000 / 30, targetMs = target * 1000;
+  var vnow = 0, cbs = new Map(), nextId = 1;
+  performance.now = function () { return vnow; };
+  window.requestAnimationFrame = function (cb) { var id = nextId++; cbs.set(id, cb); return id; };
+  window.cancelAnimationFrame = function (id) { cbs.delete(id); };
+  function runFrame() { var list = Array.from(cbs.values()); cbs.clear(); list.forEach(function (cb) { try { cb(vnow); } catch (e) { console.error(e); } }); }
+  function markPausedUI() {
+    // 统一把播放控件显示成暂停态（各 demo 的控件写法不同，这里按常见约定逐一设置）
+    try {
+      document.body.classList.add('paused');
+      var btns = document.querySelectorAll('#play, #playback, .play-toggle');
+      btns.forEach(function (b) {
+        b.classList.add('paused');
+        b.setAttribute('data-paused', 'true');
+        var zh = /[\u4e00-\u9fff]/.test(b.getAttribute('aria-label') || '');
+        var lab = zh ? '继续播放' : 'Play';
+        b.setAttribute('aria-label', lab); b.title = lab;
+      });
+      document.querySelectorAll('#status, .status, #live-label, #play-label').forEach(function (el) {
+        el.setAttribute('data-paused', '');
+        var leaf = el.children.length ? el.lastElementChild : el;
+        var t = (leaf.textContent || '').trim();
+        if (/^(Playing|Live|PLAYING)$/i.test(t)) leaf.textContent = 'Paused';
+        else if (/^(Pause|PAUSE)$/.test(t)) leaf.textContent = 'Still';
+      });
+    } catch (e) { console.error(e); }
+  }
+  function advance() {
+    if (vnow >= targetMs) { runFrame(); document.documentElement.setAttribute('data-reduced-motion', 'frozen'); markPausedUI(); return; }
+    vnow = Math.min(targetMs, vnow + STEP);
+    runFrame();
+    setTimeout(advance, 0);
+  }
+  function start() { setTimeout(advance, 0); }
+  if (document.readyState === 'complete') start(); else window.addEventListener('load', start);
+})();
+</script>
+<script>
+// A sandboxed frame can start before Chrome assigns its viewport.
+if (innerWidth && innerHeight) {
+  startDemo();
+} else {
+  const observer = new ResizeObserver(() => {
+    if (!innerWidth || !innerHeight) return;
+    observer.disconnect();
+    startDemo();
+  });
+  observer.observe(document.documentElement);
+}
+function startDemo() {
+'use strict';
+const canvas = document.querySelector('canvas');
+const main = canvas.getContext('2d', {alpha:false});
+const {sin,cos,PI,abs,floor,min,max,sqrt} = Math;
+const clamp = u => min(1,max(0,u));
+const ease = u => clamp(u)**2*(3-2*clamp(u));
+const mix = (a,b,t) => a+(b-a)*t;
+let seed, c, frame, fabric, view, scale;
+function rand() {
+  seed = (Math.imul(1664525,seed)+1013904223)>>>0;
+  return seed/4294967296;
+}
+function layer(w,h) {
+  const a = document.createElement('canvas');
+  a.width = Math.ceil(w); a.height = Math.ceil(h);
+  return a;
+}
+function place(x,y,angle=0) {
+  c.save(); c.translate(x,y); c.rotate(angle);
+}
+function box(x,y,w,h,color) {
+  c.fillStyle=color; c.fillRect(x,y,w,h);
+}
+function poly(p,color) {
+  c.beginPath(); c.moveTo(p[0],p[1]);
+  for(let i=2;i<p.length;i+=2)c.lineTo(p[i],p[i+1]);
+  c.closePath(); c.fillStyle=color; c.fill();
+}
+function line(x,y,u,v,w,color) {
+  c.beginPath(); c.moveTo(x,y); c.lineTo(u,v);
+  c.lineWidth=w; c.strokeStyle=color; c.stroke();
+}
+function strip(x,y,w,h,colors) {
+  const g=c.createLinearGradient(x,y,x+w,y);
+  colors.forEach((color,i)=>g.addColorStop(i/(colors.length-1),color));
+  box(x,y,w,h,g);
+}
+const steel=['#0b0c10','#545962','#292e36','#171a20','#0f0f12','#3a3c41','#060608'];
+const brass=['#40220f','#ad6826','#ffe4a2','#c58946','#6b3b15','#3b200f','#be8849'];
+const maple=['#835235','#f1cd97','#e8bc83','#d7a270','#b78656','#815131','#412410'];
+const beam=['#926747','#e2ba87','#dbb480','#d2a773','#cca069','#966135','#55331d'];
+function bolt(x,y,r) {
+  const g=c.createLinearGradient(x-r,y-r,x+r,y+r);
+  g.addColorStop(0,'#fffbe7'); g.addColorStop(.48,'#c18b4b'); g.addColorStop(1,'#4f280f');
+  for(const [k,col] of [[1.34,'#070506'],[1,g],[.76,'#80552f'],[.64,g]]) {
+    c.beginPath(); c.arc(x,y,r*k,0,PI*2); c.fillStyle=col; c.fill();
+  }
+  place(x,y,rand()*PI); box(-r*.61,-.8,r*1.22,1.6,'#27190e'); c.restore();
+}
+function timber(x,y,w,h,angle=0,rounded=false) {
+  place(x,y,angle);
+  box(3,3,w+7,h,'#21150f');
+  strip(0,0,w,h,rounded?maple:beam);
+  // Porous grain curves around the axis of each piece of maple.
+  c.save(); c.beginPath(); c.rect(0,0,w,h); c.clip();
+  for(let i=0;i<w*5;i++) {
+    const a=rand()*w, f=rand()*.02, phase=rand()*6;
+    c.beginPath();
+    for(let u=0;u<h+14;u+=14)c.lineTo(a+sin(f*u+phase)*.65+sin(u*.019)*1.1,u);
+    c.lineWidth=rand()*1.1; c.strokeStyle=rand()<.56?'#52240810':'#fff1bc13'; c.stroke();
+  }
+  for(let i=0;i<w*h*.19;i++){
+    const a=rand()*w, b=rand()*h;
+    line(a,b,a+rand()*.42-.21,b+rand()**3*9,rand()*.88,rand()<.62?'#35150546':'#ffffdb4a');
+  }
+  const l=c.createLinearGradient(0,0,0,h);
+  l.addColorStop(0,'#0e070575'); l.addColorStop(.28,'#fff4ee08');
+  l.addColorStop(.73,'#38150022'); l.addColorStop(1,'#13090589');
+  box(0,0,w,h,l); c.restore();
+  box(1,0,1,h,'#fff3c58c'); box(w-2,0,1,h,'#281705');
+  c.restore();
+}
+function collar(x,y,w,h,metal=steel) {
+  box(x-1,y-1,w+2,h+4,'#090707');
+  strip(x,y,w,h,metal);
+  box(x,y,w,1,'#ffefd19c'); box(x,y+h-2,w,1,'#000000ae');
+  for(let i=0;i<h*3;i++) box(x+rand()*.7*w,y+rand()*h,.3*w,.52,'#fff4d418');
+}
+const firstRow=202, pitch=7, left=196, step=6;
+const rows=82;
+const guide = j=> 138+j*8.85;
+const yarn=['#191e57','#1632a0','#1668e6','#37dfff','#eaf6ff','#ff1866','#ffb435','#8388cb','#697492','#101539'];
+const warps=Array.from({length:rows},(_,i)=>[4,8,1,2,0,9,8,3,9,0,8,4,4,1,0,9,2,8,9,0,8,2,1][i%23]);
+function comb(x,y,w,count,spacing) {
+  for(let j=0;j<count;j++){
+    const b=y+spacing*j;
+    poly([x,b-2.4,x+6,b-.95,x+w,b-1.2,x+w,b+1.2,x+5,b+.8,x,b+2.1],'#150d08');
+    line(x+1,b+2,x+w-2,b+1.2,.85,'#ffe2ad99');
+  }
+}
+function machine() {
+  box(-500,-500,2600,2000,'#020203');
+  for(const x of [233,1318]) {
+    strip(x,99,29,790,steel);
+    for(let i=0;i<90;i++)box(x+rand()*28,109+rand()*648,.45,92,'#d7eaff13');
+  }
+  for(const y of [124,855]){
+    place(170,y,-PI/2); strip(0,0,22,1256,steel); c.restore();
+  }
+  for(const x of [139,1401])timber(x,97,59,808);
+  comb(139,guide(0),59,rows,8.85); comb(1401,guide(0),59,rows,8.85);
+  for(const y of [116,915]){
+    timber(90,y,45,1412,-PI/2);
+    for(const x of [137,1399]){
+      collar(x,y-48,63,50);
+      for(const u of [14,49])bolt(x+u,y-24,6.1);
+      collar(x+4,y===116?y+2:y-61,55,9,brass);
+    }
+    place(208,y===116?y+5:y-47,-PI/2);
+    comb(0,0,12,137,6); c.restore();
+  }
+  timber(1178,41,65,911,0,true);
+  comb(1178,guide(0),65,rows,8.85);
+  for(const y of [40,858]){
+    collar(1173,y,75,91);
+    for(const dy of [4,78])collar(1171,y+dy,79,8,brass);
+    collar(1177,y+23,67,40); bolt(1210,y+43,9);
+  }
+  for(let j=0;j<rows;j++) {
+    const y=guide(j), col=yarn[warps[j]];
+    line(1243,y,1460,y,2.6,'#080809');
+    line(1243,y,1460,y,1.55,col+'8e');
+    line(1177,y,1243,y,2,col+'d3');
+    line(1184,y-.5,1221,y-.5,.63,'#ffffff85');
+    if(j%17===3)fray(1460,y,-1.25,36,col);
+  }
+  // Raking light falls away beyond the front roller.
+  const light=c.createLinearGradient(388,100,1460,827);
+  light.addColorStop(0,'#130b070b');
+  light.addColorStop(.57,'#0b09094a');
+  light.addColorStop(.71,'#0b09090a');
+  light.addColorStop(.89,'#05060a9d');
+  box(50,25,1500,950,light);
+  for(let j=7;j<rows;j+=19)fray(140,guide(j),.98,39+rand()*49,yarn[warps[j]]);
+}
+function fray(x,y,a,len,color) {
+  place(x,y,a);
+  const lean=(rand()-.5)*len*.91, k=rand()*13;
+  for(let i=0;i<9;i++) {
+    c.beginPath(); c.moveTo(rand()*4-2,0);
+    c.bezierCurveTo(k-6,5,lean+rand()*8-4,len*.64,lean*.65+rand()*9-4,len*(.62+rand()*.45));
+    c.lineWidth=rand()*1.2+.25; c.strokeStyle=i===2?'#f7faff64':color+'c2'; c.stroke();
+  }
+  c.restore();
+}
+
+// Repeated picks and irregular rests give each cluster a different width.
+const bands=[9,0,1,2,2,3,4,3,2,1,0,9,9,7,5,5,0,0,9,1,2,4,9,0,1,9,9,0,8,8,
+  4,6,6,9,1,3,2,2,1,1,0,9,0,9,2,3,3,3,4,1,0,5,5,5,7,0,9,9,8,9,0,9,0,
+  1,2,2,4,2,3,0,0,1,8,0,9,4,4,7,5,5,9,9,0,6,9,2,1,3,3,1,0,9,9,9,0,1,7,
+  8,4,3,1,9,2,2,1,0,9,5,5,5,5,4,2,9,9,6,6,4,8,0,9,1,3,3,2,2,0,0,1,
+  0,2,3,4,0,5,0,9,0,4,7,8,9,9,1,0,2,3,3,3,2,4,0,9];
+const dye=i=>bands[(i+bands.length)%bands.length];
+const selvedge = x => 1+.178*Math.exp(-max(0,x-left)/62);
+const rowY = (x,j) => 482+(firstRow+j*pitch-482)*selvedge(x);
+const yarnRGB=yarn.map(s=>[1,3,5].map(i=>parseInt(s.slice(i,i+2),16)));
+// Bake a cut of the cloth at display resolution. One coordinate runs across
+// the yarn, the other follows it. Both orders share the same crossing mask.
+function weave() {
+  const cloth=layer(870*scale,700*scale);
+  const ctx=cloth.getContext('2d');
+  const {width:w,height:h}=cloth, img=ctx.createImageData(w,h), pix=img.data;
+  const lifts=[],widths=[];
+  for(let i=0;i<148;i++){
+    widths.push(2.04+.84*rand());
+    lifts.push(Array.from({length:rows},(_,j)=>{
+      const pulse=(i*13 ^ (j>>2)*31 ^ i>>1) & 7;
+      const rest=dye(i)===9 || j%23===11 || j%23===12;
+      const over=rest?(j+i)%4===1:(i+j+pulse)%(pulse<3?3:5)!==0;
+      const color=(pulse===3 && (j>>2)%3===1)?dye(i+1):dye(i);
+      return {over, color, light:.86+rand()*.27};
+    }));
+  }
+  const curve=Array.from({length:w},(_,u)=>{
+    const x=(u+.5)/scale;
+    return {x,stretch:selvedge(x+left),sway:1.65*sin(.034*x)+1.1*cos(.091*x)+rand()*.36};
+  });
+  for(let v=0,n=0;v<h;v++) {
+    const y=132+(v+.5)/scale;
+    const lean=1.12*sin(y*.044)+.66*sin(y*.096);
+    for(let u=0;u<w;u++,n+=4) {
+      const {x,stretch,sway}=curve[u];
+      const xx=x-lean*.6-.55*sin(x*.107+y*.061)-.27*cos(y*.55+x*.37);
+      const yy=(y-482)/stretch+482-firstRow-sway-.72*sin(y*.15+x*.035);
+      const i=max(0,floor(xx/step)),j=floor(yy/pitch+.5);
+      if(j<0||j>=rows) continue;
+      const cell=lifts[i][j];
+      const dx=xx-(i+.5)*step,dy=yy-pitch*j;
+      const a=dx/widths[i],b=dy/(warps[j]===4?1.82:1.48);
+      const fuzz=(rand()-.5)*.29;
+      const vertical=cell.over ? abs(a)<1+fuzz : abs(b)>1+fuzz;
+      const d=vertical?a:b, across=vertical?b:a;
+      if(abs(d)>1+fuzz) continue;
+      const rgb=yarnRGB[vertical?cell.color:warps[j]];
+      const z=sqrt(max(0,1-d*d)), along=vertical?y:x;
+      const twist=cos(along*1.75+d*4.7);
+      const strand=cos(d*12+sin(along*.53+d)*1.6+along*.48);
+      const exposed=vertical===cell.over;
+      const contact=exposed?1-.16*min(1,across*across):.38+.51*clamp((abs(across)-.92)*1.6);
+      const glint=max(0,z*.9-.43*d);
+      const light=(.22+.96*glint+.115*twist+.085*strand+rand()*.39-.19)*cell.light*contact;
+      const sheen=glint**10*(9+rand()*40+twist*16)*contact;
+      for(let k=0;k<3;k++)pix[n+k]=rgb[k]*light+sheen;
+      pix[n+3]=255;
+    }
+  }
+  ctx.putImageData(img,0,0);
+  c=ctx; c.scale(scale,scale); c.translate(-left,-132);
+  // Fine broken fibres, cut ends and knots at the starting edge.
+  for(let i=0;i<144;i++) {
+    const x=left+(i+.5)*step, y=rowY(x,0);
+    const color=yarn[dye(i)];
+    for(let k=0;k<92;k++) {
+      const a=x+rand()*6-3,b=y+rand()*550;
+      line(a,b,a+rand()*4-2,b+rand()*10,.39,rand()<.5?'#ffffff46':color+'85');
+    }
+    if(rand()<.57)fray(x,y,PI+rand()-.5,rand()**3*46+6,color);
+    for(let k=0;k<5;k++)line(x+rand()*5-3,y-4,x+rand()*7-3,y+6,rand()*2.4,color);
+  }
+  return cloth;
+}
+
+function shuttle(x,y,angle,color) {
+  place(x,y,angle);
+  const hull=[-74,0,-49,-12,-32,-15,34,-15,47,-12,74,0,49,12,32,15,-34,15,-47,12];
+  place(4,5); poly(hull,'#000000ae'); c.restore();
+  poly(hull,'#482411');
+  poly([-73,0,-43,-12,-31,-14,31,-14,43,-12,73,0,34,8,-34,8],'#de994b');
+  poly([-72,0,-43,-12,-31,-14,31,-14,43,-12,72,0,36,-9,-35,-9],'#ffe2a0');
+  poly([-70,0,-42,9,42,9,70,0,45,12,30,14,-30,14,-45,12],'#926238');
+  poly([-45,0,-32,-9,32,-9,45,0,32,9,-32,9],'#0b0a0c');
+  line(-44,0,44,0,3,'#a0a6b4');
+  box(-29,-7,58,14,color);
+  for(let i=-28;i<=28;i+=1.6) {
+    line(i,-7,i-2,7,.85,'#06030b89');
+    line(i,-4,i-1,-1,1,'#ffffff95');
+  }
+  for(let i=0;i<120;i++) {
+    const x=rand()*68-34,y=(rand()*5+8)*(i%2?1:-1);
+    line(x,y,x+rand()*8,y,.48,'#431a0d55');
+  }
+  for(const sign of [-1,1]) {
+    place(0,0); c.scale(sign,1);
+    poly([52,-9,75,0,52,9,56,0],'#393b46');
+    poly([52,-9,75,0,56,-2],'#cbd0d5'); bolt(46,0,3);
+    box(29,-7,3,14,'#ffe0a8'); c.restore();
+  }
+  c.restore();
+}
+
+let pointer=null, tap=-10;
+function thread(x,y,u,v,pull,w,color) {
+  c.beginPath(); c.moveTo(x,y);
+  if(abs(pull)>.14){
+    const dx=u-x,dy=v-y;
+    const ax=abs(dx)>abs(dy)?0:pull,ay=ax?0:pull;
+    c.bezierCurveTo(x+.36*dx+ax*2,y+.36*dy+ay*2,x+.68*dx-ax,y+.68*dy-ay,u,v);
+  } else c.lineTo(u,v);
+  c.strokeStyle=color; c.lineWidth=w; c.stroke();
+  if(w>1.25){
+    c.save(); c.setLineDash([1.65,1.7,1.15,2.2]);
+    c.lineWidth=.9;
+    c.strokeStyle='#effaff8c'; c.stroke(); c.restore();
+  }
+}
+function tension(t,d) {
+  return pointer ? 19*sin(abs(d)*.076-23*(t-pointer.time))*max(0,1-abs(d)/176) : 0;
+}
+function pulse(i,t) {
+  const f=pointer?2+floor(9*clamp(pointer.x/1600)):5;
+  const phase=pointer?floor(pointer.y/115):floor((t%16)/.8);
+  return yarn[[3,5,4,1,6,2,5,3][(floor(i/f)^i^phase)&7]];
+}
+function draw(t) {
+  c=main;
+  c.resetTransform(); c.drawImage(frame,0,0); c.setTransform(view);
+  seed=902;
+  const beat=t%16/.8, cycle=floor(beat), p=beat-cycle;
+  const pack=ease((p-.76)/.2);
+  const amount=cycle<16?cycle+pack:16*(1-ease((beat-16)/4));
+  const edge=left+(92+3*amount)*step, last=65+amount;
+  const bottom=firstRow+pitch*last;
+  const hit=(1-pack)*ease(p/.18), travel=ease(p/.78);
+  const sweep=cycle%2?1-travel:travel;
+  const sx=mix(left+38,edge-37,sweep),sy=mix(firstRow+24,bottom-24,1-sweep);
+  for(let j=0;j<rows;j++){
+    const y=firstRow+j*pitch, col=yarn[warps[j]], alpha=clamp(last+1-j);
+    const wobble=tension(t,y-(pointer?.y??0))+sin(j*1.93+beat*PI*4)*max(0,1-abs(y-sy)/80)*8*hit;
+    const w=warps[j]===4?2.16:1.25+rand()*.72;
+    if(alpha<1) {
+      c.globalAlpha=1-alpha;
+      thread(141,guide(j),edge,y,wobble*.4,1.25,'#414659'); c.globalAlpha=1;
+    }
+    thread(edge-6,y,1179,guide(j),wobble,w,col);
+    if(j<last+1)thread(140,guide(j),left+10,rowY(left,j),0,2.14,col);
+  }
+  for(let i=0;i<92+3*amount;i++){
+    const x=left+(i+.5)*step;
+    const d=tension(t,x-(pointer?.x??0));
+    if(i%3!==1)thread(x,rowY(x,0),208+i*6,116,d,1.03,i%9===3?'#bbcad4':'#434958');
+    const w=rand()*1.07+.64;
+    thread(x,rowY(x,last)-4,208+i*6,871,d+sin(i+p*PI*4)*hit*2,w,i%9===3?'#ebf8ff':yarn[warps[i%rows]]);
+  }
+
+  c.save(); c.beginPath(); c.moveTo(left,112); c.lineTo(edge,112);
+  for(let x=edge;x>left;x-=8)c.lineTo(x,rowY(x,last)+3);
+  c.lineTo(left,rowY(left,last)+3); c.clip();
+  c.drawImage(fabric,left,132,fabric.width/scale,fabric.height/scale);
+  c.restore();
+  // The return stroke seats the weft. The last four beats take up the cloth.
+  const reach=cycle%2?sy:firstRow, end=cycle%2?bottom:sy;
+  for(let i=0;i<3;i++){
+    const x=edge+hit*(9+i*4)+i*3;
+    thread(x,reach,x,end,0,2.8,pulse(i,t));
+  }
+  for(let j=0;j<=last;j++){
+    const y=firstRow+j*pitch;
+    if(y>=reach&&y<=end&&j%3)line(edge-3,y,edge+hit*20+7,y,1.8,yarn[warps[j]]);
+  }
+  for(let i=0;i<92+3*amount;i++){
+    const x=left+(i+.5)*step, y=rowY(x,last);
+    if((cycle%2?x>sx:x<sx)){
+      line(x-3,y+hit*12+3,x+3,rowY(x+6,last)+hit*12+3,3.2,pulse(i,t));
+    }
+    if(i%3===1) {
+      seed=11586+i*379;
+      fray(x,y-1,rand()-.5,6+rand()**4*65,yarn[dye(i)]);
+    }
+    if(i===23||i===57||i===87||i===109){
+      seed=i*189;
+      const color=yarn[dye(i+1)];
+      for(let k=0;k<5;k++) {
+        c.beginPath(); c.moveTo(x,y);
+        c.bezierCurveTo(x-6+rand()*11,y+76,x+58+rand()*8,y+66,x+39+rand()*4,y+98+rand()*14);
+        c.strokeStyle=color; c.lineWidth=.71; c.stroke();
+      }
+    }
+  }
+  seed=244;
+  const age=t-tap;
+  if(age<1.6){
+    const advance=ease(age/.56), press=ease((age-.56)/.16);
+
+    c.globalAlpha=1-ease((age-1.1)/.5);
+    for(let i=0;i<(edge-left)*advance/step;i++) {
+      const x=left+i*step, y=rowY(x,last)+26*(1-press)-2;
+      line(x,y,x+step,y,5,pulse(i,tap));
+      if(i%2===0)line(x+2,y-3,x+2,y+3,2,yarn[dye(i)]);
+    }
+    c.globalAlpha=1;
+  }
+  const firing=age<.78;
+  const hx=firing?mix(left+38,edge-37,ease(age/.56)):sx;
+  const hy=rowY(hx,last)+(firing?27*(1-ease((age-.56)/.2)):16*hit)+13;
+  shuttle(hx,hy,0,pulse(0,t));
+  shuttle(edge+16+17*hit,sy,PI/2,pulse(1,t));
+}
+
+const target=parseFloat(new URLSearchParams(location.search).get('t'));
+const reduced=matchMedia('(prefers-reduced-motion: reduce)');
+const still=Number.isFinite(target)&&target>=0?target:
+  reduced.matches?Number(document.documentElement.dataset.reducedMotionT):null;
+function resize() {
+  const ratio=min(devicePixelRatio,2.5,3600/max(innerWidth,innerHeight));
+  canvas.width=Math.round(innerWidth*ratio); canvas.height=Math.round(innerHeight*ratio);
+  const w=canvas.width,h=canvas.height;
+  const portrait=h>w;
+  scale=.927*(portrait?min(h/1600,w/1000):min(w/1600,h/1000));
+  view=new DOMMatrix().translate(w/2,h/2).scale(scale).rotate(portrait?90:0)
+    .multiply(new DOMMatrix([1,-.042,-.075,1,0,0])).translate(-800,-495);
+  frame=layer(w,h); c=frame.getContext('2d',{alpha:false});
+  box(0,0,w,h,'#020203'); c.setTransform(view); seed=156;
+  machine(); fabric=weave();
+  draw(still??0);
+}
+resize();
+addEventListener('resize',resize);
+if(still===null){
+  const origin=performance.now();
+  const seconds=()=> (performance.now()-origin)/1000;
+  canvas.onpointermove=e=>{
+    const p=view.inverse().transformPoint({x:e.clientX*canvas.width/innerWidth,y:e.clientY*canvas.height/innerHeight});
+    pointer={x:p.x,y:p.y,time:seconds()};
+  };
+  canvas.onpointerleave=()=>{pointer=null};
+  canvas.onclick=()=>{tap=seconds()};
+  const tick=()=>{draw(seconds()); requestAnimationFrame(tick)};
+  requestAnimationFrame(tick);
+}
+}
+</script>
+</html>
