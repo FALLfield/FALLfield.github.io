@@ -1,0 +1,440 @@
+<!doctype html>
+<html lang="zh-CN" data-reduced-motion-t="11">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>砖界切色 · 粗砾立面几何壁画</title>
+<style>
+body { margin:0; overflow:hidden; background:#12213a }
+canvas { display:block; width:100vw; height:100dvh; cursor:crosshair; touch-action:none }
+</style>
+<canvas aria-label="日照砖墙上的弧带沿切线换色。移动指针或拖动切线，按下触发换色波。"></canvas>
+<script>
+/* FallArt 约定：URL 参数 ?t=<秒> 跳到该时间点并暂停；?t= 不带值或没有该参数时正常播放。
+   做法：接管 performance.now 与 requestAnimationFrame，用虚拟时钟从 0 快进到 t（不改 demo 自身逻辑）。 */
+(function () {
+  var q = new URLSearchParams(location.search);
+  if (!q.has('t')) return;
+  var raw = (q.get('t') || '').trim();
+  if (raw === '') return;
+  var target = parseFloat(raw);
+  if (!isFinite(target) || target < 0) return;
+  var STEP = 1000 / 30, targetMs = target * 1000;
+  var vnow = 0, frozen = false, cbs = new Map(), nextId = 1;
+  var nativeRAF = window.requestAnimationFrame.bind(window);
+  performance.now = function () { return vnow; };
+  if (window.Date) { var base = Date.now(); Date.now = function () { return base + vnow; }; }
+  window.requestAnimationFrame = function (cb) { var id = nextId++; cbs.set(id, cb); return id; };
+  window.cancelAnimationFrame = function (id) { cbs.delete(id); };
+  function runFrame() { var list = Array.from(cbs.values()); cbs.clear(); list.forEach(function (cb) { try { cb(vnow); } catch (e) { console.error(e); } }); }
+  function advance() {
+    if (vnow >= targetMs) { frozen = true; runFrame(); return; }
+    vnow = Math.min(targetMs, vnow + STEP);
+    runFrame();
+    setTimeout(advance, 0);
+  }
+  function start() { setTimeout(advance, 0); }
+  if (document.readyState === 'complete') start(); else window.addEventListener('load', start);
+})();
+</script>
+<script>
+/* FallArt 约定：响应 prefers-reduced-motion。
+   系统开启「减弱动效」时：demo 停在代表帧（data-reduced-motion-t，默认 6 秒）并暂停；未开启时不改变 demo 行为。
+   做法与 seek.js 相同：接管 performance.now / requestAnimationFrame，用虚拟时钟从 0 快进到代表帧后冻结。
+   若 URL 带 ?t=<秒>（seek.js 接管），本脚本不介入。 */
+(function () {
+  var q = new URLSearchParams(location.search);
+  if (q.has('t') && (q.get('t') || '').trim() !== '') return;
+  var mq = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+  if (!mq || !mq.matches) return;
+  var attr = document.documentElement.getAttribute('data-reduced-motion-t');
+  var target = parseFloat(attr);
+  if (!isFinite(target) || target < 0) target = 6;
+  var STEP = 1000 / 30, targetMs = target * 1000;
+  var vnow = 0, cbs = new Map(), nextId = 1;
+  performance.now = function () { return vnow; };
+  window.requestAnimationFrame = function (cb) { var id = nextId++; cbs.set(id, cb); return id; };
+  window.cancelAnimationFrame = function (id) { cbs.delete(id); };
+  function runFrame() { var list = Array.from(cbs.values()); cbs.clear(); list.forEach(function (cb) { try { cb(vnow); } catch (e) { console.error(e); } }); }
+  function markPausedUI() {
+    // 统一把播放控件显示成暂停态（各 demo 的控件写法不同，这里按常见约定逐一设置）
+    try {
+      document.body.classList.add('paused');
+      var btns = document.querySelectorAll('#play, #playback, .play-toggle');
+      btns.forEach(function (b) {
+        b.classList.add('paused');
+        b.setAttribute('data-paused', 'true');
+        var zh = /[\u4e00-\u9fff]/.test(b.getAttribute('aria-label') || '');
+        var lab = zh ? '继续播放' : 'Play';
+        b.setAttribute('aria-label', lab); b.title = lab;
+      });
+      document.querySelectorAll('#status, .status, #live-label, #play-label').forEach(function (el) {
+        el.setAttribute('data-paused', '');
+        var leaf = el.children.length ? el.lastElementChild : el;
+        var t = (leaf.textContent || '').trim();
+        if (/^(Playing|Live|PLAYING)$/i.test(t)) leaf.textContent = 'Paused';
+        else if (/^(Pause|PAUSE)$/.test(t)) leaf.textContent = 'Still';
+      });
+    } catch (e) { console.error(e); }
+  }
+  function advance() {
+    if (vnow >= targetMs) { runFrame(); document.documentElement.setAttribute('data-reduced-motion', 'frozen'); markPausedUI(); return; }
+    vnow = Math.min(targetMs, vnow + STEP);
+    runFrame();
+    setTimeout(advance, 0);
+  }
+  function start() { setTimeout(advance, 0); }
+  if (document.readyState === 'complete') start(); else window.addEventListener('load', start);
+})();
+</script>
+<script>
+// A sandboxed frame can start before Chrome assigns its viewport.
+if (innerWidth && innerHeight) {
+  startDemo();
+} else {
+  const observer = new ResizeObserver(() => {
+    if (!innerWidth || !innerHeight) return;
+    observer.disconnect();
+    startDemo();
+  });
+  observer.observe(document.documentElement);
+}
+function startDemo() {
+(() => {
+  'use strict';
+  const canvas = document.querySelector('canvas');
+  const ctx = canvas.getContext('2d', { alpha: false });
+  const { PI, sin, cos, floor, abs, min, max } = Math;
+  const tau = 2 * PI;
+  const period = 12;
+  const time = parseFloat(new URLSearchParams(location.search).get('t'));
+  const fixed = time >= 0 && Number.isFinite(time) ? time :
+    matchMedia('(prefers-reduced-motion: reduce)').matches ?
+      Number(document.documentElement.dataset.reducedMotionT) : null;
+  const ink = {
+    K: '#151419', W: '#ffeed2', B: '#1144c5', Y: '#ffbf05',
+    R: '#f33115', O: '#8b8c52', D: '#761d2b', P: '#ff9573'
+  };
+  let width, height, sx, sy, scale, span, depth, wide, wall, relief, front;
+  let cursor, pulse;
+
+  // A shared perspective transform for the paint, mortar and cast shadows.
+  // u measures distance left of the arris, v measures distance below the coping.
+  function project(u, v) {
+    const k = scale / (1 + .000145 * u - .000041 * v);
+    return [sx + (.046 * v - u) * k, sy + (.204 * u + v) * k];
+  }
+
+  function local(x, y) {
+    const a = (sx - x) / scale, b = (y - sy) / scale;
+    const u = a + .046 * b, v = b - .204 * a;
+    const k = 1 / (1.009384 - .000145 * u + .000041 * v);
+    return [u * k, v * k];
+  }
+
+  function mural(x, y) {
+    return wide ? project(span - y, 1000 - x) : project(span - x, y);
+  }
+
+  function polygon(map, points) {
+    const path = new Path2D();
+    for (const [x, y] of points) path.lineTo(...map(x, y));
+    path.closePath();
+    return path;
+  }
+
+  function panel(map, x, y, w, h) {
+    return polygon(map, [[x,y],[x+w,y],[x+w,y+h],[x,y+h]]);
+  }
+
+  function layer() {
+    const c = document.createElement('canvas');
+    c.width = width;
+    c.height = height;
+    return c.getContext('2d');
+  }
+
+  // A seeded height field. Grazing light brings out the leading edge of each
+  // aggregate and the recessed beds between irregular courses of brick.
+  function masonry() {
+    const back = layer(), coat = layer();
+    const bg = back.createImageData(width, height), film = coat.createImageData(width, height);
+    let seed = 158;
+    const random = () => (seed = Math.imul(1664525, seed) + 1013904223 >>> 0) / 4294967296;
+    const field = Float32Array.from({ length: 65536 }, () => random() - .5);
+    function noise(x, y) {
+      const i = floor(x), j = floor(y), dx = x-i, dy = y-j;
+      const n = (i + j * 257) & 65535;
+      return (field[n]*(1-dx) + field[n+1 & 65535]*dx)*(1-dy) +
+             (field[n+257 & 65535]*(1-dx) + field[n+258 & 65535]*dx)*dy;
+    }
+    function groove(d, r) {
+      if (abs(d) > r + 1.15) return 0;
+      if (d > r) return .17 * (1.15 + r - d);
+      if (d < -r) return -.12 * (1.15 + d + r);
+      return d < .1*r ? -.55 : -.15;
+    }
+    const row = 23, bw = 73;
+    for (let y=0, i=0; y<height; y++) {
+      for (let x=0; x<width; x++, i+=4) {
+        let [u,v] = local(x+.5, y+.5);
+        const side = u < 0;
+        if (side) {
+          const dx = (x+.5-sx)/scale, dy = (y+.5-sy)/scale;
+          u = (dx - .046*dy) / (.42 - .046*.32 - .00023*(dx - .046*dy));
+          v = (dy + (.00023*dy - .32)*u) / (1+.000041*dy);
+        }
+        const dust = random() - .5;
+        bg.data[i+3] = 255;
+        if (v < 0) {
+          const s = y / height + x / width * .085;
+          const mist = max(0, noise(x/220,(y+.22*x)/41) + .32*noise(x/45,y/11) - .16);
+          const f = dust*5 + mist*24;
+          bg.data[i] = 18 + 153*s + f;
+          bg.data[i+1] = 105 + 136*s + f;
+          bg.data[i+2] = 170 + 95*s + f;
+          continue;
+        }
+        const n = noise(u*.38,v*.38), m = noise(u*.1,v*.13);
+        const course = floor((v + .57*n + .9*m)/row);
+        const bx = u + course%2*bw*.5 + 4*noise(course*21,6);
+        const brick = floor(bx/bw);
+        const unit = field[(brick*37 + course*357) & 65535];
+        const dx = bx - bw*Math.round(bx/bw) + n + .75*m;
+        const dy = v - row*Math.round(v/row) + .62*n + .8*m;
+        const pit = noise(u*.53, v*.55);
+        const pores = noise((u+.8)*.53, (v-.8)*.55) - pit;
+        const cast = u < 104 || (u>678 && v>946);
+        const rough = (cast ? 1.32 : 1) * (pores*.47 + n*.078 + dust*.14 -
+          max(0, .24-pit)*max(0,-m)*.92);
+        let joint = cast ? 0 : groove(-dx, .85 + m)*.7 + groove(dy, .95 + m)*.82;
+        const expansion = abs(u-104) < 5 ? 104-u : v-946;
+        joint += groove(expansion + n*.6, 2.3)*1.28;
+        if (v>946) joint += groove(678-u + n*.5, 1.9);
+        const streak = max(0,noise(u/4,v/80)+.2*m)*Math.exp(-v/90);
+        const shade = rough + joint + m*.052 + (cast ? 0 : unit*.069) +
+          noise(u/90,v/67)*.044 - .23*streak - .55*Math.exp(-v/6);
+        if (side) {
+          const value = 1 + shade*.97 - (u<22 ? .22 : 0) - .32*Math.exp(-u/30);
+          bg.data[i] = 98*value;
+          bg.data[i+1] = 92*value;
+          bg.data[i+2] = 89*value;
+        } else {
+          bg.data[i] = 247;
+          bg.data[i+1] = 227;
+          bg.data[i+2] = 199;
+          const light = shade > 0;
+          film.data[i] = light ? 255 : 9;
+          film.data[i+1] = light ? 245 : 6;
+          film.data[i+2] = light ? 222 : 10;
+          film.data[i+3] = light ? shade*137 : -shade*232;
+        }
+      }
+    }
+    back.putImageData(bg, 0, 0);
+    coat.putImageData(film, 0, 0);
+    wall = back.canvas;
+    relief = coat.canvas;
+  }
+
+  // Sample round ends in wall space so that even the largest bends foreshorten.
+  function arc(points, x, y, r, a, b) {
+    const steps = max(6, Math.ceil(abs(b-a)*Math.sqrt(r*scale*2)));
+    for (let i=0; i<=steps; i++) {
+      const t = a + (b-a)*i/steps;
+      points.push([x+r*cos(t),y+r*sin(t)]);
+    }
+  }
+
+  function composition(t, seconds) {
+    const shapes = [];
+    function put(colors, path, x, y) {
+      let swap = 0;
+      if (pulse) {
+        const wave = (seconds-pulse.t)*1110 - Math.hypot(x-pulse.x,y-pulse.y);
+        if (wave>0 && wave<610) swap = 1;
+      }
+      shapes.push({ path, colors, swap });
+    }
+    function bar(c, x,y, endX,endY, r) {
+      const a = Math.atan2(endY-y,endX-x), p = [];
+      arc(p, endX,endY,r,a-PI/2,a+PI/2);
+      arc(p, x,y,r,a+PI/2,a+PI*1.5);
+      put(c, polygon(mural,p), (x+endX)/2,(y+endY)/2);
+    }
+    function bend(c, x,y, outer, inner, a, b, round=false) {
+      const p = [], r = (outer+inner)/2, h = (outer-inner)/2;
+      arc(p,x,y,outer,a,b);
+      if (round) arc(p,x+r*cos(b),y+r*sin(b),h,b,b+PI);
+      if (inner) arc(p,x,y,inner,b,a);
+      else p.push([x,y]);
+      if (round) arc(p,x+r*cos(a),y+r*sin(a),h,a+PI,a+tau);
+      put(c,polygon(mural,p),x,y);
+    }
+    const a = 112*sin(t), b = 114*cos(t+.54), c = 93*sin(t*2-.1);
+    const d = 74*cos(t*2+1.3), e = 117*sin(t+2.4);
+    // Broad fields of paint anchor the moving arches.
+    bend('YBRY', 219+a,290,461,0,0,tau);
+    bend('BBKK', 889,533+b,462,0,PI/2,PI*1.5);
+    bar('KOOB', -95,551+b,300,1006+b,258);
+    bend('RRKY', 567,1220+e,508,0,PI,2*PI);
+    bend('BRRB', 982,1355+e,386,0,0,tau);
+    bar('YRKK', 64,1550,761,1550,351);
+    bar('ORYW', -72,570+d,149,791+d,73);
+    bar('YBKR', -47,595+d,149,791+d,25);
+    // Upper arch and its inset return.
+    bar('KRBK', 70,-111,387+a,279,125);
+    bar('RYYW', 123,-65,398+a,255,51);
+    bend('RBKW', 551+b,401,379,0,-PI,0);
+    bend('KWRB', 551+b,401,274,0,-PI,0);
+    bend('WYBY', 551+b,401,147,0,-PI,0);
+    bar('DKKR', 551+b,356,551+b,624+c,75);
+    bar('BWKB', 957,-35,765,191+d,82);
+    bar('WRYR', 1015,57,856,253+d,34);
+    bend('YKRW', 551+b,379,75,0,PI,2*PI);
+    // Two interlocked turns. The open ends slide past one another.
+    bend('WBYK', 423+a,479,318,113,.17*PI,1.26*PI,true);
+    bend('RKWY', 423+a,479,250,190,.37*PI,1.27*PI,true);
+    bar('BYWR', 39,279+c,317,584+c,76);
+    bar('RYKK', 6,248+c,213,474+c,31);
+    bar('WKDY', 796+e,455,796+e,847,138);
+    bar('KBYW', 798+e,500+d,798+e,794,61);
+    bend('YRBW', 628,803+d,309,136,-.12*PI,1.18*PI,true);
+    bend('WKBK', 628,803+d,257,202,.05*PI,.9*PI,true);
+    bar('KDWB', 231+b,1038,642+b,627,117);
+    bar('WYKR', 205+b,1064,552+b,717,54);
+    bar('RBYR', 413+b,856,564+b,705,25);
+    bend('YPWK', 842,627+c,139,0,-PI/2,PI/2);
+    bend('KBRY', 842,627+c,75,0,-PI/2,PI/2);
+    // Counterweight at the foot of the wall.
+    bend('RWBY', 309,1216+b,308,0,PI,2*PI);
+    bend('KBKR', 309,1216+b,213,0,PI,2*PI);
+    bar('YBWR', 303,1168+b,303,1560+d,89);
+    bend('RWBY', 303,1257+b,89,0,0,PI);
+    bar('BROW', 105,1141+c,105,1418+c,53);
+    bend('KYBW', 685+a,1290,306,102,-PI*.18,PI*.98,true);
+    bend('WRYK', 685+a,1290,234,176,-PI*.1,PI*.82,true);
+    bar('RWBK', 492,1016+e,747,1271+e,90);
+    bar('YKKR', 581,1105+e,747,1271+e,36);
+    bend('KWPD', 570,1401+d,116,0,PI,2*PI);
+    bar('KWRB', 343+d,1615,657+d,1301,60);
+    bar('YRYB', 615+d,1674,966+d,1323,83);
+    return shapes;
+  }
+
+  function paint(seconds) {
+    const t = tau * (seconds%period) / period;
+    const shapes = composition(t, seconds);
+    const x = cursor ? cursor.x : 486+154*sin(t+.65);
+    const y = cursor ? cursor.y : 771+183*cos(t-.38);
+    ctx.drawImage(wall,0,0);
+    ctx.save();
+    ctx.clip(front);
+    // Overlap clips slightly to cover antialiased edges at the cuts.
+    for (let i=0; i<4; i++) {
+      ctx.save();
+      const left = i%2 ? x : -1200, top = i<2 ? -1200 : y;
+      ctx.clip(panel(mural,left,top,(i%2 ? 3800 : x+2)-left,(i<2 ? y+2 : 3800)-top));
+      for (const {path,colors,swap} of shapes) {
+        ctx.fillStyle = ink[colors[i^swap]];
+        ctx.fill(path);
+      }
+      ctx.restore();
+    }
+    architecture(t);
+    ctx.restore();
+    coping();
+    ctx.drawImage(relief,0,0);
+  }
+
+  function architecture(t) {
+    const line = depth*((wide ? .41 : .615) + .066*sin(t+.8));
+    const tilt = (wide ? .32 : .64)+.082*cos(t);
+    const edge = u => line + (span-u)*tilt;
+    const p = [[-20,edge(-20)]];
+    // Stepped shadow from a neighbouring parapet.
+    for (let u=span*.45; u<span*1.4; u+=span*.48) {
+      const h = span*.028;
+      p.push([u,edge(u)],[u,edge(u)-h],[u+h*2.6,edge(u)-h*(1+2.6*tilt)],
+             [u+h*2.6,edge(u+h*2.6)]);
+    }
+    p.push([span*2,edge(span*2)],[span*2,depth*3],[-20,depth*3]);
+    ctx.fillStyle = 'rgba(3,18,46,.60)';
+    ctx.fill(polygon(project,p));
+    ctx.fillStyle = 'rgba(24,18,23,.52)';
+    ctx.fill(panel(project,0,0,span*2,17+sin(t)*4));
+  }
+
+  function coping() {
+    const side = (u,v) => {
+      const k = scale/(1+.00023*u-.000041*v);
+      return [sx+(.42*u+.046*v)*k,sy+(.32*u+v)*k];
+    };
+    for (const map of [side,project]) {
+      const face = map===project;
+      ctx.fillStyle = face ? '#b5ac99' : '#484448';
+      ctx.fill(panel(map,0,-4,span*2,14));
+      ctx.fillStyle = face ? '#fff0cc' : '#7a7880';
+      ctx.fill(panel(map,0,-5,span*2,2));
+      ctx.fillStyle = '#211e24';
+      ctx.fill(panel(map,0,9,span*2,1.4));
+      for (let u=153;u<span*1.4;u+=306) {
+        ctx.fillStyle = face ? '#655c54' : '#212129';
+        ctx.fill(panel(map,u,-5,1.8,15));
+        ctx.fillStyle = face ? '#fbf1d8' : '#928980';
+        ctx.fill(panel(map,u+2,-5,1.5,15));
+      }
+    }
+    // Return wall and a metal rain pipe with folded straps.
+    ctx.fillStyle = '#191a22';
+    ctx.fill(panel(side,141,11,23,depth*2));
+    for (const [u,w,color] of [[105,32,'#272831'],[110,26,'#414350'],[117,18,'#555763'],[126,5,'#777786']]) {
+      ctx.fillStyle=color;
+      ctx.fill(panel(side,u,10,w,depth*2));
+    }
+    for (let v=106;v<depth*1.5;v+=340) {
+      ctx.fillStyle='#171924';
+      ctx.fill(panel(side,98,v,45,12));
+      ctx.fillStyle='#888891';
+      ctx.fill(panel(side,98,v,44,3));
+    }
+  }
+
+  function resize() {
+    const dpr = min(devicePixelRatio,2,2400/max(innerWidth,innerHeight));
+    width = canvas.width = Math.round(innerWidth*dpr);
+    height = canvas.height = Math.round(innerHeight*dpr);
+    wide = width>height;
+    sx = width*.89;
+    sy = height*.053;
+    span = wide ? 1600 : 1000;
+    scale = max(.89*width*(1+.000145*span)/span,height/(wide ? 1080 : 1720));
+    depth = height/scale;
+    front = panel(project,0,0,span*2,depth*2);
+    masonry();
+    paint(fixed ?? performance.now()/1000);
+  }
+
+  function point(event) {
+    const [u,v] = local(event.clientX*width/innerWidth,event.clientY*height/innerHeight);
+    return wide ? {x:1000-v,y:span-u} : {x:span-u,y:v};
+  }
+
+  canvas.onpointermove = event => { if (fixed===null) cursor = point(event); };
+  canvas.onpointerdown = event => {
+    if (fixed!==null) return;
+    canvas.setPointerCapture(event.pointerId);
+    cursor = point(event);
+    pulse = {...cursor,t:performance.now()/1000};
+  };
+  canvas.onpointerleave = () => { cursor = null; };
+  function frame(now) {
+    paint(now/1000);
+    requestAnimationFrame(frame);
+  }
+  addEventListener('resize',resize);
+  resize();
+  if (fixed===null) requestAnimationFrame(frame);
+})();
+}
+</script>
+</html>
