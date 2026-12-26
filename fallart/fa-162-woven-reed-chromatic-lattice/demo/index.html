@@ -1,0 +1,369 @@
+<!doctype html>
+<html lang="zh-CN" data-reduced-motion-t="1.5">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>经纬棱棘 · 纸藤彩格编织塔</title>
+<style>
+*{margin:0}body{display:grid;place-items:center;background:#151619;height:100dvh;overflow:hidden}
+canvas{width:min(100vw,56.25dvh);height:min(100dvh,177.77778vw);touch-action:none}
+</style>
+<script src="seek.js"></script>
+<script src="motion.js"></script>
+</head>
+<body>
+<canvas aria-label="纸藤编织塔与悬浮编带。横移改变光向与转角，纵移调整张力，点击或按空格换色。"></canvas>
+<script>
+'use strict';
+const canvas=document.querySelector('canvas');
+const ctx=canvas.getContext('2d',{alpha:false,willReadFrequently:true});
+const {sin,cos,abs,min,max,floor,sqrt,PI}=Math, tau=2*PI;
+const clamp=x=>max(0,min(1,x)), mix=(a,b,t)=>a+(b-a)*t;
+function smooth(a,b,x){const t=clamp((x-a)/(b-a));return t*t*(3-2*t)}
+const seek=parseFloat(new URLSearchParams(location.search).get('t'));
+const fixed=Number.isFinite(seek)&&seek>=0;
+const still=matchMedia('(prefers-reduced-motion: reduce)').matches;
+const scale=fixed||still?1:min(1,max(.5,canvas.clientWidth/1080));
+const W=canvas.width=Math.round(1080*scale),H=canvas.height=Math.round(1920*scale);
+const frame=ctx.createImageData(W,H), pixels=frame.data, depth=new Float32Array(W*H);
+let seed=162;
+function random(){seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296}
+let px=0,py=0,palette=0;
+const colors=[
+ [0x151319,0x332025,0xe32d14,0xff5021,0x193cb8,0x152674,0xf5e4bf,0xd9974b,0xedbf78,0x9c4f1d],
+ [0x111322,0x381d19,0xffbe03,0xffdf30,0x009c6c,0x192979,0xffedcd,0xcb5722,0xeaba74,0x803117],
+ [0x0b1021,0x101740,0x123fca,0x245af5,0xf3f1e4,0x102a93,0xfff8df,0xdb8820,0xffc85e,0xb45d15]
+].map(row=>row.map(c=>[c>>16,c>>8&255,c&255]));
+
+// One atlas tile records which strip is on top and its light response.
+// Small changes of width, grain and alignment stay attached to each crossing.
+const R=64, area=R*R, tiles=new Int16Array(48*area);
+for(let tile=0;tile<48;tile++){
+ const open=tile>=16, over=tile&1;
+ const a=(open?.169:.397)+random()*.048,b=(open?.259:.378)+random()*.05;
+ const skew=(random()-.5)*.09,drift=(random()-.5)*.05;
+ const grain=Array.from({length:R*2},()=>random()-.5);
+ for(let y=0;y<R;y++)for(let x=0;x<R;x++){
+   const u=(x+.5)/R-.5,v=(y+.5)/R-.5;
+   const dx=(u+skew*v+.009*cos(7*v)+grain[y]*.012)/a;
+   const dy=(v+drift*u+.01*sin(8*u)+grain[x]*.012)/b;
+   if(tile>=32){
+     if(abs(dy)<.35)tiles[tile*area+y*R+x]=-Math.round(215-125*dy+grain[R+y]*40);
+     continue;
+   }
+   if(abs(dx)>1&&abs(dy)>1)continue;
+   const warp=abs(dy)>1||(over&&abs(dx)<=1);
+   const q=warp?dx:dy,s=warp?v:u,top=warp===!!over;
+   const k=warp?x:R+y;
+   let lum=warp?1-.12*q-.07*q*q: .97-.20*q-.21*q*q;
+   lum*=top?1.08-.38*s-.85*s*s:.69+min(.23,abs(s)*.36);
+   if(!top){
+     const h=warp?dy:dx;
+     lum*=.36+.64*clamp((abs(h)-1)*(h>0?2.5:5));
+   }
+   if(q<-.83)lum+=.18;
+   if(q>.82)lum*=.51;
+   if(q<-.966)lum*=.66;
+   lum+=grain[k]*(warp?.074:.176)+(random()-.5)*.14;
+   if(random()<.012)lum+=random()*.42-.14;
+   tiles[tile*area+y*R+x]=(warp?1:-1)*max(1,Math.round(lum*256));
+ }
+}
+
+// The stage and the bed of split dry cane are drawn once, with fixed grain.
+function background(branches){
+ const layer=document.createElement('canvas'); layer.width=W;layer.height=H;
+ const c=layer.getContext('2d',{willReadFrequently:true});
+ c.scale(scale,scale);
+ const light=c.createRadialGradient(325,830,30,325,830,1280);
+ light.addColorStop(0,'#656463');light.addColorStop(.55,'#393b3e');light.addColorStop(1,'#121417');
+ c.fillStyle=branches?'#0b0909':light;c.fillRect(0,0,1080,1920);
+ if(!branches){
+   const slab=c.createLinearGradient(0,1540,400,2000);
+   slab.addColorStop(0,'#666566');slab.addColorStop(.36,'#454648');slab.addColorStop(1,'#18191d');
+   c.fillStyle=slab;c.beginPath();c.moveTo(0,1542);c.lineTo(1080,1470);c.lineTo(1080,1920);c.lineTo(0,1920);c.fill();
+ }else{
+   for(let k=0;k<478;k++){
+     c.save();c.translate(random()*1080,random()*1920);
+     c.rotate(random()*PI);
+     const w=4+random()**2*31, len=100+random()*800, bend=19*random()-9.5;
+     const l=(.15+random()**2)*(k/478+.44);
+     const g=c.createLinearGradient(0,-w*.5,0,w*.55);
+     for(const [at,v] of [[0,.1],[.18,.83],[.26,1.32],[.34,.76],[.62,.5],[.74,.23],[1,.03]]){
+       g.addColorStop(at,'rgb('+[144,110,75].map(s=>floor(s*v*l))+')');
+     }
+     c.beginPath();c.moveTo(-len/2,0);c.quadraticCurveTo(0,bend,len/2,0);
+     c.strokeStyle='#040303';c.lineWidth=w+6;c.stroke();
+     c.strokeStyle=g;c.lineWidth=w;c.stroke();
+     for(let j=0;j<12;j++){
+       const u=random()-.5,v=bend*(.5-2*u*u)+(random()-.5)*w;
+       c.beginPath();c.moveTo(u*len,v);c.lineTo(u*len+random()*90,v+random()*4-2);
+       c.lineWidth=random()*2;c.strokeStyle=j%3?'#10090670':'#f9d39148';c.stroke();
+     }
+     c.restore();
+   }
+ }
+ const data=c.getImageData(0,0,W,H).data;
+ for(let i=0;i<data.length;i+=4){
+   const grain=(random()+random()-1)*(branches?22:13);
+   data[i]+=grain;data[i+1]+=grain;data[i+2]+=grain;
+ }
+ return data;
+}
+const stage=background(false), brush=background(true);
+let lx,ly,zoom,macro;
+
+// Orthographic triangles. Z testing preserves the occlusion at curled folds,
+// including the back rim seen through the open crown.
+function triangle(A,B,C,warp,weft,tile,light){
+ const x1=B.x-A.x,y1=B.y-A.y,x2=C.x-A.x,y2=C.y-A.y;
+ const det=x1*y2-x2*y1;
+ if(abs(det)<.001)return;
+ const left=max(0,Math.ceil(min(A.x,B.x,C.x))),right=min(W-1,floor(max(A.x,B.x,C.x)));
+ const top=max(0,Math.ceil(min(A.y,B.y,C.y))),bottom=min(H-1,floor(max(A.y,B.y,C.y)));
+ if(left>right||top>bottom)return;
+ const du1=B.u-A.u,du2=C.u-A.u,dv1=B.v-A.v,dv2=C.v-A.v;
+ const dz1=B.z-A.z,dz2=C.z-A.z;
+ const nx=y1*dz2-y2*dz1,ny=x2*dz1-x1*dz2;
+ const dot=(det-lx*nx-ly*ny)/sqrt((nx*nx+ny*ny+det*det)*(1+lx*lx+ly*ly));
+ const lit=light*(det<0?.18:.33+.99*max(0,dot)+.1*max(0,-dot));
+ const ax=y2/det,bx=-y1/det,ay=-x2/det,by=x1/det;
+ for(let y=top;y<=bottom;y++){
+   let a=(left-A.x)*ax+(y-A.y)*ay,b=(left-A.x)*bx+(y-A.y)*by;
+   for(let x=left,p=y*W+x;x<=right;x++,p++,a+=ax,b+=bx){
+     if(a<-.00001||b<-.00001||a+b>1.00001)continue;
+     const z=A.z+dz1*a+dz2*b;
+     if(z<=depth[p])continue;
+     const u=(A.u+du1*a+du2*b)*R,v=(A.v+dv1*a+dv2*b)*R;
+     const t=tiles[tile+((v|0)&63)*R+((u|0)&63)];
+     if(!t&&macro)continue;
+     depth[p]=z;
+     const col=t>0?warp:weft, f=abs(t)*lit/256,k=p*4;
+     pixels[k]=col[0]*f+4; pixels[k+1]=col[1]*f+3; pixels[k+2]=col[2]*f+4;
+   }
+ }
+}
+function cloth(cols,rows,point,material){
+ let prev;
+ for(let j=0;j<=rows;j++){
+   const row=[];
+   for(let i=0;i<=cols;i++){
+     const vertex=point(i,j);
+     vertex.u=i;vertex.v=j;
+     row.push(vertex);
+     if(!i||!j)continue;
+     const a=prev[i-1],b=prev[i],c=row[i],d=row[i-1];
+     if((a.x<0&&b.x<0&&c.x<0&&d.x<0)||(a.x>W&&b.x>W&&c.x>W&&d.x>W))continue;
+     const mat=material(i-1,j-1);
+     if(!mat)continue;
+     const [warp,weft,l,open,flip]=mat;
+     const tile=((open===2?32:open?16:0)+2*((i*73+j*97+i*j*17)&7)+((i+j)&1))*area;
+     if(flip){
+       triangle(a,b,d,warp,weft,tile,l);triangle(b,c,d,warp,weft,tile,l);
+     }else{
+       triangle(a,b,c,warp,weft,tile,l);triangle(a,c,d,warp,weft,tile,l);
+     }
+   }
+   prev=row;
+ }
+}
+
+// Six folded planes meet along three ridges. A complete perimeter lets the
+// same warp lines wind onto the round tower at the end of the cycle.
+function tower(t,round,unfold){
+ const phase=t*tau/12, angle=.135*sin(phase*2-1.5)+px*.24;
+ const tension=1+py*.32+.052*sin(phase*4);
+ const xs=[-424,-285,-183,-22,128,265,424,248,-230,-424];
+ const zs=[-95,137,-66,212,-52,132,-95,-179,-179,-95];
+ const ys=[492,311,551,91,518,203,392,598,654,492];
+ const blue=colors[(palette+2)%3];
+ const twist=(t-9.5)*.57+px*.34;
+ function boss(u,v){
+   const row=max(0,min(2,Math.round((v-39)/18)));
+   const x=(u+row*round*4+16)%16-8,y=v-39-row*18;
+   return {x,y,d:1-abs(x)/8-abs(y)/9,row};
+ }
+ cloth(144,108,(i,j)=>{
+   const v=j/108,h=i%144,s=floor(h/16),u=h/16-s;
+   const x=mix(xs[s],xs[s+1],u),z=mix(zs[s],zs[s+1],u);
+   const crown=mix(ys[s],ys[s+1],u);
+   const b=boss(h,j), rise=max(0,b.d)*tension*(1+.06*sin(phase*3+s));
+   const waist=sin(v*PI), foot=smooth(.74,1,v);
+   const width=.77+.255*waist+.17*foot+.24*unfold;
+   const X=x*width+rise*66*x/424+32*sin(v*6+phase*2)*waist;
+   const Z=z*(1-.27*waist)+rise*131;
+   const Y=1714*v+353*(1-v)+(crown-353)*max(0,1-v*3.5)+Z*.166;
+   const a=(h-48)*tau/144+twist+(v-.5)*(2.01+py*.36);
+   const rad=310+48*sin(v*PI)+34*cos(3*a-9*v+phase)+rise*122+22*cos(v*4*PI);
+   const rx=rad*sin(a),rz=rad*cos(a);
+   const ry=213+1475*v+rz*.245+83*sin(a+.85)*(1-v)**3+30*sin(3*a-8*v)*waist;
+   const xx=mix(X,rx,round),zz=mix(Z,rz,round);
+   const jitter=.9*sin(18*i+5*j)+.53*cos(9*i+13*j);
+   return {x:W/2+zoom*scale*(xx*cos(angle)+zz*sin(angle)+jitter),
+           y:H/2+zoom*scale*(mix(Y,ry,round)-960+jitter*.72),
+           z:zoom*scale*(zz*cos(angle)-xx*sin(angle))};
+ },(i,j)=>{
+   const b=boss(i+.5,j+.5),u=i%16;
+   const spiral=round>(j+1+.17*i)/135;
+   const dye=spiral?blue:colors[palette];
+   const edge=min(j,107-j);
+   const chevron=(j+floor(abs(u-7.5)*.84))%24;
+   let w=[0,1,2,2,3,2,0,4,4,5,2,3,2,2,1,0][u];
+   let f=[8,7,8,6,8,8,7,8][j%8];
+   if(chevron<6){w=[4,5,4,0][i%4];f=chevron===0?6:4}
+   if(chevron===6||chevron===23)f=0;
+   if(spiral){
+     const slant=(i+floor(j*.45))%12;
+     w=[0,2,2,4,2,3,4,4,5,2,3,0][slant];
+     f=[4,2,6,5,2,4,2,3][j%8];
+     if(slant===0||slant===11)f=0;
+   }
+   if(b.d>-.12){
+     w=0;f=spiral?4:2;
+     if(b.d>.015){
+       w=spiral?[8,7,8,9][i%4]:[2,3,2,7][i%4];
+       f=spiral?7:8;
+       if(b.d<.17){w=8;f=0}
+     }
+   }
+   if(edge<3){w=edge===2?7:0;f=edge===1?8:0}
+   if(j===27||j===86){w=7;f=8}
+   const facet=spiral?1:.85+.21*sin((u+.5)/16*PI);
+   const l=facet*(.98+.055*sin(i*32+j*51)+.055*cos(i*91))*(1+.15*max(b.d,0));
+   return [dye[w],dye[f],l,b.d>.2,b.x*b.y>0];
+ });
+}
+
+// Ribbons are independently tensioned, with broken ends and free strands.
+const bands=[
+ [510,1680,-.46,24,10,2],[550,460,.77,26,9,5],
+ [210,933,1.17,26,9,7],[842,940,-1.22,25,12,5],
+ [530,184,.23,29,8,7],[512,1390,.49,32,10,2],
+ [510,842,-.68,32,13,4]
+];
+function ribbons(t,inset){
+ const dye=colors[(palette+1)%3];
+ bands.forEach(([cx,cy,turn,step,rows,tint],k)=>{
+   const phase=(t-6)*.88+k;
+   const theta=turn+.08*sin(phase)+px*.13;
+   const a=cos(theta),b=sin(theta);
+   const off=(k%2?1:-1)*inset*(1700+80*k);
+   const drift=60*sin(phase*1.4);
+   const cols=k===6?42:76;
+   cloth(cols,rows,(i,j)=>{
+     const f=i/cols,v=j/rows-.5;
+     const wave=sin(f*9+phase);
+     const x=(i-cols/2)*step+drift+18*v*wave;
+     const y=step*rows*v*(.78+.18*wave+py*.12)+off+(76+py*32)*wave+22*sin(f*16-phase);
+     const z=1250*k+118*cos(f*10+phase)+v*140*sin(f*7-phase);
+     return {x:(cx+x*a-y*b+1.5*sin(j+i*8))*scale,
+             y:(cy+x*b+y*a+1.4*cos(j*6+i))*scale,z:z*scale};
+   },(i,j)=>{
+     const border=j===0||j===rows-1;
+     const stair=(j+floor(i/3)+k)%12;
+     let w=border?0:[8,8,6,8,0,7,8,6][i%8];
+     let f=[tint,tint,5,2,4,0,7,6,5,4,2,2][(j+k)%12];
+     if(stair<4)w=stair<2?tint:5;
+     if(i%13===0||i%13===1)w=2;
+     if(border)f=8;
+     if(k===6){
+       w=[8,8,6,8,2,8,8,6,8,8,8,6][i%12];
+       f=[0,2,2,7,5,4,4,5,5,2,2,0,7][j];
+       if(stair<3)w=4;
+       if(min(i,cols-i-1)<5){
+         if(min(i,cols-i-1)<(j*31)%4)return null;
+         return [dye[w],dye[f],1.04,2,false];
+       }
+     }
+     if(k===5||k===4){
+       f=[5,6,5,0,2,7,2,5,6,0][j];
+       w=i%7===0?4:8;
+     }
+     return [dye[w],dye[f],( .84+.05*k)*(.96+.075*cos(71*i+j)),true,false];
+   });
+ });
+}
+
+// Sample the depth field toward the key light. The occlusion length grows
+// with relief, so the diamond tips cast shadows onto the neighboring weave.
+function shadows(){
+ const offsets=[];
+ for(let r=2;r<200*scale;r=r*1.45+1){
+   const dx=Math.round(r*lx),dy=Math.round(r*ly);
+   offsets.push([dx+dy*W,dx,r]);
+ }
+ for(let y=0,p=0;y<H;y++)for(let x=0;x<W;x++,p++){
+   const z=depth[p];
+   if(z===-Infinity)continue;
+   for(let n=0;n<offsets.length;n++){
+     const o=offsets[n];
+     if(x<o[1]||x-o[1]>=W)break;
+     const v=depth[p-o[0]]-z;
+     if(v>o[2]+3){
+       const amount=macro?.46:.57;
+       pixels[p*4]*=amount;pixels[p*4+1]*=amount;pixels[p*4+2]*=amount;
+       break;
+     }
+   }
+ }
+}
+function ground(){
+ ctx.save();
+ ctx.scale(scale,scale);
+ ctx.translate(540,1717);
+ ctx.scale(zoom,zoom);ctx.translate(0,757*(1-1/zoom));
+ const g=ctx.createRadialGradient(0,0,0,0,0,1);
+ g.addColorStop(0,'#030305');g.addColorStop(.61,'#040305d9');g.addColorStop(1,'#09090b00');
+ ctx.save();ctx.scale(516,89);ctx.fillStyle=g;ctx.fillRect(-1,-1,2,2);ctx.restore();
+ ctx.fillStyle='#08080ae0';ctx.beginPath();ctx.moveTo(-360,-11);ctx.lineTo(110,-47);
+ ctx.lineTo(290+830*lx,-162);ctx.lineTo(580+830*lx,-60);
+ ctx.lineTo(380,38);ctx.lineTo(-176,23);ctx.fill();ctx.restore();
+}
+function draw(t){
+ const phase=t*tau/12;
+ const round=t<6?0:1-smooth(10.35,12,t);
+ const open=smooth(2.9,4.5,t)*(1-smooth(7.4,8.9,t));
+ lx=.95+.49*sin(phase*3-.4)-px*1.18;
+ ly=.69+.18*cos(phase*3);
+ zoom=1+open*1.8;
+ macro=false;
+ if(open<1){
+   pixels.set(stage);
+   ctx.putImageData(frame,0,0);ground();
+   pixels.set(ctx.getImageData(0,0,W,H).data);
+   depth.fill(-Infinity); tower(t,round,open);shadows();
+ }
+ if(open>0){
+   macro=true;
+   if(open===1)pixels.set(brush);
+   else{
+     const fade=smooth(.38,.96,open);
+     for(let j=0;j<pixels.length;j++)pixels[j]=mix(pixels[j],brush[j],fade);
+   }
+   depth.fill(-Infinity);ribbons(t,1-open);shadows();
+ }
+ ctx.putImageData(frame,0,0);
+}
+const start=performance.now();
+function animate(now){
+ draw(((now-start)/1000)%12);
+ requestAnimationFrame(animate);
+}
+function change(){
+ palette=(palette+1)%3;
+ if(still)draw(1.5);
+}
+if(fixed)draw(seek%12);
+else{
+ canvas.addEventListener('pointermove',e=>{
+   const box=canvas.getBoundingClientRect();
+   px=2*(e.clientX-box.left)/box.width-1;py=1-2*(e.clientY-box.top)/box.height;
+   if(still)draw(1.5);
+ });
+ canvas.addEventListener('click',change);
+ addEventListener('keydown',e=>{if(e.code==='Space'&&!e.repeat){e.preventDefault();change()}});
+ if(still)draw(1.5);else requestAnimationFrame(animate);
+}
+</script>
+</body>
+</html>
