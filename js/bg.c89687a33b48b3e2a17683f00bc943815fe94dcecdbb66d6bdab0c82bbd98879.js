@@ -1,10 +1,8 @@
 /* Ink clouds, inspired by Propagande's Codrops Ink Shader. Broad washes drift
    on a mesh; the engraving is printed in screen space at display resolution.
-   Pointer sweeps part the mist organically via a zero-lag velocity trail. */
+   Pointer sweeps part the mist organically in a projected 2D flow. */
 (function () {
   var defaults = { u_mat: 4, u_lev: 5, u_scale: 1, u_speed: 1, u_from: 1, u_wipe: 1 };
-  var TRAIL_N = 16;
-  var TRAIL_LIFE = 1.85;
   var noiseHash = `
 float hash21(vec2 p) {
   vec3 q = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973));
@@ -73,10 +71,10 @@ void main() {
 }`;
   var FRAG = `precision highp float;
 uniform vec2 u_res, u_mouse;
-uniform vec4 u_trailBounds;
+uniform highp sampler2D u_flow;
+uniform vec2 u_decode;
+uniform float u_live;
 uniform float u_dpr, u_dark, u_mat, u_lev, u_from, u_wipe, u_time, u_speed, u_hover;
-uniform vec4 u_trailPos[${TRAIL_N}];
-uniform vec4 u_trailMeta[${TRAIL_N}];
 varying vec4 v_wash;
 varying vec4 v_warp;
 const vec2 strokePitch = vec2(3.4, 4.0);
@@ -134,61 +132,18 @@ void mistTrail(vec2 paper, vec2 resCss, out float partAmt, out float pileAmt, ou
   partAmt = 0.0;
   pileAmt = 0.0;
   pushVec = vec2(0.0);
-  // The union of the live capsules is usually a small part of the screen.
-  // Skip both turbulence samples and the entire loop everywhere else.
-  if (any(lessThan(paper, u_trailBounds.xy)) || any(greaterThan(paper, u_trailBounds.zw))) return;
-  vec2 warp = v_warp.xy;
-  vec2 secWarp = v_warp.zw;
-  float tFlow = u_time * u_speed * 0.14;
-  float nA = vnoise2(paper * 0.017 + warp * 1.85 + vec2(tFlow, -tFlow * 0.72)) - 0.5;
-  float nB = vnoise2(paper * 0.041 - secWarp * 2.1 + vec2(-tFlow * 0.85, tFlow * 0.52)) - 0.5;
-  float nC = vnoise2(paper * 0.084 + vec2(nA, nB) * 1.7 + tFlow) - 0.5;
-  vec2 ragWarp = (warp - 0.5) * 34.0 + secWarp * 23.0
-               + vec2(nA, nB) * 34.0 + vec2(nB, -nA) * 22.0 + nC * 9.0;
-  // Adjacent segments share the same rolling cloud field at each join.
-  float edgeJit = vnoise2(paper * 0.026 + ragWarp * 0.036 - tFlow) - 0.5;
-  float thickness = 0.98 + nA * 0.5 - nB * 0.26 + nC * 0.16;
-  float tufts = smoothstep(0.14, 0.83, vnoise2(paper * 0.021 + warp * 2.1
-                         + vec2(nB, nC) * 0.75 - tFlow * 1.3));
-  float curl = nB * 0.64 + nC * 0.36;
-  // Blend every overlapping stroke. Switching to a single nearest segment
-  // would create a hard seam between fresh and older, wider gusts.
-  for (int i = 0; i < ${TRAIL_N}; i++) {
-    vec4 meta = u_trailMeta[i];
-    float age = meta.x;
-    float str = meta.y;
-    // Age zero is a freshly drawn stroke, including a paused Lab preview.
-    if (str <= 0.005 || age >= 1.0) continue;
-    vec4 seg = u_trailPos[i];
-    vec2 ab = (seg.zw - seg.xy) * resCss;
-    vec2 ap = paper - seg.xy * resCss;
-    float len2 = max(0.25, dot(ab, ab));
-    float h = clamp(dot(ap, ab) / len2, 0.0, 1.0);
-    vec2 rel = ap - ab * h;
-    float width = meta.w * (1.0 + 1.15 * sqrt(age));
-    float rUnwarped = length(rel) / width;
-    if (rUnwarped >= 3.2) continue;
-    // Fade to zero with zero slope before either cull, even where turbulence
-    // pulls a dense patch of mist back across the unwarped boundary.
-    float outerWin = 1.0 - smoothstep(1.35, 3.05, rUnwarped);
-    float env = str * (1.0 - smoothstep(0.0, 1.0, age)) * (1.0 - 0.28 * age);
-    vec2 dir = ab * inversesqrt(len2);
-    vec2 nrm = vec2(-dir.y, dir.x);
-    // Ease the tangent residual into each end of the projected segment.
-    float end = dot(rel, dir);
-    rel -= dir * end * (1.0 - smoothstep(0.0, width * 0.20, abs(end)));
-    vec2 warped = (rel + ragWarp * (0.68 + 0.48 * age)) / (width * thickness)
-                + nrm * edgeJit * 0.55;
-    float side = dot(warped, nrm);
-    float lateral = side / (0.42 + abs(side));
-    float flankOff = (sqrt(side * side + 0.004) - 0.88 - 0.28 * edgeJit) / 0.48;
-    float segPart = exp(-dot(warped, warped) / 1.25) * outerWin * env;
-    float segPile = exp(-flankOff * flankOff) * outerWin * env * (0.20 + 0.80 * tufts);
-    partAmt = 1.0 - (1.0 - partAmt) * (1.0 - segPart * 0.72);
-    pileAmt = 1.0 - (1.0 - pileAmt) * (1.0 - segPile * 0.58);
-    pushVec += (nrm * lateral * 1.32 + dir * (0.28 + curl * 0.62)) * (0.43 * segPart);
-  }
-  pushVec /= 1.0 + 0.65 * length(pushVec);
+  if (paper.x >= u_live * resCss.x) return;
+  vec2 uv = paper / resCss;
+  vec4 sampleFlow = texture2D(u_flow,uv);
+  if (max(sampleFlow.b,sampleFlow.a) <= 0.0) return;
+  vec2 velocity = (sampleFlow.rg - u_decode.x) * u_decode.y;
+  vec2 flow = v_warp.xy + u_time * u_speed * vec2(.09,-.07);
+  vec2 eddy = vec2(vnoise2(paper*.017 + flow),vnoise2(paper*.023 - flow)) - .5;
+  vec2 mist = texture2D(u_flow, uv + (eddy*19. + v_warp.zw*12.)/resCss).ba;
+  mist *= smoothstep(0.,.09,max(sampleFlow.b,sampleFlow.a));
+  partAmt = mist.x;
+  pileAmt = mist.y * (.73 + .53*eddy.x);
+  pushVec = velocity * (partAmt + pileAmt) / (21. + length(velocity));
 }
 void main() {
   vec2 uv = gl_FragCoord.xy / u_res;
@@ -228,9 +183,9 @@ void main() {
   // Anchor the fine engraving to the undisturbed wash. A smaller deflection
   // lets a broad gust part the cloud without drawing a hard line at its rim.
   float strokeA = (paper.x + 0.32 * paper.y) / strokePitch.x + 2.6 * washField
-                + 0.40 * fieldShift - pushVec.x * 0.55;
+                + 0.40 * fieldShift - pushVec.x * 0.34;
   float curve = 0.85 + 0.42 * uv.x;
-  float strokeB = (uv.y - 0.70) * resCss.y * curve / strokePitch.y + pushVec.y * 0.80;
+  float strokeB = (uv.y - 0.70) * resCss.y * curve / strokePitch.y + pushVec.y * 0.38;
   float cutA = engraving(strokeA, 1.0 / (strokePitch.x * u_dpr));
   float slopeB = 0.42 * (uv.y - 0.70) * u_res.y / u_res.x;
   float cutB = engraving(strokeB, max(curve, abs(slopeB)) / (strokePitch.y * u_dpr));
@@ -271,6 +226,8 @@ void main() {
     root.classList.add("no-webgl");
     window.__bg = {
       ok: false,
+      redraw: function () {},
+      useFragment: function () { return false; },
       setTime: function () {},
       getTime: function () { return 0; },
       setTheme: function () {},
@@ -290,7 +247,7 @@ void main() {
   try {
     if (navigator.deviceMemory && navigator.deviceMemory <= 2) lowPower = true;
   } catch (e) {}
-  if (lowPower) { fail(); return; }
+
 
   var options = { alpha: false, depth: false, antialias: false, preserveDrawingBuffer: true };
   var gl = canvas.getContext("webgl", options) || canvas.getContext("experimental-webgl", options);
@@ -326,7 +283,7 @@ void main() {
     prog = next;
     extraUniforms = values || defaults;
     locations = {};
-    ["u_res", "u_dpr", "u_time", "u_dark", "u_mouse", "u_hover", "u_trailPos", "u_trailMeta", "u_trailBounds"].concat(Object.keys(extraUniforms)).forEach(function (name) {
+    ["u_res", "u_dpr", "u_time", "u_dark", "u_mouse", "u_hover", "u_flow", "u_decode", "u_live"].concat(Object.keys(extraUniforms)).forEach(function (name) {
       locations[name] = gl.getUniformLocation(prog, name);
     });
     return true;
@@ -360,26 +317,191 @@ void main() {
   var last = performance.now();
   var paused = true;
   var mx = 0, my = 0;
-  var hover = 0;
+  var energy = 0;
   var occludedManual = false;
   var modalOpen = false;
   var reduced = matchMedia("(prefers-reduced-motion: reduce)");
   var dpr = 1;
 
-  // Ring buffer of active mist-parting trail segments.
-  var trailPosBuf = new Float32Array(TRAIL_N * 4);
-  var trailMetaBuf = new Float32Array(TRAIL_N * 4);
-  var trailHead = 0;
-  var trailSeed = 0.17;
-  var prevUv = null;
-  var activeSlot = -1;
-  var lastMove = 0;
-  var turnLimit = Math.cos(Math.PI / 5);
-  var prevSetNdc = null;
-  for (var initI = 0; initI < TRAIL_N; initI++) {
-    trailMetaBuf[initI * 4] = 1.0; // expired
-    trailMetaBuf[initI * 4 + 1] = 0.0; // strength 0
-    trailMetaBuf[initI * 4 + 3] = 34.0;
+  // One cell is the unit of length, one second the unit of time. RG stores
+  // velocity, BA carries clearing and deposited mist. The other pair holds
+  // curl, then pressure and divergence. Use a representable zero on RGBA8.
+  var half = gl.getExtension("OES_texture_half_float");
+  var linear = half && gl.getExtension("OES_texture_half_float_linear");
+  function surface(w, h, type) {
+    var t = gl.createTexture(), f = gl.createFramebuffer();
+    gl.bindTexture(gl.TEXTURE_2D, t);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, w, h, 0, gl.RGBA, type, null);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, f);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t, 0);
+    return { tex: t, fbo: f };
+  }
+  function dispose(s) {
+    gl.deleteTexture(s.tex);
+    gl.deleteFramebuffer(s.fbo);
+  }
+  var type = gl.UNSIGNED_BYTE;
+  if (linear) {
+    gl.getExtension("EXT_color_buffer_half_float");
+    var test = surface(2, 2, half.HALF_FLOAT_OES);
+    if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE) type = half.HALF_FLOAT_OES;
+    dispose(test);
+  }
+  var packed = type === gl.UNSIGNED_BYTE;
+  var offset = packed ? 128 / 255 : 0, units = packed ? 96 : 1;
+  var mesh = gl.getParameter(gl.ARRAY_BUFFER_BINDING);
+  var triangle = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, triangle);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1, 3,-1, -1,3]), gl.STATIC_DRAW);
+  var quad = compile(gl.VERTEX_SHADER, `attribute vec2 a_pos;
+varying highp vec2 uv;
+void main(){ uv = .5 + .5*a_pos; gl_Position = vec4(a_pos,0.,1.); }`);
+  function kernel(body) {
+    var fs = compile(gl.FRAGMENT_SHADER, `precision highp float;
+varying vec2 uv;
+uniform highp sampler2D src, aux;
+uniform vec2 dx, dy, impulse;
+uniform vec4 path;
+uniform float dt;
+const float zero = ${offset.toFixed(10)}, scale = ${units.toFixed(1)};
+vec2 vel(vec2 x) { return (texture2D(src,x).rg - zero) * scale; }
+vec4 state(vec2 u, vec2 c) { return vec4(zero + u / scale, c); }
+float readP(vec2 x) { return (texture2D(aux,x).r - zero) * scale; }
+void main(){
+  vec2 L = uv-dx, R = uv+dx, B = uv-dy, T = uv+dy;
+  vec2 h = dx+dy;
+  vec2 u = vel(uv), c = texture2D(src,uv).ba;
+  ${body}
+}`);
+    var p = gl.createProgram();
+    gl.attachShader(p, quad);
+    gl.attachShader(p, fs);
+    gl.bindAttribLocation(p, 0, "a_pos");
+    gl.linkProgram(p);
+    gl.deleteShader(fs);
+    gl.useProgram(p);
+    gl.uniform1i(gl.getUniformLocation(p, "aux"), 1);
+    var k = { program: p };
+    ["dx","dy","dt","path","impulse"].forEach(function (key) {
+      k[key] = gl.getUniformLocation(p, key);
+    });
+    return k;
+  }
+  // Sweep the Gaussian over each pointer interval analytically. This covers
+  // even a long substep without gaps or stacking deposits at event boundaries.
+  var splat = kernel(`
+    vec2 d = (path.zw-path.xy)/h, a = (uv-path.xy)/h;
+    float len = max(.001,length(d));
+    vec2 tangent = d/len, n = vec2(-tangent.y,tangent.x);
+    float side = dot(a,n)/impulse.y;
+    float end = dot(a,tangent);
+    float tip = (end-clamp(end,0.,len))/impulse.y;
+    float bow = exp(-side*side - 1.7*tip*tip);
+    float pile = exp(-5.5*(abs(side)-1.13)*(abs(side)-1.13) - 3.*tip*tip);
+    vec2 force = tangent + n * side * 1.4;
+    u += force * bow * min(15., 5.*len) * impulse.x;
+    u *= inversesqrt(1. + dot(u,u)/1600.);
+    gl_FragColor = state(u,max(c, impulse.x * vec2(bow,.75*pile)));`);
+  var curl = kernel(`
+    float w = .5 * (vel(R).y-vel(L).y - vel(T).x+vel(B).x);
+    gl_FragColor = vec4(zero + w/scale,0.,0.,1.);`);
+  var confine = kernel(`
+    vec2 g = vec2(abs(readP(R))-abs(readP(L)), abs(readP(T))-abs(readP(B)));
+    vec2 N = g * inversesqrt(dot(g,g)+.0001);
+    u += dt * 3.4 * readP(uv) * vec2(N.y,-N.x);
+    gl_FragColor = state(u,c);`);
+  var transport = kernel(`
+    gl_FragColor = state(vel(uv - h*dt*u) * exp(-2.3*dt), c);`);
+  var divergence = kernel(`
+    float div = .5*(vel(R).x-vel(L).x + vel(T).y-vel(B).y);
+    gl_FragColor = vec4(zero, zero+div/scale,0.,1.);`);
+  var jacobi = kernel(`
+    vec2 pd = texture2D(aux,uv).rg;
+    float sum = readP(L)+readP(R)+readP(B)+readP(T);
+    gl_FragColor = vec4(zero + .25*(sum/scale - (pd.y-zero)),pd.y,0.,1.);`);
+  // The projected velocity is local. Use it immediately to backtrace the
+  // passive scalars, avoiding a separate gradient-subtraction render target.
+  var project = kernel(`
+    u -= .5*vec2(readP(R)-readP(L), readP(T)-readP(B));
+    c = texture2D(src, uv - h*dt*u).ba;
+    c = max(vec2(0.), c*exp(-.84*dt) - .54*dt);
+    gl_FragColor = state(u,c);`);
+  gl.deleteShader(quad);
+  gl.useProgram(prog);
+
+  var nx, ny, flow, spare, pressure, scratch;
+  var prevUv, prevSetNdc, lastMove, vx, vy;
+  var pending = [], samples = 0;
+  function resetPointer() {
+    prevUv = prevSetNdc = null;
+    vx = vy = 0;
+  }
+  function clearTrail() {
+    pending.length = samples = energy = 0;
+    resetPointer();
+  }
+  // Retain the old 16-sample diagnostic range for the Lab.
+  function activeTrailCount() { return samples; }
+  function inject(x0,y0,x1,y1,s,w) {
+    if (s <= 0 || (x0 === x1 && y0 === y1)) return;
+    pending.push([x0,y0,x1,y1,Math.min(1,s),w]);
+    if (pending.length > 32) pending.shift();
+    samples = Math.min(16,samples+1);
+  }
+  function run(k, dest, dt, stroke) {
+    gl.useProgram(k.program);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, dest.fbo);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, flow.tex);
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_2D, pressure.tex);
+    gl.uniform2f(k.dx,1/nx,0);
+    gl.uniform2f(k.dy,0,1/ny);
+    if (k.dt) gl.uniform1f(k.dt,dt);
+    if (stroke) {
+      gl.uniform4f(k.path,stroke[0],stroke[1],stroke[2],stroke[3]);
+      gl.uniform2f(k.impulse,stroke[4],stroke[5]*nx*dpr/canvas.width);
+    }
+    gl.drawArrays(gl.TRIANGLES,0,3);
+    if (dest === spare) { spare = flow; flow = dest; }
+    else { scratch = pressure; pressure = dest; }
+  }
+  function simulate(dt) {
+    if (!pending.length && (!energy || !dt)) return;
+    gl.disable(gl.DITHER);
+    gl.viewport(0,0,nx,ny);
+    gl.bindBuffer(gl.ARRAY_BUFFER,triangle);
+    gl.vertexAttribPointer(0,2,gl.FLOAT,false,0,0);
+    if (!energy) {
+      gl.bindFramebuffer(gl.FRAMEBUFFER,flow.fbo);
+      gl.clearColor(offset,offset,0,0);
+      gl.clear(gl.COLOR_BUFFER_BIT);
+    }
+    pending.forEach(function (stroke) {
+      run(splat,spare,dt,stroke);
+      energy = Math.max(energy,stroke[4]);
+    });
+    pending.length = 0;
+    run(curl,scratch,dt);
+    run(confine,spare,dt);
+    run(transport,spare,dt);
+    run(divergence,scratch,dt);
+    for (var j=0;j<10;j++) run(jacobi,scratch,dt);
+    run(project,spare,dt);
+    // Bilinear advection cannot raise the scalar maximum. Decay its
+    // upper bound on the CPU so sleep needs no synchronous GPU readback.
+    energy = Math.max(0,energy*Math.exp(-.84*dt)-.54*dt);
+    if (!energy) samples = 0;
+    gl.enable(gl.DITHER);
+    gl.bindFramebuffer(gl.FRAMEBUFFER,null);
+    gl.viewport(0,0,canvas.width,canvas.height);
+    gl.bindBuffer(gl.ARRAY_BUFFER,mesh);
+    gl.vertexAttribPointer(0,2,gl.FLOAT,false,0,0);
+    gl.useProgram(prog);
   }
 
   function motionAllowed() {
@@ -388,43 +510,6 @@ void main() {
   function isOccludedTarget(target) {
     return !!(target && target.closest && target.closest(".hero-ascii, .term-bar, .term-out, .hud, .rotary, dialog"));
   }
-  function pushSegmentUv(x0, y0, x1, y1, strength, widthPx) {
-    activeSlot = -1;
-    var i = trailHead * 4;
-    trailPosBuf[i] = x0;
-    trailPosBuf[i + 1] = y0;
-    trailPosBuf[i + 2] = x1;
-    trailPosBuf[i + 3] = y1;
-    trailSeed = (trailSeed + 0.6180339887) % 1.0;
-    trailMetaBuf[i] = 0.0;
-    trailMetaBuf[i + 1] = Math.max(0, Math.min(1, strength));
-    trailMetaBuf[i + 2] = trailSeed;
-    trailMetaBuf[i + 3] = widthPx || 34.0;
-    trailHead = (trailHead + 1) % TRAIL_N;
-    hover = Math.max(hover, strength);
-    return i;
-  }
-  function resetPointer() {
-    activeSlot = -1;
-    prevUv = null;
-    prevSetNdc = null;
-  }
-  function clearTrail() {
-    for (var i = 0; i < TRAIL_N; i++) {
-      trailMetaBuf[i * 4] = 1.0;
-      trailMetaBuf[i * 4 + 1] = 0.0;
-    }
-    hover = 0;
-    resetPointer();
-  }
-  function activeTrailCount() {
-    var n = 0;
-    for (var i = 0; i < TRAIL_N; i++) {
-      if (trailMetaBuf[i * 4] < 1.0 && trailMetaBuf[i * 4 + 1] > 0.005) n++;
-    }
-    return n;
-  }
-
   function size() {
     resetPointer();
     var width = Math.max(1, canvas.clientWidth), height = Math.max(1, canvas.clientHeight);
@@ -435,62 +520,47 @@ void main() {
       canvas.width = w;
       canvas.height = h;
     }
+    var grid = lowPower || width < 640 ? 96 : 160;
+    var x = Math.max(8,Math.round(grid*width/Math.max(width,height)));
+    var y = Math.max(8,Math.round(grid*height/Math.max(width,height)));
+    if (nx !== x || ny !== y) {
+      if (flow) [flow,spare,pressure,scratch].forEach(dispose);
+      clearTrail();
+      nx = x;
+      ny = y;
+      flow = surface(x,y,type);
+      spare = surface(x,y,type);
+      pressure = surface(x,y,type);
+      scratch = surface(x,y,type);
+      gl.bindFramebuffer(gl.FRAMEBUFFER,null);
+    }
     gl.viewport(0, 0, canvas.width, canvas.height);
   }
-  function uploadBounds() {
-    var w = canvas.width / dpr, h = canvas.height / dpr;
-    var left = w, bottom = h, right = -1, top = -1;
-    for (var i = 0; i < trailMetaBuf.length; i += 4) {
-      var age = trailMetaBuf[i];
-      if (age >= 1 || trailMetaBuf[i + 1] <= 0.005) continue;
-      // Enclose both the 3.05-wide feather and the 3.2 fragment cutoff.
-      var pad = trailMetaBuf[i + 3] * (1 + 1.15 * Math.sqrt(age)) * 3.35 + 2;
-      var ax = trailPosBuf[i] * w, ay = trailPosBuf[i + 1] * h;
-      var bx = trailPosBuf[i + 2] * w, by = trailPosBuf[i + 3] * h;
-      left = Math.min(left, ax - pad, bx - pad);
-      bottom = Math.min(bottom, ay - pad, by - pad);
-      right = Math.max(right, ax + pad, bx + pad);
-      top = Math.max(top, ay + pad, by + pad);
-    }
-    gl.uniform4f(locations.u_trailBounds, left, bottom, right, top);
-    return right >= left;
-  }
-  function draw() {
+  function draw(dt) {
+    simulate(dt || 0);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D,flow.tex);
+    gl.uniform2f(locations.u_decode,offset,units);
+    gl.uniform1f(locations.u_live,energy > 0 ? 1 : 0);
     gl.uniform2f(locations.u_res, canvas.width, canvas.height);
     gl.uniform1f(locations.u_dpr, dpr);
     gl.uniform1f(locations.u_time, timeVal);
     gl.uniform1f(locations.u_dark, darkVal);
     gl.uniform2f(locations.u_mouse, mx, my);
-    if (locations.u_hover) gl.uniform1f(locations.u_hover, hover);
-    if (!locations.u_trailBounds || uploadBounds()) {
-      if (locations.u_trailPos) gl.uniform4fv(locations.u_trailPos, trailPosBuf);
-      if (locations.u_trailMeta) gl.uniform4fv(locations.u_trailMeta, trailMetaBuf);
-    }
+    if (locations.u_hover) gl.uniform1f(locations.u_hover, energy);
     for (var name in extraUniforms) gl.uniform1f(locations[name], extraUniforms[name]);
     gl.drawElements(gl.TRIANGLES, indexCount, gl.UNSIGNED_SHORT, 0);
   }
   function loop(now) {
     raf = 0;
-    if (!paused && (!modalOpen || hover > 0)) {
+    if (!paused && (!modalOpen || samples > 0)) {
       var dt = Math.max(0, Math.min(0.05, (now - last) / 1000));
       last = now;
       // Freeze the wash behind a modal. Existing wakes may finish fading,
       // then the GPU sleeps until the last dialog closes.
       if (!modalOpen) timeVal += dt;
-      if (hover > 0) {
-        var maxStr = 0;
-        for (var i = 0; i < TRAIL_N; i++) {
-          var o = i * 4;
-          if (trailMetaBuf[o] < 1.0) {
-            trailMetaBuf[o] = Math.min(1.0, trailMetaBuf[o] + dt / TRAIL_LIFE);
-            if (trailMetaBuf[o] >= 1.0) trailMetaBuf[o + 1] = 0.0;
-            else maxStr = Math.max(maxStr, trailMetaBuf[o + 1] * (1.0 - trailMetaBuf[o]));
-          }
-        }
-        hover = maxStr;
-      }
-      draw();
-      if (!modalOpen || hover > 0) raf = requestAnimationFrame(loop);
+      draw(dt);
+      if (!modalOpen || samples > 0) raf = requestAnimationFrame(loop);
     }
   }
   function stop() {
@@ -508,7 +578,7 @@ void main() {
     if (document.hidden) return;
     paused = false;
     last = performance.now();
-    if (!raf && (!modalOpen || hover > 0)) raf = requestAnimationFrame(loop);
+    if (!raf && (!modalOpen || samples > 0)) raf = requestAnimationFrame(loop);
   }
 
   // Opening with the keyboard doesn't generate pointerover. Invalidate both
@@ -542,6 +612,7 @@ void main() {
     my = v * 2.0 - 1.0;
     var now = performance.now();
     if (!prevUv || e.type === "pointerdown") {
+      vx = vy = 0;
       prevUv = [u, v];
       lastMove = now;
       return;
@@ -551,38 +622,15 @@ void main() {
     if (dist < 1.5) return;
     var elapsed = now - lastMove;
     lastMove = now;
-    if (dist > 280) {
-      activeSlot = -1;
-      prevUv = [u, v];
-      return;
-    }
-    // Sample by distance, independent of pointer event frequency. Compare
-    // the incoming tangent with the live chord before moving its endpoint.
-    var speed = dist / Math.max(1, Math.min(90, elapsed));
-    var gain = Math.max(0, Math.min(1, (speed - 0.025) / 0.72));
-    gain = gain * gain * (3 - 2 * gain);
-    var strength = Math.sqrt(gain);
-    var width = 28 + 14 * gain;
-    var i = activeSlot;
-    if (i >= 0 && elapsed <= 90 && trailMetaBuf[i] < 0.10) {
-      var sx = (prevUv[0] - trailPosBuf[i]) * w;
-      var sy = (prevUv[1] - trailPosBuf[i + 1]) * h;
-      var len = Math.hypot(sx, sy);
-      if (Math.hypot(sx + dx, sy + dy) >= 28 ||
-          (len >= 12 && sx * dx + sy * dy <= turnLimit * len * dist)) i = -1;
-    } else i = -1;
-    if (strength <= 0.005) {
-      activeSlot = -1;
-    } else if (i < 0) {
-      activeSlot = pushSegmentUv(prevUv[0], prevUv[1], u, v, strength, width);
-    } else {
-      trailPosBuf[i + 2] = u;
-      trailPosBuf[i + 3] = v;
-      trailMetaBuf[i] = 0;
-      trailMetaBuf[i + 1] = strength;
-      trailMetaBuf[i + 3] = width;
-      hover = Math.max(hover, strength);
-    }
+    if (dist <= 280) {
+      var ms = Math.max(2,Math.min(90,elapsed));
+      var rate = Math.min(1/ms,1.4/dist);
+      var alpha = (!vx && !vy) || elapsed > 90 ? 1 : 1-Math.exp(-ms/42);
+      vx += (dx*rate-vx)*alpha;
+      vy += (dy*rate-vy)*alpha;
+      var gain = Math.min(1,Math.hypot(vx,vy)/.75);
+      inject(prevUv[0],prevUv[1],u,v,Math.sqrt(gain),32+14*gain);
+    } else vx = vy = 0;
     prevUv = [u, v];
   }
   // A touch has no prior hover sample. Seed it on contact so a short swipe
@@ -610,7 +658,7 @@ void main() {
     setTime: function (t) { timeVal = t; draw(); },
     getTime: function () { return timeVal; },
     useFragment: useFragment,
-    redraw: draw,
+    redraw: function () { draw(); },
     setTheme: function (d) {
       var next = d ? 1 : 0;
       if (darkVal !== next && window.__bg.onTheme) window.__bg.onTheme(darkVal, next);
@@ -634,7 +682,7 @@ void main() {
         var du = u - prevSetNdc[0];
         var dv = v - prevSetNdc[1];
         if (Math.hypot(du * window.innerWidth, dv * window.innerHeight) >= 2.0) {
-          pushSegmentUv(prevSetNdc[0], prevSetNdc[1], u, v, s, 36.0);
+          inject(prevSetNdc[0], prevSetNdc[1], u, v, s, 36.0);
         }
       }
       prevSetNdc = [u, v];
@@ -642,7 +690,7 @@ void main() {
     },
     pushSwipe: function (x0, y0, x1, y1, strength) {
       if (occludedManual || modalOpen) return;
-      pushSegmentUv(x0 * 0.5 + 0.5, y0 * 0.5 + 0.5, x1 * 0.5 + 0.5, y1 * 0.5 + 0.5, strength === undefined ? 0.92 : strength, 36.0);
+      inject(x0 * 0.5 + 0.5, y0 * 0.5 + 0.5, x1 * 0.5 + 0.5, y1 * 0.5 + 0.5, strength === undefined ? 0.92 : strength, 36.0);
       draw();
     },
     clearTrail: function () {
