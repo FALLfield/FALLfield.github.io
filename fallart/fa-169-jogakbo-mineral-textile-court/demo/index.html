@@ -1,0 +1,396 @@
+<!doctype html>
+<html lang="zh-CN" data-reduced-motion-t="1.5">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>大地拼布 · 矿物砾石与粗麻切面</title>
+<style>
+html,body,canvas{width:100%;height:100%;margin:0;display:block;overflow:hidden;background:#312920}
+canvas{touch-action:none;cursor:crosshair}
+</style>
+<script src="seek.js"></script>
+<script src="motion.js"></script>
+</head>
+<body>
+<canvas aria-label="矿石与织物拼布。左右移动改变光向，上下移动裁切拼缝，点击或按空格换色。"></canvas>
+<script>
+'use strict';
+const canvas=document.querySelector('canvas'), screen2d=canvas.getContext('2d',{alpha:false});
+const {abs,sin,cos,sqrt,min,max,floor,PI}=Math, tau=2*PI;
+const mix=(a,b,x)=>a+(b-a)*x, sat=x=>max(0,min(1,x));
+function smooth(a,b,x){const k=sat((x-a)/(b-a));return k*k*(3-2*k)}
+function surface(w,h=w){
+  const c=document.createElement('canvas');
+  c.width=w;c.height=h;
+  return c.getContext('2d',{alpha:false});
+}
+
+// Periodic value fields keep the mineral veining and spun fibres fixed in world space.
+const N=512, mask=N-1, count=N*N;
+const field=new Float32Array(count);
+let seed=169;
+for(let i=0;i<count;i++){
+  seed=(Math.imul(seed,1664525)+1013904223)>>>0;
+  field[i]=seed/2147483648-1;
+}
+const hash=(x,y)=>field[(x&mask)+((y&mask)<<9)];
+function noise(x,y,n,m=n){
+  x*=n/N;y*=m/N;
+  const i=floor(x),j=floor(y),u=x-i,v=y-j;
+  const a=i&(n-1),b=j&(m-1),c=(i+1)&(n-1),d=(j+1)&(m-1);
+  return mix(mix(hash(a,b),hash(c,b),u),mix(hash(a,d),hash(c,d),u),v);
+}
+const grain=(x,y)=>noise(x,y,8)*.45+noise(x,y,32)*.35+noise(x,y,128)*.30;
+const ridge=x=>abs(x-Math.round(x));
+const palette=[
+  '783427 709aba 52342a d4b98e e1d7c8 b4b5b8 34333a e8dfcb cba776 1b425f a25b32',
+  '373942 394d7a 27252c dac8ad ece4d5 9a988f 222833 d4cbb8 a79176 141831 815438',
+  'bc5739 50847e 694030 dcb07a e4d6c5 b6b1aa 383834 efe2d1 d09869 164541 984733'
+];
+const [RUST,BLUE,REED,OAT,SLAB,ASH,COAL,CHALK,QUILT,INK,CLAY]=Array.from({length:11},(_,i)=>i);
+const materials=[];
+
+// A tile holds albedo, colour variation and elevation until the two grazing lights are baked.
+function tile(){
+  const value=new Float32Array(count), tint=new Float32Array(count), z=new Float32Array(count);
+  return {value,tint,z};
+}
+function mineral(cells,crush){
+  const t=tile(),size=N/cells;
+  for(let y=0,k=0;y<N;y++)for(let x=0;x<N;x++,k++){
+    const grit=field[k],wash=grain(x,y);
+    const u=(x+1.3*noise(x,y,128)+grit*.38)/size;
+    const v=(y+1.5*noise(x+31,y,128)+hash(x+5,y)*.44)/size;
+    let near=10,second=10,id=0,dx=0,dy=0;
+    for(let j=floor(v)-1;j<=floor(v)+1;j++)for(let i=floor(u)-1;i<=floor(u)+1;i++){
+      const a=i&(cells-1),b=j&(cells-1);
+      const s=u-i-.5-.48*hash(a,b+80),r=v-j-.5-.48*hash(a,b+160);
+      const d=s*s+r*r+.12*hash(a,b+240);
+      if(d<near){second=near;near=d;id=a+cells*b;dx=s;dy=r}
+      else if(d<second)second=d;
+    }
+    const edge=sat((second-near)*size*.30),stone=field[id+8000],fleck=field[id+14000];
+    const split=abs(dx*field[id+22000]+dy*field[id+26000]+.1*stone);
+    const chip=crush?noise(x+13,y,128):noise(x,y+19,64);
+    t.value[k]=(.61+.39*sqrt(edge))*(1+stone*(crush?.48:.29)+wash*.22+grit*.16+
+      chip*.19+(fleck>.88?.3:0)+(grit>.94?.2:0));
+    t.z[k]=edge*(1.6+.64*stone-split*1.45+chip*.54)+grit*.14;
+    if(crush){
+      const shard=noise(x+74,y+111,256);
+      t.value[k]+=.36*shard+.16*grit+(shard>.6?.46:0);
+      t.z[k]=t.z[k]*.72+shard*.48;
+    }
+    t.tint[k]=fleck*.9+grit*.55+chip*.27;
+  }
+  return t;
+}
+function cloth(straw){
+  const t=tile();
+  for(let y=0,k=0;y<N;y++)for(let x=0;x<N;x++,k++){
+    const a=straw?y:x,b=straw?x:y;
+    const p=b+1.85*noise(a,b,4,16)+.46*noise(a,b,16,64)+.17*field[k];
+    const q=a+noise(a,b,16,8)*2+noise(a,b,64,32)*.46;
+    const reed=p/(straw?4:8),stem=floor(reed)&(straw?127:63);
+    const skin=noise(a,p,8,512), knots=noise(a,p,32,128);
+    const line=hash(stem,333),stripes=straw?0:(ridge(p/128)<.093?-.32:.055);
+    const roll=sin(PI*(reed-floor(reed)))**.58;
+    const weft=ridge(q/(straw?32:16))*(straw?32:16);
+    const over=cos(PI*reed)*cos(PI*q/(straw?32:16))<0;
+    const twine=over?sat(1-weft*.95):0;
+    const joint=straw?sat(1-ridge(q/256)*34):0;
+    const speck=field[k];
+    t.value[k]=1+stripes+(roll-.77)*.61+line*.17+skin*.31+knots*.27+speck*.13+
+      .12*noise(a,p,4,32)+twine*(straw?.17:.94)-joint*.26-(weft<1.9?.11:0);
+    t.z[k]=roll*(straw?.68:1.04)+skin*.24+knots*.15+twine*.65+speck*.055-joint;
+    t.tint[k]=line*.4+knots*.44;
+  }
+  return t;
+}
+function softBlocks(padded){
+  const t=tile();
+  for(let y=0,k=0;y<N;y++)for(let x=0;x<N;x++,k++){
+    const fuzz=field[k],dye=grain(x,y);
+    const a=x+(padded?noise(x,y,8,8)*3+noise(x,y,32):0)+.34*fuzz;
+    const b=y+(padded?noise(y,x,8,8)*3+noise(y,x,32):0)+.34*hash(y,x);
+    const u=a/(padded?128:512),v=b/128;
+    const gap=min(ridge(u)*(padded?128:512),ridge(v)*128);
+    const block=hash(floor(u)&(padded?3:0),floor(v)&3);
+    const seam=sat(1-gap/(padded?5:2.4));
+    if(padded){
+      const loft=(abs(sin(u*PI)*sin(v*PI)))**.42;
+      const fold=noise(x,y,64,8)*sat(1-ridge(v)*4)+noise(x,y,8,64)*sat(1-ridge(u)*4);
+      const thread=cos(a*tau/5.333333)*sin(b*tau/5.333333);
+      const stitch=abs(gap-4)<.9 && (a+b+20)%9<5;
+      t.value[k]=.83+.23*loft-.28*seam+thread*.13+.09*dye+block*.065+fuzz*.11+fold*.15+(stitch?.18:0);
+      t.z[k]=loft*12+thread*.16+fold*1.45-seam*.84+.08*fuzz;
+    }else{
+      t.value[k]=1+dye*.096+block*.044+fuzz*.045-.34*seam+(fuzz<-.98?-.12:0);
+      t.z[k]=.13*dye+.055*fuzz-1.3*seam-1.5*sat(1-gap/9);
+    }
+    t.tint[k]=.22*dye;
+  }
+  return t;
+}
+function sand(){
+  const t=tile();
+  for(let y=0,k=0;y<N;y++)for(let x=0;x<N;x++,k++){
+    const g=field[k],chip=noise(x,y,256),salt=noise(x,y,128);
+    t.value[k]=1+.14*grain(x,y)+.26*chip+.21*g+(salt<-.6?-.31:0);
+    t.tint[k]=hash(y,x)+chip*.4;
+    t.z[k]=g*.18+chip*.44;
+  }
+  return t;
+}
+
+function build(){
+  const rust=mineral(64,true),blue=mineral(32,false),dust=sand(),reed=cloth(false);
+  const forms=[rust,blue,reed,cloth(true),softBlocks(false),dust,dust,dust,softBlocks(true),blue,rust];
+  for(const form of forms){
+    const lights=[surface(N),surface(N)];
+    materials.push({form,lights,blend:surface(N)});
+  }
+}
+let paletteIndex=0;
+function colour(){
+  palette[paletteIndex].split(' ').forEach((hex,i)=>{
+    const [r,g,b]=hex.match(/../g).map(s=>parseInt(s,16));
+    const {form:{value,tint,z},lights}=materials[i];
+    lights.forEach((ctx,side)=>{
+      const im=ctx.createImageData(N,N),data=im.data;
+      for(let y=0,k=0;y<N;y++)for(let x=0;x<N;x++,k++){
+        const dx=z[(k&~mask)+((x+1)&mask)]-z[(k&~mask)+((x-1)&mask)];
+        const dy=z[(k+N)&(count-1)]-z[(k-N)&(count-1)];
+        const slope=((side?-.69:.69)*dx+.52*dy)/sqrt(3.3+dx*dx+dy*dy);
+        const power=value[k]*(1+max(-.58,slope*1.09));
+        const salt=max(0,slope-.32)*87+max(0,value[k]-1.4)*68;
+        const c=tint[k]*16;
+        data[k*4]=r*power+c+salt;
+        data[k*4+1]=g*power+salt;
+        data[k*4+2]=b*power-.68*c+salt;
+        data[k*4+3]=255;
+      }
+      ctx.putImageData(im,0,0);
+    });
+  });
+}
+
+// Weathered paving. Broad courses of edging stones enclose a second, smaller grid.
+function paving(){
+  const size=1536,ctx=surface(size),im=ctx.createImageData(size,size),d=im.data;
+  for(let y=0,k=0;y<size;y++)for(let x=0;x<size;x++,k+=4){
+    const grit=hash(x,y),cloud=grain(x,y),vein=noise(x,y,16);
+    const i=x>>8,j=y>>8;
+    const a=(x%256)+.45*grit+.45*cloud,b=(y%256)+.45*hash(y,x)+.45*vein;
+    const border=min(a,b,256-a,256-b);
+    const frame=border<10;
+    const inlay=(i===1 || i===4) && (j===1 || j===4);
+    const step=frame?10:47.2;
+    const s=(a-10)/step,t=(b-10)/step;
+    const f=hash((i*32+floor(s)),(j*32+floor(t)));
+    const seam=min(abs(border-10),ridge(s)*step,ridge(t)*step);
+    const light=frame?171:inlay && border<57?168:((i+j)%2?104:128)+hash(i+20,j)*19;
+    const lum=light+f*17+grit*17+cloud*27+vein*9-57*sat(1-seam/.92)+
+      (seam<1.55 && (s%1<.05 || t%1<.05)?25:0)+(grit>.97?28:0);
+    const warm=4+f*4+vein*5;
+    d[k]=lum+warm;d[k+1]=lum+1;d[k+2]=lum-warm;d[k+3]=255;
+  }
+  ctx.putImageData(im,0,0);
+  return ctx.canvas;
+}
+
+function cuts(t,shift){
+  const pieces=[];
+  function add(mat,points,angle=0,scale=1,level=2){
+    const path=new Path2D();
+    for(const p of points)path.lineTo(...p);
+    path.closePath();
+    pieces.push({mat,path,angle,scale,level});
+  }
+  const sway=sin((t-1.5)*tau/12),s=shift*74+39*sway;
+  const a=[310+s,323],b=[500+s,690-s*.28],c=[720,449+s*.47],e=[430-s*.58,884];
+  const f=[326-s*.58,1230+s*.17],g=[692+s*.52,f[1]],h=[235,1532+s*.35];
+  const j=[475+s*.3,1600],k=[878-s*.58,1440],l=[846,1760-s*.22];
+  const q=[978,850+s*.54],r=[754+s*.52,1048];
+  const arc=[];
+  for(let i=0;i<=28;i++){
+    const u=i/28,v=1-u;
+    arc.push([q[0]*v*v+2*u*v*(r[0]+35)+u*u*r[0],q[1]*v*v+2*u*v*q[1]+u*u*r[1]]);
+  }
+  const L=-900,R=1980,T=-480,B=2400,west=-120,east=1190;
+  const north=[310+s,-170],base=[475+s*.3,B],toe=[846,B];
+  const A=[west,490],C=[east,c[1]],D=[west,884],F=[west,1428],G=[east,1300],H=[east,l[1]];
+  add(ASH,[[west,-170],north,a,A],0,.86);
+  add(RUST,[north,[720,-170],c,b,a],0,1.23);
+  add(OAT,[[720,-170],[east,-170],C,c],0,1,4);
+  add(REED,[A,a,b,e,D],0,.79,6);
+  add(BLUE,[b,c,C,[east,q[1]],...arc,g,f,e],0,.91,3);
+  add(SLAB,[D,e,f,h,F],.285,1.04,9);
+  add(CHALK,[...arc,g,k,G,[east,q[1]]],0,.73);
+  add(COAL,[f,g,j,h],0,1.32);
+  add(CLAY,[g,k,G,H,l,j],0,1.55,3);
+  add(OAT,[F,h,j,base,[west,B]],0,1.24,5);
+  const notch=[623+s*.45,2020],end=[846,2150];
+  add(QUILT,[j,l,notch,end,toe,base],0,.83,15);
+  add(BLUE,[l,end,notch],0,.74,3);
+  add(REED,[l,H,[east,B],toe],0,1,6);
+  const round=new Path2D();
+  round.arc(686+s*.44,771+s*.26,109+7*sway,0,tau);
+  pieces.push({mat:INK,path:round,angle:0,scale:.69,level:5});
+
+  // The outer panels are revealed as the camera clears the central cutting table.
+  add(QUILT,[[L,T],[-326,T],[-326,206],[L,425]],.03,.86,8);
+  add(COAL,[[-326,T],[west,T],[west,206],[-326,206]]);
+  add(CLAY,[[L,425],[-326,206],[west,206],A,[L,818]],0,1.45);
+  add(CHALK,[[L,818],A,D,[-465,1272],[L,1272]]);
+  add(BLUE,[D,F,[-465,1272]],0,.78);
+  add(REED,[[L,1272],[-465,1272],F,[west,1578],[L,1578]],0,.85,6);
+  add(SLAB,[[L,1578],[west,1578],[-432,2112],[L,2112]],0,1.3,7);
+  add(RUST,[[west,1578],[west,B],[-432,B],[-432,2112]],0,1.12);
+  add(ASH,[[L,2112],[-432,2112],[-432,B],[L,B]]);
+  add(REED,[[west,T],[462,T],north,[west,-170]],0,.8);
+  add(CHALK,[[462,T],[east,T],[east,-170],north]);
+  add(BLUE,[[east,T],[R,T],[R,220],[1630,220],[east,12]]);
+  add(SLAB,[[east,12],[1630,220],[1630,805],[east,805]],0,.88,8);
+  add(RUST,[[1630,220],[R,220],[R,1078],[1630,805]],0,1.4);
+  add(QUILT,[[east,805],[1630,805],[R,1078],[R,1300],G],0,.95,9);
+  add(COAL,[G,[R,1300],[R,1434],[east,1434]],0,1.5);
+  add(OAT,[[east,1434],[R,1434],[R,2180],[1564,1906],[east,1906]],PI/2,1.5);
+  add(INK,[[east,1906],[1564,1906],[R,2180],[R,B],[east,B]]);
+  return pieces;
+}
+
+const plane=surface(1);
+let court,px=0,py=0,time=0;
+function drawCourt(ctx,t,light,wide){
+  const tiles=ctx.createPattern(court,'repeat');
+  tiles.setTransform(new DOMMatrix().translate(540,960).scale(1.875));
+  ctx.fillStyle=tiles;
+  ctx.beginPath();ctx.rect(-16000,-16000,32000,32000);ctx.rect(-900,-480,2880,2880);
+  ctx.fill('evenodd');
+  const sx=(.5-light)*24;
+  ctx.fillStyle='rgba(23,16,15,.48)';
+  ctx.fillRect(-900+sx*2,-452,2880,2880);
+  ctx.fillStyle='#47332a';ctx.fillRect(-900,-480,2880,2890);
+  const pieces=cuts(t,py).sort((a,b)=>a.level-b.level);
+  const patterns=materials.map(({lights,blend})=>{
+    blend.globalAlpha=1;blend.drawImage(lights[0].canvas,0,0);
+    blend.globalAlpha=light;blend.drawImage(lights[1].canvas,0,0);
+    return ctx.createPattern(blend.canvas,'repeat');
+  });
+  ctx.lineJoin='round';
+  for(const {mat,path,angle,scale,level} of pieces){
+    const shape=patterns[mat];
+    shape.setTransform(new DOMMatrix().rotate(angle*180/PI).scale(scale));
+    // Displace the silhouette along the light ray for hard contact shadows.
+    const dx=sx*level*.088,dy=level*.72;
+    ctx.save();
+    ctx.translate(dx,dy);
+    ctx.fillStyle='rgba(22,13,11,.48)';ctx.fill(path);
+    ctx.strokeStyle='rgba(33,18,11,.2)';ctx.lineWidth=2.4;ctx.stroke(path);
+    ctx.restore();
+    ctx.fillStyle=shape;ctx.fill(path);
+    ctx.save();ctx.clip(path);
+    ctx.lineWidth=2.4;ctx.strokeStyle='rgba(32,17,13,.49)';ctx.stroke(path);
+    ctx.translate(dx*.22,dy*.22);
+    ctx.strokeStyle='rgba(255,240,208,.64)';ctx.lineWidth=1.75;ctx.stroke(path);
+    ctx.restore();
+    const delay=(mat*7%11)*.128;
+    const cover=smooth(3.5,4.7,t)*(1-smooth(4.65+delay,5.3+delay,t));
+    if(cover>0){
+      ctx.fillStyle='rgba(17,26,39,'+(.48*cover)+')';ctx.fill(path);
+    }
+  }
+  const sun=ctx.createLinearGradient(-1100+light*1250,280,850+light*1250,1530);
+  sun.addColorStop(0,'rgba(17,22,35,.19)');
+  sun.addColorStop(.46,'rgba(255,229,174,.055)');
+  sun.addColorStop(.78,'rgba(255,238,194,0)');
+  sun.addColorStop(1,'rgba(37,22,15,.14)');
+  ctx.fillStyle=sun;ctx.fillRect(-12000,-12000,24000,24000);
+
+  // Stepped silhouette from the edge of the open square.
+  ctx.save();ctx.translate((light-.5)*590,wide*142);
+  ctx.transform(1,-.62,0,1,0,0);
+  ctx.beginPath();
+  for(const [x,y] of [[-16000,-16000],[16000,-16000],[16000,-1320],[1280,-1320],
+      [1280,-940],[950,-940],[950,-1050],[80,-1050],[80,-760],[-285,-760],
+      [-285,-865],[-1020,-865],[-1020,-580],[-16000,-580]])ctx.lineTo(x,y);
+  ctx.closePath();ctx.fillStyle='rgba(11,26,50,.57)';ctx.fill();
+  ctx.restore();
+}
+
+function render(t){
+  time=t;
+  const w=canvas.width,h=canvas.height;
+  const phase=t*tau/12;
+  const light=sat(.5-.42*cos(phase*2-1.4)+px*.61);
+  const wide=smooth(2.25,5.42,t)*(1-smooth(6.53,9.44,t));
+  const tilt=smooth(6.94,9.42,t)*(1-smooth(10.46,12,t));
+  const close=max(w/1260,h/2070,sqrt(w*h/(1080*1920)));
+  const aerial=min(w,h)*.284/1000;
+  const zoom=mix(close,1.53*max(h/1920,w/1650),tilt)*Math.pow(aerial/close,wide);
+  const cx=540+(1-wide)*36*sin(phase-PI/4)+tilt*72;
+  const cy=960+(1-wide)*52*cos(phase+PI/4)+tilt*147;
+  const yaw=tilt*(.196+.07*cos(phase));
+  const pitch=1-.51*tilt, convergence=.395*tilt;
+  const ctx=tilt>0?plane:screen2d;
+  const near=1+convergence,far=1-convergence;
+  // The distant end of the floor occupies fewer rows after projection.
+  const rx=still?1:mix(1,.74,tilt),ry=still?1:mix(1,.51,tilt);
+  const W=Math.ceil(w/far*rx),H=Math.ceil(h/(pitch*near*far)*ry);
+  if(tilt>0 && (plane.canvas.width!==W || plane.canvas.height!==H)){
+    plane.canvas.width=W;plane.canvas.height=H;
+  }
+  ctx.setTransform(1,0,0,1,W/2,H*near/2);
+  ctx.scale(zoom*rx,zoom*ry);ctx.rotate(yaw);ctx.translate(-cx,-cy);
+  drawCourt(ctx,t,light,wide);
+  ctx.resetTransform();
+  if(tilt>0){
+    // Project a rotated floor into horizontal scanlines using the same vanishing point.
+    for(let y=0;y<h;y++){
+      const v=(y+.5)/h*2-1,f=1+convergence*v;
+      const span=w*rx/f;
+      const row=H*near/2+v*h*.5*ry/(pitch*f);
+      const dy=ry/(pitch*f*f);
+      screen2d.drawImage(plane.canvas,(W-span)/2,row-dy/2,span,dy,0,y,w,1);
+    }
+  }
+}
+
+function resize(){
+  const ratio=min(devicePixelRatio||1,sqrt((still?2073600:1105920)/(innerWidth*innerHeight)));
+  canvas.width=max(1,Math.round(innerWidth*ratio));
+  canvas.height=max(1,Math.round(innerHeight*ratio));
+  render(time);
+}
+function change(){paletteIndex=(paletteIndex+1)%palette.length;colour();render(time)}
+canvas.addEventListener('pointermove',event=>{
+  px=event.clientX/innerWidth*2-1;py=event.clientY/innerHeight*2-1;
+  if(still)render(time);
+});
+canvas.addEventListener('click',change);
+addEventListener('keydown',event=>{
+  if(event.code==='Space'&&!event.repeat){event.preventDefault();change()}
+});
+addEventListener('resize',resize);
+const target=parseFloat(new URLSearchParams(location.search).get('t'));
+const seeking=Number.isFinite(target)&&target>=0;
+const still=seeking||matchMedia('(prefers-reduced-motion: reduce)').matches;
+build();colour();court=paving();
+let start;
+function frame(now){
+  // The supplied clocks advance in fixed steps. Paint a seek only at the exact target.
+  if(still && now<(seeking?target:1.5)*1000){
+    requestAnimationFrame(frame);
+    return;
+  }
+  if(start===undefined)start=still?0:now;
+  const next=((now-start)/1000)%12;
+  if(next!==time)render(next);
+  requestAnimationFrame(frame);
+}
+time=still?(seeking?target%12:1.5):0;
+resize();
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

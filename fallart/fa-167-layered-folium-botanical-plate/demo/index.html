@@ -1,0 +1,452 @@
+<!doctype html>
+<html lang="zh-CN" data-reduced-motion-t="1.5">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>版画叶谱 · 对称奇幻植物套印</title>
+<style>
+  body { margin:0; overflow:hidden; background:#ece9dc }
+  canvas { display:block; width:100vw; height:100dvh; touch-action:none }
+</style>
+<script src="seek.js"></script>
+<script src="motion.js"></script>
+<canvas aria-label="双生焰须花冠、紫金菱格花萼与交茎垂铃。移动指针控制开合，点击或按空格换色。"></canvas>
+<script>
+'use strict';
+const canvas = document.querySelector('canvas');
+const ctx = canvas.getContext('2d',{alpha:false,willReadFrequently:true});
+const {sin,cos,PI,abs,pow} = Math;
+const paper = '#ece9dc', ink = '#14111c', red = '#e4371c', gilt = '#cd8b28';
+const inks = [
+  ['#f03714','#1945b1','#008463','#57c893','#ffdd32','#162956','#b6d551','#ca182b'],
+  ['#71123e','#313980','#147e78','#67b4a0','#ffbd45','#411331','#ada949','#c74127'],
+  ['#ffbf16','#151649','#387188','#72b7a6','#ffe859','#190f26','#b8d677','#63409b']
+];
+let main,blue,jade,mint,yellow,night,lime,accent;
+let palette=0, pointerX=0, pointerY=0, beat, stretch, clock=0;
+let seed;
+function rand(){
+  seed = (Math.imul(seed,1664525)+1013904223)>>>0;
+  return seed/4294967296;
+}
+function shape(path,color,edge=red,width=4){
+  const p=typeof path==='string'?new Path2D(path):path;
+  if(color){ctx.fillStyle=color;ctx.fill(p)}
+  if(edge){ctx.strokeStyle=edge;ctx.lineWidth=width;ctx.stroke(p)}
+  return p;
+}
+function line(p,color=red,w=3){shape(p,null,color,w)}
+function oval(x,y,rx,ry,color,edge=null,w=3,a=0){
+  const p=new Path2D();
+  p.ellipse(x,y,rx,ry,a,0,PI*2);
+  return shape(p,color,edge,w);
+}
+function bead(x,y,r,col,edge=null,w=3){oval(x,y,r,r,col,edge,w)}
+function local(x,y,angle,sx,sy,draw){
+  ctx.save();ctx.translate(x,y);ctx.rotate(angle);ctx.scale(sx,sy);
+  draw();ctx.restore();
+}
+function pair(draw){
+  const s=seed;
+  local(0,0,0,-1,1,draw);
+  seed=s;draw();
+}
+function inside(path,draw){
+  ctx.save();ctx.clip(path);draw();ctx.restore();
+}
+// Uneven bristle tips break up each boundary between adjacent print colours.
+function bloom(x,y,rx,ry,angle,col,depth=.2,lobes=5,wave=.08){
+  const p=new Path2D(), n=Math.ceil(PI*(rx+ry)*.82);
+  const ca=cos(angle),sa=sin(angle);
+  for(let i=0;i<n;i++){
+    const a=i*PI*2/n;
+    const radius=1+wave*(sin(lobes*a+.9)+.5*sin(3*a))+.012*sin(21*a);
+    const dx=rx*cos(a),dy=ry*sin(a);
+    const X=dx*ca-dy*sa,Y=dx*sa+dy*ca;
+    const tip=radius+depth*(rand()-.26)*stretch;
+    const root=radius-depth*(.68+rand()*.55);
+    p.lineTo(x+X*root,y+Y*root);
+    p.lineTo(x+X*tip-Y*.001,y+Y*tip+X*.001);
+  }
+  p.closePath();shape(p,col,null);
+}
+function lattice(path,y0,y1,step){
+  const dx=step*(1+.06*beat+.09*pointerY),dy=step*1.34;
+  inside(path,()=>{
+    const lines=new Path2D();
+    const rows=Math.ceil((y1-y0)/dy);
+    for(let j=-rows-8+(rows%2);j<=rows+8;j+=2){
+      for(const side of [-1,1]){
+        lines.moveTo(j*dx,y0);
+        lines.lineTo((j+side*rows)*dx,y0+rows*dy);
+      }
+    }
+    line(lines,gilt,2.6);
+    for(let i=0;i<=rows;i++){
+      for(let j=-7;j<=7;j++){
+        if((j+i)%2)bead(j*dx,y0+i*dy,step*.245,i%3?yellow:gilt);
+      }
+    }
+  });
+  line(path,red,4);
+}
+function pod(y,scale){
+  local(0,y,0,scale,scale,()=>{
+    const husk=shape('M0 -163 C33 -99 145 -92 138 6 Q130 107 0 163 Q-130 107 -138 6 C-145 -92 -33 -99 0 -163Z',ink);
+    lattice(husk,-173,178,29);
+    pair(()=>{
+      shape('M0 163 Q81 69 163 23 Q159 147 0 163Z',jade);
+      line('M6 158 Q96 116 145 49',lime);
+    });
+  });
+}
+// A recurved filament, with a second comb of strokes pulled toward its tip.
+function filament(u,row){
+  const tips=row
+    ? [[0,456],[54,429],[108,396],[155,345],[185,279],[202,210]]
+    : [[0,680],[44,622],[85,642],[127,585],[170,533],[196,475],[209,398],[252,321],[259,242]];
+  const [tx,ty]=tips[Math.round(abs(u)*(tips.length-1))];
+  const swing=pointerX*.062+.034*beat;
+  const x=Math.sign(u)*tx*(1+swing*(u<-.8 ? .23 : 1));
+  const y=-ty-beat*21-pointerY*19-7*sin(PI*clock+u*4);
+  const lift=32+(row?90:125)*u*u;
+  const p=new Path2D(),stripe=new Path2D(),hatch=new Path2D();
+  const width=row?14:10.8;
+  function point(t,k){
+    const dx=x*(.44+1.12*t),dy=y-4*lift*(1-2*t);
+    const off=width*k*(.32+.67*sin(t*2.55)+.28*t)/Math.hypot(dx,dy);
+    return [x*t*(.44+.56*t)-dy*off,y*t-4*lift*t*(1-t)+dx*off];
+  }
+  for(let i=0;i<=32;i++)p.lineTo(...point(i/32,-1));
+  for(let i=32;i>=0;i--)p.lineTo(...point(i/32,1));
+  p.closePath();
+  shape(p,main,red,3);
+  for(let i=0;i<32;i++){
+    const k=i/16-1;
+    stripe.lineTo(...point(.49+.14*rand()+.08*sin(u*11),k*.83));
+    stripe.lineTo(...point(.73+.1*rand(),k*.83));
+    hatch.moveTo(...point(.22*rand(),k));
+    hatch.lineTo(...point(.36+.23*rand(),k));
+  }
+  for(let i=24;i<=32;i++)stripe.lineTo(...point(i/32,.83));
+  for(let i=32;i>=24;i--)stripe.lineTo(...point(i/32,-.83));
+  inside(p,()=>{
+    shape(stripe,blue,null);
+    line(hatch,'#ff9c4559',.72);
+  });
+  bead(x,y,row?12:10,yellow,red,3.6);
+}
+function crown(){
+  for(let j=0;j<2;j++){
+    const n=j?10:16;
+    for(let i=0;i<=n;i++)filament(2*i/n-1,j);
+  }
+  const cup=shape('M-210 -153 C-128 -89 -119 -210 -64 -160 Q0 -113 64 -160 C119 -210 128 -89 210 -153 C188 38 147 138 0 196 C-147 138 -188 38 -210 -153Z',jade);
+  inside(cup,()=>{
+    bloom(0,146,202,181,0,night,.2,6);
+    bloom(0,129,174,146,0,blue);
+  });
+  pair(()=>{
+    shape('M0 192 C37 78 46 -62 186 -98 C128 4 162 127 0 192Z',mint);
+    line('M7 185 Q78 139 145 -42',red,3);
+    shape('M0 190 Q104 137 135 62 Q213 44 232 -6 Q226 152 0 190Z',jade);
+    line('M14 184 Q156 157 213 41',lime);
+    for(let i=0;i<4;i++)bead(93+31*i,144-15*i-3.6*i*i,6,yellow);
+  });
+  const petal=shape('M0 194 Q-120 -25 0 -164 Q120 -25 0 194Z',jade);
+  inside(petal,()=>bloom(0,-105,62,146,0,lime,.26));
+  line('M0 173 L0 -74');
+  for(let j=-2;j<=2;j++)bead(j*21,-76+abs(j)*18,8,ink,red,2);
+}
+// Cuts along a curling leaf, measured normal to its midrib.
+function sawLeaf(){
+  function pt(t,k){
+    const x=429*t-34*sin(PI*t),y=-556*t-49*sin(PI*t);
+    const w=183*pow(Math.max(0,sin(PI*t)),.66)*k;
+    return [x+w*.77,y+w*.58];
+  }
+  const p=new Path2D();
+  for(let s of [-1,1]){
+    for(let i=0;i<11;i++){
+      const t=s===-1?i/11:1-i/11;
+      p.lineTo(...pt(t,s*1.03));
+      const notch=t-.045*s;
+      p.quadraticCurveTo(...pt(t-s*.016,s*.84),...pt(notch,s*.77));
+    }
+  }
+  p.closePath();
+  shape(p,blue);
+  inside(p,()=>{
+    bloom(143,-243,104,303,.58,night,.24,4);
+    for(let s of [-1,1]){
+      const veins=new Path2D();
+      for(let i=1;i<11;i++){
+        let t=i/11;
+        veins.moveTo(...pt(Math.max(0,t-.21),0));
+        veins.quadraticCurveTo(...pt(t-.045,.32*s),...pt(t,s));
+        for(let k=1;k<24;k++){
+          const h=t-k*.0031;
+          const dash=new Path2D();
+          dash.moveTo(...pt(h,s*(.69-rand()*.22)));
+          dash.lineTo(...pt(h+.05,s*1.1));
+          line(dash,'#86bbff6b',1.3);
+        }
+      }
+      line(veins,red,3.4);
+    }
+  });
+  const rib=new Path2D();
+  for(let i=0;i<=50;i++)rib.lineTo(...pt(i/50,0));
+  line(rib,red,6);
+}
+function flames(){
+  pair(()=>{
+    shape('M23 1657 C-217 1306 284 1330 210 917 L258 919 C342 1400 -147 1358 66 1656Z',jade);
+    line('M31 1628 C-132 1348 299 1352 235 947',lime);
+    local(45,1638,beat*.018,1,1,sawLeaf);
+    const skirt=shape('M0 1693 C186 1440 355 1564 482 1437 C480 1553 450 1610 412 1619 L479 1602 Q415 1730 328 1735 L363 1756 Q192 1821 0 1693Z',jade);
+    inside(skirt,()=>{
+      bloom(184,1738,308,113,-.35,mint,.25);
+      bloom(155,1701,231,74,-.3,night);
+    });
+    line('M3 1694 Q370 1674 477 1446 M246 1640 Q334 1627 438 1624 M146 1669 Q238 1710 319 1719 M210 1649 Q243 1597 293 1563');
+    local(235,807+beat*9,.016*pointerX,1,1,crown);
+  });
+  pod(1655,1.1);
+}
+
+function plume(){
+  const p=shape('M104 1149 C143 931 18 792 98 546 C148 407 63 304 203 92 C214 233 327 151 368 327 C380 384 443 424 477 351 C518 501 432 610 437 666 Q482 725 484 658 C555 951 264 1080 104 1149Z',main);
+  inside(p,()=>{
+    bloom(262,603,172,416,.13,accent,.19,6,.14);
+    bloom(268,608,139,339,.13,yellow,.17,6,.12);
+    bloom(252,621,69,222,.18,blue,.24,5,.11);
+    line('M103 1138 C146 718 370 596 202 98 M181 811 C278 686 399 787 440 643 M260 550 C277 439 411 499 385 355 M277 447 C239 359 174 410 129 281 M235 691 Q113 666 113 534',red,3);
+    for(let i=0;i<62;i++){
+      const a=2.4*i,r=Math.sqrt((i+.5)/62);
+      const x=258+142*r*cos(a)-56*r*sin(a),y=603+310*r*sin(a);
+      bead(x,y,5+rand()*6,r<.52?yellow:night);
+    }
+  });
+  line(p,red,4);
+  for(let [x,y] of [[203,92],[477,351],[484,658]])bead(x,y,12,red);
+}
+function scrollLeaf(){
+  const body=shape('M0 1748 C169 1630 59 1307 220 1191 C326 1115 445 1120 471 986 C534 1188 484 1289 384 1375 C332 1427 355 1493 284 1550 Q341 1546 379 1504 C373 1674 184 1770 0 1748Z',lime);
+  inside(body,()=>{
+    bloom(186,1488,205,372,.65,jade,.19,4);
+    bloom(155,1552,150,303,.63,blue,.2,4);
+    bloom(106,1626,89,264,.64,night,.16);
+    line('M10 1746 C313 1558 200 1361 383 1224 Q450 1162 470 1022 M280 1346 Q284 1259 340 1142 M242 1441 Q295 1371 414 1347 M134 1638 Q213 1594 313 1546',red,4);
+  });
+  const curl=shape('M0 1759 C231 1731 169 1484 390 1423 Q460 1406 472 1339 C565 1632 371 1876 0 1759Z',jade);
+  inside(curl,()=>{
+    bloom(319,1583,98,261,.87,mint,.19);
+    bloom(209,1665,66,222,.93,lime,.19);
+    line('M17 1754 C261 1732 414 1649 464 1388 M196 1716 Q312 1743 399 1713 M293 1666 Q389 1674 464 1597 M357 1606 Q389 1600 456 1533');
+  });
+  shape('M0 1759 C189 1763 247 1557 354 1510 Q245 1713 0 1759Z',ink);
+}
+function sepals(){
+  pair(()=>{
+    local(0,1149,.022*beat+.036*pointerX,1,1,()=>local(0,-1149,0,1,1,plume));
+    shape('M0 1792 C-107 1489 232 1399 157 1062 L2 1115 C128 1335 -172 1454 0 1792Z',mint);
+    line('M0 1756 C-97 1502 142 1389 123 1156');
+    local(0,1750,.02*beat,1,1,()=>local(0,-1750,0,1,1,scrollLeaf));
+  });
+  const spade=shape('M0 403 C26 674 247 751 203 978 Q176 1125 0 1323 Q-176 1125 -203 978 C-247 751 -26 674 0 403Z',ink);
+  lattice(spade,392,1340,35);
+  pair(()=>{
+    const lapel=shape('M0 1297 C209 1170 139 956 367 944 C247 1037 442 1169 0 1426Z',lime);
+    inside(lapel,()=>{
+      bloom(136,1320,118,287,.65,jade,.19,5);
+      bloom(59,1373,104,239,.66,blue,.19);
+    });
+    line('M0 1386 Q183 1230 253 1108 Q289 1019 342 963 M39 1344 Q116 1217 138 1175 M149 1231 Q223 1199 265 1169');
+  });
+  pod(1709,.78);
+}
+
+function bell(){
+  const frill=shape('M-211 544 C-225 659 -148 613 -148 712 C-149 776 -72 720 -53 805 Q0 891 53 805 C72 720 149 776 148 712 C148 613 225 659 211 544 Q0 281 -211 544Z',lime);
+  inside(frill,()=>{
+    bloom(0,567,180,185,0,mint,.27,6,.12);
+    bloom(0,547,150,156,0,jade,.24,6);
+    bloom(0,519,129,134,0,blue,.28,6);
+  });
+  pair(()=>{
+    line('M0 536 Q27 670 92 677 M0 544 Q34 697 57 736',red,7);
+    bead(92,677,12,yellow,red);
+    bead(57,736,12,yellow,red);
+  });
+  line('M0 524 Q-9 695 0 796',red,8);
+  oval(0,787,13,22,yellow,red);
+  const skirt=shape('M0 -28 C135 79 68 449 211 544 Q193 612 122 578 C68 552 60 653 0 599 C-60 653 -68 552 -122 578 Q-193 612 -211 544 C-68 449 -135 79 0 -28Z',main);
+  inside(skirt,()=>{
+    bloom(0,0,120,229,0,'#f26a18',.31,6);
+    bloom(0,-16,90,170,0,red,.32,6);
+    pair(()=>{
+      line('M21 43 C69 211 14 427 129 582 M12 54 C19 296 -17 498 0 599',red,3.2);
+      for(let i=0;i<39;i++){
+        const u=rand(),v=rand();
+        const y=579-275*u*u, x=(165-86*u)*v+7;
+        bead(x,y,3+rand()*5.2,red);
+      }
+    });
+  });
+  pair(()=>{
+    shape('M0 -59 Q102 -24 112 133 Q75 66 45 65 L51 123 Q8 71 0 -59Z',mint);
+    line('M4 -37 Q25 21 73 51');
+  });
+  shape('M0 -58 Q67 45 0 150 Q-67 45 0 -58Z',jade);
+  line('M0 -36 V101');
+}
+function thornArch(){
+  // The upper half of an arch carries a row of hooked, tapering spines.
+  const arc=(t,r=0)=>[242+(183+r)*cos(t),650-(374+r)*sin(t)];
+  const ridge=new Path2D();
+  for(let i=0;i<=90;i++)ridge.lineTo(...arc(i*PI/90,39*Math.min(1,i/5,(90-i)/5)));
+  for(let i=90;i>=0;i--)ridge.lineTo(...arc(i*PI/90,-36*Math.min(1,i/5,(90-i)/5)));
+  ridge.closePath();
+  shape(ridge,ink);
+  for(let i=0;i<19;i++){
+    const a=(i+.03)*PI/19,b=(i+1.04)*PI/19;
+    const h=(40+(30+65*sin(a)+15*sin(5*a+clock*PI)+13*pointerY)*Math.min(1,1.8*sin(a+.03)))*Math.min(1,(i+1)/2,(19-i)/2);
+    const p=new Path2D();
+    p.moveTo(...arc(a,36*Math.min(1,i,(19-i))));
+    p.quadraticCurveTo(...arc(a+.095,h*.67),...arc(a-.01,h));
+    p.quadraticCurveTo(...arc(b,h*.8),...arc(b,36*Math.min(1,18-i)));
+    shape(p,ink,red,3.1);
+  }
+  inside(ridge,()=>{
+    for(const [height,col] of [[38,accent],[8,jade]]){
+      const brush=new Path2D();
+      for(let i=0;i<=790;i++){
+        const t=i*PI/790;
+        brush.lineTo(...arc(t,height-rand()*29*stretch));
+        brush.lineTo(...arc(t,height-40));
+      }
+      for(let i=90;i>=0;i--)brush.lineTo(...arc(i*PI/90,-30));
+      shape(brush,col,null);
+    }
+  });
+  const stem='M-101 1731 C492 1489 446 1015 425 650 C414 194 109 181 59 650 Q54 727 203 633';
+  line(stem,red,42);line(stem,mint,34);
+  line('M-101 1731 C418 1519 447 1131 431 820',blue,30);
+  line(stem,jade,3);
+  for(let i=1;i<13;i++){
+    bead(...arc(i*PI/13,-14),6,yellow,red,2);
+  }
+}
+function bells(){
+  pair(()=>{
+    thornArch();
+    const crossing='M-175 1680 C350 1410 -361 983 204 624';
+    line(crossing,red,37);line(crossing,blue,30);
+    line(crossing,mint,3);
+  });
+  pair(()=>{
+    local(225,625,-.016+.035*beat+.044*pointerX,.91,1,bell);
+    bead(225,582,21,red);
+    const wing=shape('M0 1772 C105 1504 325 1636 483 1253 Q480 1447 392 1533 L445 1508 Q404 1645 253 1682 Q305 1687 373 1666 Q246 1817 0 1772Z',ink);
+    inside(wing,()=>{
+      bloom(284,1554,63,304,.77,accent,.26);
+      bloom(347,1494,44,242,.7,blue,.26);
+    });
+    line('M0 1765 Q389 1597 462 1355 M86 1724 Q220 1689 284 1683');
+  });
+  shape('M0 1845 C-199 1817 -125 1718 -315 1610 Q-149 1599 -91 1663 Q-97 1577 0 1499 Q97 1577 91 1663 Q149 1599 315 1610 C125 1718 199 1817 0 1845Z',ink);
+  pair(()=>{
+    line('M0 1840 Q71 1681 274 1624 M0 1839 Q109 1719 0 1504');
+    for(let i=0;i<5;i++)bead(24*sin(i*.7)+7,1610+i*35,8,gilt);
+  });
+}
+
+// Fixed paper tooth. The same pores catch ink as each plate moves across them.
+let grain,offset;
+function size(){
+  const ratio=Math.min(devicePixelRatio,2,2048/Math.max(innerWidth,innerHeight));
+  const w=canvas.width=Math.round(innerWidth*ratio),h=canvas.height=Math.round(innerHeight*ratio);
+  seed=167;
+  grain=new Int8Array(w*h);offset=new Int32Array(w*h);
+  for(let i=0;i<w*h;i++){
+    grain[i]=(rand()+rand()-1)*23+(rand()<.029?rand()*47:0);
+    offset[i]=4*(Math.round((rand()-.5)*2.1)+w*Math.round((rand()-.5)*2.1));
+  }
+  for(let j=0;j<w*h/325;j++){
+    const x=rand()*w,y=rand()*h,n=3+rand()*29;
+    const a=sin(y/128+x/182)*1.36+.38*rand();
+    for(let i=0;i<n;i++){
+      const k=Math.floor(y+i*sin(a))*w+Math.floor(x+i*cos(a));
+      grain[k]+=rand()*34;
+    }
+  }
+  render();
+}
+function impress(){
+  const w=canvas.width,h=canvas.height;
+  const img=ctx.getImageData(0,0,w,h),data=img.data;
+  for(let i=w+1;i<w*(h-1)-1;i++){
+    const k=i*4,j=k+offset[i];
+    const g=grain[i]*(data[k]===236 && data[k+1]===233 ? .42 : 1);
+    for(let c=k;c<k+3;c++)data[c]=data[c]*.66+data[j+c-k]*.34+g;
+  }
+  ctx.putImageData(img,0,0);
+}
+function plate(id){
+  seed=701+id;
+  [main,blue,jade,mint,yellow,night,lime,accent]=inks[(id+palette)%3];
+  ctx.fillStyle=paper;
+  ctx.fillRect(-540,0,1080,1920);
+  [flames,sepals,bells][id]();
+}
+function render(){
+  const w=canvas.width,h=canvas.height,s=Math.min(w/1080,h/1920);
+  ctx.fillStyle=paper;ctx.fillRect(0,0,w,h);
+  ctx.save();ctx.setTransform(s,0,0,s,w/2,(h-1920*s)/2);
+  ctx.lineJoin='round';ctx.lineCap='round';
+  const t=clock%12,id=Math.floor(t/4);
+  beat=sin(PI*t-PI),stretch=1+pointerY*.24+beat*.13;
+  plate(id);
+  // A toothed, expanding lozenge reveals the next plate without mixing inks.
+  if(t%4>3.43){
+    const progress=(t%4-3.43)/.57;
+    const reach=1660*(.5-.5*cos(progress*PI));
+    const cut=new Path2D();
+    for(let i=0;i<=540;i++){
+      const x=i*2-540;
+      cut.lineTo(x,960-Math.max(0,reach-abs(x)*1.16-rand()*24));
+    }
+    for(let i=540;i>=0;i--){
+      const x=i*2-540;
+      cut.lineTo(x,960+Math.max(0,reach-abs(x)*1.16-rand()*24));
+    }
+    inside(cut,()=>plate((id+1)%3));
+  }
+  ctx.restore();impress();
+}
+const target=parseFloat(new URLSearchParams(location.search).get('t'));
+const frozen=Number.isFinite(target)&&target>=0;
+const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
+clock=frozen?target:reduced?1.5:0;
+size();
+addEventListener('resize',size);
+function change(){palette=(palette+1)%3;render()}
+canvas.addEventListener('click',change);
+addEventListener('keydown',e=>{
+  if(e.code==='Space'){e.preventDefault();if(!e.repeat)change()}
+});
+canvas.addEventListener('pointermove',e=>{
+  pointerX=2*e.clientX/innerWidth-1;
+  pointerY=1-2*e.clientY/innerHeight;
+  if(frozen||reduced)render();
+});
+if(!frozen&&!reduced){
+  const origin=performance.now();
+  function tick(now){
+    if(now-origin>=clock*1000+32){clock=(now-origin)/1000;render()}
+    requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+}
+</script>
+</html>
