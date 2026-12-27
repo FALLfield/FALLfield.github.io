@@ -3,7 +3,7 @@
    Pointer sweeps part the mist organically via a zero-lag velocity trail. */
 (function () {
   var defaults = { u_mat: 4, u_lev: 5, u_scale: 1, u_speed: 1, u_from: 1, u_wipe: 1 };
-  var TRAIL_N = 18;
+  var TRAIL_N = 16;
   var TRAIL_LIFE = 1.85;
   var noiseHash = `
 float hash21(vec2 p) {
@@ -150,11 +150,9 @@ void mistTrail(vec2 paper, vec2 resCss, out float partAmt, out float pileAmt, ou
   float thickness = 0.98 + nA * 0.5 - nB * 0.26 + nC * 0.16;
   float tufts = smoothstep(0.14, 0.83, vnoise2(paper * 0.021 + warp * 2.1
                          + vec2(nB, nC) * 0.75 - tFlow * 1.3));
-  // Find the closest live chord first. Evaluate the detailed cross section
-  // just once, even where eighteen overlapping segments cover a fragment.
-  float best = 10.24;
-  vec2 offset = vec2(0.0), dir = vec2(0.0);
-  float envelope = 0.0;
+  float curl = nB * 0.64 + nC * 0.36;
+  // Blend every overlapping stroke. Switching to a single nearest segment
+  // would create a hard seam between fresh and older, wider gusts.
   for (int i = 0; i < ${TRAIL_N}; i++) {
     vec4 meta = u_trailMeta[i];
     float age = meta.x;
@@ -168,27 +166,29 @@ void mistTrail(vec2 paper, vec2 resCss, out float partAmt, out float pileAmt, ou
     float h = clamp(dot(ap, ab) / len2, 0.0, 1.0);
     vec2 rel = ap - ab * h;
     float width = meta.w * (1.0 + 1.15 * sqrt(age));
-    float norm2 = dot(rel, rel) / (width * width);
-    float score = norm2 + 0.35 * age;
-    if (score < best) {
-      best = score;
-      offset = (rel + ragWarp * (0.78 + 0.55 * age)) / width;
-      dir = ab * inversesqrt(len2);
-      envelope = str * (1.0 - smoothstep(0.0, 1.0, age)) * (1.0 - 0.28 * age);
-    }
+    float rUnwarped = length(rel) / width;
+    if (rUnwarped >= 3.2) continue;
+    // Fade to zero with zero slope before either cull, even where turbulence
+    // pulls a dense patch of mist back across the unwarped boundary.
+    float outerWin = 1.0 - smoothstep(1.35, 3.05, rUnwarped);
+    float env = str * (1.0 - smoothstep(0.0, 1.0, age)) * (1.0 - 0.28 * age);
+    vec2 dir = ab * inversesqrt(len2);
+    vec2 nrm = vec2(-dir.y, dir.x);
+    // Ease the tangent residual into each end of the projected segment.
+    float end = dot(rel, dir);
+    rel -= dir * end * (1.0 - smoothstep(0.0, width * 0.20, abs(end)));
+    vec2 warped = (rel + ragWarp * (0.68 + 0.48 * age)) / (width * thickness)
+                + nrm * edgeJit * 0.55;
+    float side = dot(warped, nrm);
+    float lateral = side / (0.42 + abs(side));
+    float flankOff = (sqrt(side * side + 0.004) - 0.88 - 0.28 * edgeJit) / 0.48;
+    float segPart = exp(-dot(warped, warped) / 1.25) * outerWin * env;
+    float segPile = exp(-flankOff * flankOff) * outerWin * env * (0.20 + 0.80 * tufts);
+    partAmt = 1.0 - (1.0 - partAmt) * (1.0 - segPart * 0.72);
+    pileAmt = 1.0 - (1.0 - pileAmt) * (1.0 - segPile * 0.58);
+    pushVec += (nrm * lateral * 1.32 + dir * (0.28 + curl * 0.62)) * (0.43 * segPart);
   }
-  if (envelope <= 0.0) return;
-  vec2 nrm = vec2(-dir.y, dir.x);
-  vec2 warped = (offset + nrm * edgeJit * 0.68) / thickness;
-  float r2 = dot(warped, warped);
-  float bound = 1.0 - smoothstep(1.45, 2.75, sqrt(r2));
-  float side = dot(warped, nrm);
-  float lateral = side / (0.42 + abs(side));
-  float curl = nB * 0.64 + nC * 0.36;
-  partAmt = exp(-r2 / 1.16) * envelope * bound;
-  pushVec = (nrm * lateral * 1.32 + dir * (0.28 + curl * 0.62)) * partAmt;
-  float flankOff = (abs(side) - 0.88 - 0.28 * edgeJit) / 0.48;
-  pileAmt = exp(-flankOff * flankOff) * envelope * bound * (0.18 + 0.82 * tufts);
+  pushVec /= 1.0 + 0.65 * length(pushVec);
 }
 void main() {
   vec2 uv = gl_FragCoord.xy / u_res;
@@ -212,12 +212,12 @@ void main() {
   if (partAmt > 0.0) {
     vec2 flow = vec2(0.063, -0.047) * u_time * u_speed + v_warp.xy;
     vec2 coarse = paper * 0.0085 + flow;
-    vec2 fine = paper * 0.020 - flow * 0.8;
-    advectedMist = 0.64 * (vnoise2(coarse - pushVec * 1.8) - vnoise2(coarse))
-                 + 0.36 * (vnoise2(fine - pushVec * 2.6) - vnoise2(fine));
+    vec2 fine = paper * 0.017 - flow * 0.8;
+    advectedMist = 0.64 * (vnoise2(coarse - pushVec * 1.20) - vnoise2(coarse))
+                 + 0.36 * (vnoise2(fine - pushVec * 1.45) - vnoise2(fine));
   }
-  float fieldShift = -partAmt * mix(0.11, 0.09, dark) + advectedMist * 0.16
-                   + pileAmt * mix(0.15, 0.22, dark);
+  float fieldShift = -partAmt * mix(0.123, 0.078, dark) + advectedMist * 0.10
+                   + pileAmt * mix(0.134, 0.163, dark);
   float washX = clamp(washField + fieldShift, 0.0, 1.0);
 
   // Broad ink banks surround a softer wash, with a second deposit along their flanks.
@@ -225,10 +225,12 @@ void main() {
   float rim = 1.0 - smoothstep(0.012, 0.105, abs(washX - 0.55));
   float field = 0.05 + bank * 0.77 + rim * 0.21 + v_wash.w * 0.13;
 
-  // Screen-space engraving cuts bend organically with the parted vapor wake.
-  float strokeA = (paper.x + 0.32 * paper.y) / strokePitch.x + 2.6 * washX - pushVec.x * 1.9;
+  // Anchor the fine engraving to the undisturbed wash. A smaller deflection
+  // lets a broad gust part the cloud without drawing a hard line at its rim.
+  float strokeA = (paper.x + 0.32 * paper.y) / strokePitch.x + 2.6 * washField
+                + 0.40 * fieldShift - pushVec.x * 0.55;
   float curve = 0.85 + 0.42 * uv.x;
-  float strokeB = (uv.y - 0.70) * resCss.y * curve / strokePitch.y + pushVec.y * 1.5;
+  float strokeB = (uv.y - 0.70) * resCss.y * curve / strokePitch.y + pushVec.y * 0.80;
   float cutA = engraving(strokeA, 1.0 / (strokePitch.x * u_dpr));
   float slopeB = 0.42 * (uv.y - 0.70) * u_res.y / u_res.x;
   float cutB = engraving(strokeB, max(curve, abs(slopeB)) / (strokePitch.y * u_dpr));
@@ -243,7 +245,7 @@ void main() {
   tone += grainMask * (mix(grain, printLevel, 0.09) - field);
 
   // Subtle same-ramp atmospheric clearing inside the parted wake + wispy flank buildup.
-  tone += -partAmt * mix(0.065, 0.035, dark) + pileAmt * mix(0.08, 0.13, dark);
+  tone += -partAmt * mix(0.088, 0.035, dark) + pileAmt * mix(0.112, 0.105, dark);
   if (partAmt > 0.0) {
     // A soft lower envelope preserves the print through thin, dark strata.
     float floorTone = mix(0.11, 0.255, dark) + washField * 0.065
@@ -384,7 +386,7 @@ void main() {
     return root.getAttribute("data-motion") !== "off" && !reduced.matches;
   }
   function isOccludedTarget(target) {
-    return !!(target && target.closest && target.closest(".hero, .hero-ascii, .term-bar, .term-out, .hud, .rotary, dialog"));
+    return !!(target && target.closest && target.closest(".hero-ascii, .term-bar, .term-out, .hud, .rotary, dialog"));
   }
   function pushSegmentUv(x0, y0, x1, y1, strength, widthPx) {
     activeSlot = -1;
@@ -441,8 +443,8 @@ void main() {
     for (var i = 0; i < trailMetaBuf.length; i += 4) {
       var age = trailMetaBuf[i];
       if (age >= 1 || trailMetaBuf[i + 1] <= 0.005) continue;
-      // Match the fragment cutoff in CSS pixels, plus one for rounding.
-      var pad = trailMetaBuf[i + 3] * (1 + 1.15 * Math.sqrt(age)) * 3.2 + 1;
+      // Enclose both the 3.05-wide feather and the 3.2 fragment cutoff.
+      var pad = trailMetaBuf[i + 3] * (1 + 1.15 * Math.sqrt(age)) * 3.35 + 2;
       var ax = trailPosBuf[i] * w, ay = trailPosBuf[i + 1] * h;
       var bx = trailPosBuf[i + 2] * w, by = trailPosBuf[i + 3] * h;
       left = Math.min(left, ax - pad, bx - pad);
