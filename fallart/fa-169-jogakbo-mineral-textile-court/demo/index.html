@@ -319,6 +319,7 @@ function drawCourt(ctx,t,light,wide){
 }
 
 function render(t){
+  if(!ready)return;
   time=t;
   const w=canvas.width,h=canvas.height;
   const phase=t*tau/12;
@@ -356,14 +357,29 @@ function render(t){
   }
 }
 
+let ready=false,rafStarted=false;
 function resize(){
-  const ratio=min(devicePixelRatio||1,sqrt((still?2073600:1105920)/(innerWidth*innerHeight)));
-  canvas.width=max(1,Math.round(innerWidth*ratio));
-  canvas.height=max(1,Math.round(innerHeight*ratio));
+  const width=canvas.clientWidth||innerWidth,height=canvas.clientHeight||innerHeight;
+  if(!Number.isFinite(width)||!Number.isFinite(height)||width<=0||height<=0){
+    ready=false;
+    return;
+  }
+  const ratio=min(devicePixelRatio||1,sqrt((still?2073600:1105920)/(width*height)));
+  const w=Math.round(width*ratio),h=Math.round(height*ratio);
+  if(!(w>0&&h>0)){ready=false;return}
+  if(ready&&canvas.width===w&&canvas.height===h)return;
+  canvas.width=w;canvas.height=h;
+  ready=true;
+  if(!court){build();colour();court=paving()}
   render(time);
+  if(!still&&!rafStarted){
+    rafStarted=true;
+    requestAnimationFrame(frame);
+  }
 }
-function change(){paletteIndex=(paletteIndex+1)%palette.length;colour();render(time)}
+function change(){if(!ready)return;paletteIndex=(paletteIndex+1)%palette.length;colour();render(time)}
 canvas.addEventListener('pointermove',event=>{
+  if(!ready)return;
   px=event.clientX/innerWidth*2-1;py=event.clientY/innerHeight*2-1;
   if(still)render(time);
 });
@@ -371,26 +387,20 @@ canvas.addEventListener('click',change);
 addEventListener('keydown',event=>{
   if(event.code==='Space'&&!event.repeat){event.preventDefault();change()}
 });
-addEventListener('resize',resize);
 const target=parseFloat(new URLSearchParams(location.search).get('t'));
 const seeking=Number.isFinite(target)&&target>=0;
 const still=seeking||matchMedia('(prefers-reduced-motion: reduce)').matches;
-build();colour();court=paving();
 let start;
 function frame(now){
-  // The supplied clocks advance in fixed steps. Paint a seek only at the exact target.
-  if(still && now<(seeking?target:1.5)*1000){
-    requestAnimationFrame(frame);
-    return;
-  }
-  if(start===undefined)start=still?0:now;
+  if(start===undefined)start=now;
   const next=((now-start)/1000)%12;
   if(next!==time)render(next);
   requestAnimationFrame(frame);
 }
 time=still?(seeking?target%12:1.5):0;
+window.addEventListener('resize',resize);
+if(typeof ResizeObserver==='function')new ResizeObserver(resize).observe(canvas);
 resize();
-requestAnimationFrame(frame);
 </script>
 </body>
 </html>
