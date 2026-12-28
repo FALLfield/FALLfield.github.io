@@ -103,7 +103,7 @@ function paper(){
   }
   return g.canvas;
 }
-const stock=paper();
+let stock;
 
 // Cut back each corner twice, keeping the small flats between successive scissor cuts.
 function scallop(g,ink,pts){
@@ -340,6 +340,7 @@ function inkPlates(){
 }
 const scenes=[grid,arch,crossing];
 function draw(now){
+  if(!ready)return;
   time=now;
   const t=now%12,scene=floor(t/4),phase=t%4;
   scenes[scene](t);
@@ -355,17 +356,33 @@ function draw(now){
   }
   ctx.drawImage(stock,0,0,540,960);
 }
+let ready=false,rafStarted=false;
 function resize(){
-  const wide=innerWidth>innerHeight;
-  const ratio=min(2,devicePixelRatio||1,2400/max(innerWidth,innerHeight));
-  canvas.width=Math.round(innerWidth*ratio);canvas.height=Math.round(innerHeight*ratio);
+  const cssW=canvas.clientWidth||document.documentElement.clientWidth||window.innerWidth;
+  const cssH=canvas.clientHeight||document.documentElement.clientHeight||window.innerHeight;
+  if(!Number.isFinite(cssW)||!Number.isFinite(cssH)||cssW<=0||cssH<=0){ready=false;return}
+  const ratio=min(2,devicePixelRatio||1,2400/max(cssW,cssH));
+  const width=Math.round(cssW*ratio),height=Math.round(cssH*ratio);
+  if(!(width>0&&height>0)){ready=false;return}
+  if(ready&&canvas.width===width&&canvas.height===height)return;
+  if(canvas.width!==width)canvas.width=width;
+  if(canvas.height!==height)canvas.height=height;
+  if(!stock){stock=paper();inkPlates()}
+  const wide=cssW>cssH;
+  ctx.resetTransform();
   if(wide){ctx.translate(0,canvas.height);ctx.rotate(-PI/2)}
   ctx.scale((wide?canvas.height:canvas.width)/540,(wide?canvas.width:canvas.height)/960);
-  draw(time);
+  ready=true;draw(time);
+  if(!seek&&!reduced&&!rafStarted){
+    rafStarted=true;
+    const start=performance.now();
+    function tick(now){draw(max(0,now-start)/1000);requestAnimationFrame(tick)}
+    requestAnimationFrame(tick);
+  }
 }
-function nextPalette(){palette=(palette+1)%inks.length;inkPlates();draw(time)}
-window.addEventListener('resize',resize);
+function nextPalette(){if(!ready)return;palette=(palette+1)%inks.length;inkPlates();draw(time)}
 window.addEventListener('pointermove',e=>{
+  if(!ready)return;
   const x=e.clientX/innerWidth*2-1,y=e.clientY/innerHeight*2-1;
   mouseX=innerWidth>innerHeight?-y:x;mouseY=innerWidth>innerHeight?x:y;
   draw(time);
@@ -378,12 +395,13 @@ const sample=parseFloat(new URLSearchParams(location.search).get('t'));
 const seek=Number.isFinite(sample)&&sample>=0;
 const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
 time=seek?sample:reduced?1.5:0;
-inkPlates();resize();
-if(!seek&&!reduced){
-  const start=performance.now();
-  function tick(now){draw(max(0,now-start)/1000);requestAnimationFrame(tick)}
-  requestAnimationFrame(tick);
+window.addEventListener('resize',resize);
+if(typeof ResizeObserver==='function'){
+  const observer=new ResizeObserver(resize);
+  observer.observe(canvas);
+  observer.observe(document.documentElement);
 }
+resize();
 </script>
 </body>
 </html>

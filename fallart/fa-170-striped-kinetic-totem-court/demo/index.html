@@ -55,7 +55,7 @@ function grit(){
   g.putImageData(d,0,0);
   return c.createPattern(tile,'repeat');
 }
-const grain=grit();
+let grain;
 function texture(alpha){
   c.save();c.globalAlpha=alpha;rect(grain,440-w/2,860-h/2,w+200,h+200);c.restore();
 }
@@ -365,6 +365,7 @@ function scene(index,t){
   scenes[index](t);c.restore();
 }
 function render(now){
+  if(!ready)return;
   time=now;
   [R,B,Y,G,stone,sky]=paints[palette];
   const t=now%12,i=floor(t/4),p=t%4;
@@ -383,35 +384,51 @@ function render(now){
 const target=parseFloat(new URLSearchParams(location.search).get('t'));
 const frozen=Number.isFinite(target)&&target>=0||matchMedia('(prefers-reduced-motion: reduce)').matches;
 time=Number.isFinite(target)&&target>=0?target:frozen?1.5:0;
+let ready=false,rafStarted=false;
 function resize(){
-  const ratio=min(2,devicePixelRatio||1,2400/max(innerWidth,innerHeight));
-  canvas.width=Math.round(innerWidth*ratio);canvas.height=Math.round(innerHeight*ratio);
+  const cssW=canvas.clientWidth||document.documentElement.clientWidth||window.innerWidth;
+  const cssH=canvas.clientHeight||document.documentElement.clientHeight||window.innerHeight;
+  if(!Number.isFinite(cssW)||!Number.isFinite(cssH)||cssW<=0||cssH<=0){ready=false;return}
+  const ratio=min(2,devicePixelRatio||1,2400/max(cssW,cssH));
+  const width=Math.round(cssW*ratio),height=Math.round(cssH*ratio);
+  if(!(width>0&&height>0)){ready=false;return}
+  if(ready&&canvas.width===width&&canvas.height===height)return;
+  if(canvas.width!==width)canvas.width=width;
+  if(canvas.height!==height)canvas.height=height;
+  grain??=grit();
   scale=min(canvas.width/1080,canvas.height/1920);
   w=canvas.width/scale;h=canvas.height/scale;
-  render(time);
+  ready=true;render(time);
+  if(!frozen&&!rafStarted){
+    rafStarted=true;
+    const start=performance.now();
+    function tick(now){
+      const elapsed=(now-start)/1000,dt=min(.1,max(0,elapsed-time));
+      const f=1-Math.exp(-dt*8);
+      px+=(tx-px)*f;py+=(ty-py)*f;
+      spin+=dt*(px*.42-py*.52);
+      render(max(0,elapsed));requestAnimationFrame(tick);
+    }
+    requestAnimationFrame(tick);
+  }
 }
 function recolor(){palette=(palette+1)%paints.length;render(time)}
-window.addEventListener('resize',resize);
 canvas.addEventListener('click',recolor);
 window.addEventListener('keydown',e=>{
   if(e.code==='Space'){e.preventDefault();if(!e.repeat)recolor()}
 });
 canvas.addEventListener('pointermove',e=>{
+  if(!ready)return;
   tx=e.clientX/innerWidth*2-1;ty=e.clientY/innerHeight*2-1;
 });
 canvas.addEventListener('pointerleave',()=>{tx=ty=0});
-resize();
-if(!frozen){
-  const start=performance.now();
-  function tick(now){
-    const elapsed=(now-start)/1000,dt=min(.1,max(0,elapsed-time));
-    const f=1-Math.exp(-dt*8);
-    px+=(tx-px)*f;py+=(ty-py)*f;
-    spin+=dt*(px*.42-py*.52);
-    render(max(0,elapsed));requestAnimationFrame(tick);
-  }
-  requestAnimationFrame(tick);
+window.addEventListener('resize',resize);
+if(typeof ResizeObserver==='function'){
+  const observer=new ResizeObserver(resize);
+  observer.observe(canvas);
+  observer.observe(document.documentElement);
 }
+resize();
 </script>
 </body>
 </html>
