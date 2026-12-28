@@ -1,0 +1,569 @@
+<!doctype html>
+<html lang="zh-CN" data-reduced-motion-t="1.5">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>三色纸城 · 肌理卡纸与白边折构</title>
+<style>
+html,body,canvas{display:block;width:100%;height:100%;margin:0;overflow:hidden;background:#e4e5e8}
+canvas{touch-action:none}
+</style>
+<script src="seek.js"></script>
+<script src="motion.js"></script>
+</head>
+<body>
+<canvas aria-label="弧顶观星厅、交叉尖顶钟塔和九座纸楼。移动指针调整视角与光影，点击或按空格切换三色纸。"></canvas>
+<script>
+'use strict';
+const canvas=document.querySelector('canvas'),ctx=canvas.getContext('2d',{alpha:false});
+const {PI,sin,cos,hypot,floor,ceil,min,max,abs}=Math;
+const ease=t=>(t=max(0,min(1,t)),t*t*(3-2*t));
+const palettes=[
+  [[10,103,195],[220,62,33],[251,179,100]],
+  [[69,139,175],[255,208,56],[209,58,38]],
+  [[34,142,115],[174,43,64],[104,132,151]]
+];
+const ink=[26,30,38],core=[255,251,233],inside=[214,195,164];
+let W,H,frame,depth,owner,scale,ox,oy,ca,sa,ce,se,sunX,sunY;
+let palette=0,mx=0,my=0,time=0;
+let faces,cuts,unit=1,shift=[0,0,0],rise=1;
+const mapSize=1536,shadow=new Float32Array(mapSize*mapSize);
+let mapScale,mapX,mapY;
+
+// Periodic pigment pools and cotton fibres. Sample in model space so each sheet
+// keeps its mottling as the eye moves. The finest grain survives foreshortening.
+const wash=new Float32Array(512*512),tooth=new Float32Array(wash.length);
+function cotton(){
+  let seed=74231;
+  function rand(){return (seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296}
+  for(const [step,gain] of [[128,17],[64,20],[32,18],[16,26],[8,32],[4,39],[2,38]]){
+    const n=512/step,lattice=Float32Array.from({length:n*n},()=>rand()-.5);
+    for(let y=0,p=0;y<512;y++){
+      const row=floor(y/step)*n,next=(row+n)%lattice.length,v=ease(y%step/step);
+      for(let x=0;x<512;x++,p++){
+        const a=floor(x/step),b=(a+1)%n,u=ease(x%step/step);
+        wash[p]+=gain*((lattice[row+a]*(1-u)+lattice[row+b]*u)*(1-v)
+                      +(lattice[next+a]*(1-u)+lattice[next+b]*u)*v);
+      }
+    }
+  }
+  for(let i=0;i<wash.length;i++){
+    tooth[i]=(rand()+rand()+rand()-1.5)*26;
+    wash[i]+=max(0,wash[i]-20)*.56+(rand()+rand()-1)*38;
+  }
+  for(let i=0;i<18000;i++){
+    const x=rand()*512,y=rand()*512,a=rand()*PI,len=1+rand()**3*7,dye=(rand()-.35)*56;
+    for(let j=0;j<len;j++)wash[(floor(x+j*cos(a))&511)+512*(floor(y+j*sin(a))&511)]+=dye;
+  }
+}
+cotton();
+
+// Convex sheets are drawn from the eye and from the light. Both passes use
+// the same edge intersections and an affine depth increment along each span.
+function scan(points,buffer,size,height,id){
+  let lo=height,hi=0;
+  for(const p of points){lo=min(lo,p[1]);hi=max(hi,p[1])}
+  for(let y=max(0,ceil(lo));y<min(height,hi);y++){
+    let left=Infinity,right=-Infinity,near=0,far=0;
+    let a=points[points.length-1];
+    for(let k=0;k<points.length;k++){
+      const b=points[k];
+      if((a[1]>y)!==(b[1]>y)){
+        const f=(y-a[1])/(b[1]-a[1]),x=a[0]+(b[0]-a[0])*f,z=a[2]+(b[2]-a[2])*f;
+        if(x<left){left=x;near=z}
+        if(x>right){right=x;far=z}
+      }
+      a=b;
+    }
+    if(right<=left)continue;
+    const step=(far-near)/(right-left),start=max(0,ceil(left)),stop=min(size,ceil(right));
+    let z=near+(start-left)*step;
+    for(let i=y*size+start,end=y*size+stop;i<end;i++,z+=step){
+      if(z>buffer[i]){buffer[i]=z;if(id)owner[i]=id}
+    }
+  }
+}
+function project([x,y,z]){
+  const back=sa*x+ca*y;
+  return [ox+scale*(ca*x-sa*y),oy-scale*(back*se+z*ce),z*se-back*ce];
+}
+function world([x,y,z]){
+  return [shift[0]+x*unit,shift[1]+y*unit,shift[2]+z*unit*rise];
+}
+function cut(points,width=2){
+  const p=points.map(world).map(project);
+  for(let j=1;j<p.length;j++)cuts.push([p[j-1],p[j],width*scale*Math.sqrt(unit)]);
+}
+function paper(color,vertices,edge=0){
+  const pts=vertices.map(world),view=pts.map(project);
+  const [a,b,c]=pts;
+  const u=b[0]-a[0],v=b[1]-a[1],w=b[2]-a[2],r=c[0]-a[0],s=c[1]-a[1],t=c[2]-a[2];
+  let nx=v*t-w*s,ny=w*r-u*t,nz=u*s-v*r;
+  const length=hypot(nx,ny,nz);
+  if(length<.0001)return;
+  const sign=(nz*se-ce*(nx*sa+ny*ca)>0?1:-1)/length;
+  nx*=sign;ny*=sign;nz*=sign;
+  const light=max(0,(sunX*nx+sunY*ny+nz)/hypot(1,sunX,sunY));
+  const ambient=.56+.097*nz,lit=ambient+.47*Math.sqrt(light);
+  const axis=abs(nz)>.78?2:abs(nx)>abs(ny)?0:1;
+  const id=faces.length;
+  faces.push({color,ambient,lit,axis,x:shift[0],y:shift[1],z:shift[2],rise,bias:min(16,1.35/max(.07,light))});
+  scan(view,depth,W,H,id);
+  scan(pts.map(([x,y,z])=>[mapX+(x-sunX*z)*mapScale,mapY+(y-sunY*z)*mapScale,z]),
+       shadow,mapSize,mapSize,0);
+  if(edge)for(let i=0;i<view.length;i++)cuts.push([view[i],view[(i+1)%view.length],edge*scale*Math.sqrt(unit)]);
+}
+
+// A cut has a finite thickness and a depth test. Concealed construction
+// lines disappear behind the next layer of card.
+function edgeInk([a,b,width]){
+  const dx=b[0]-a[0],dy=b[1]-a[1],dz=b[2]-a[2],len=hypot(dx,dy);
+  if(len<.1)return;
+  const steep=abs(dy)>abs(dx),steps=steep?dy:dx;
+  const radius=max(.35,width/2),span=(radius+.55)*len/abs(steps);
+  const first=steep?a[1]:a[0],last=first+steps;
+  for(let j=max(0,ceil(min(first,last)));j<=min((steep?H:W)-1,max(first,last));j++){
+    const t=(j-first)/steps,pos=steep?a[0]+dx*t:a[1]+dy*t,z=a[2]+dz*t;
+    for(let i=max(0,ceil(pos-span));i<=min((steep?W:H)-1,pos+span);i++){
+      const p=steep?j*W+i:i*W+j;
+      if(depth[p]>z+1.55/scale)continue;
+      const alpha=min(1,radius+.5-abs(i-pos)*abs(steps)/len);
+      if(alpha<=0)continue;
+      const pixels=frame.data;
+      for(let c=p*4;c<p*4+3;c++)pixels[c]+=(255-pixels[c])*alpha;
+    }
+  }
+}
+function shade(){
+  const pixels=frame.data,near=max(1,Math.round(6*scale)),far=near*4;
+  for(let y=0,p=0;y<H;y++){
+    const up=(oy-y)/scale;
+    for(let x=0;x<W;x++,p++){
+      const face=faces[owner[p]],zView=face?depth[p]:-up*ce/se;
+      const side=(x-ox)/scale,back=up*se-zView*ce,z=face?up*ce+zView*se:0;
+      const X=side*ca+back*sa,Y=back*ca-side*sa;
+      const sx=floor(mapX+(X-sunX*z)*mapScale),sy=floor(mapY+(Y-sunY*z)*mapScale);
+      const delta=sx>=0&&sx<mapSize&&sy>=0&&sy<mapSize?shadow[sy*mapSize+sx]-z:0;
+      const grain=tooth[(x&511)+512*(y&511)];
+      let R,G,B;
+      if(face){
+        const U=face.axis===0?Y-face.y:X-face.x,V=face.axis===2?Y-face.y:(z-face.z)/face.rise;
+        const stain=wash[(floor(U*1.04)&511)+512*(floor(V*1.04)&511)];
+        let value=delta>face.bias?face.ambient:face.lit;
+        // Short-range occlusion at the foot of a wall and under eaves.
+        let occ=0;
+        for(let j=0;j<2;j++){
+          const k=j?far:near,d=k/scale;
+          const dx=depth[p+k]-zView,dy=depth[p-k]-zView;
+          const du=depth[p+k*W]-zView,dv=depth[p-k*W]-zView;
+          if(x+k<W&&dx>1.35*d&&dx<6*d)occ++;
+          if(x>=k&&dy>1.35*d&&dy<6*d)occ++;
+          if(du>1.35*d&&du<6*d)occ++;
+          if(dv>1.35*d&&dv<6*d)occ++;
+        }
+        value*=1-.035*occ-.17*max(0,1-z/28);
+        const rgb=face.color,noise=stain*.53+grain*.54;
+        const lift=max(0,noise)*.40+noise*.13;
+        value*=.955+.085*x/W+.046*(z/1100-.4);
+        value*=1+noise*.0042;
+        R=(rgb[0]+lift)*value;
+        G=(rgb[1]+lift)*value;
+        B=(rgb[2]+lift)*value+9*max(0,1-value);
+      }else{
+        const tone=grain*.31+wash[(x&511)+512*(y&511)]*.08+12*x/W+8*y/H-6;
+        const cast=delta>0?1:0;
+        let contact=delta>0?.7*max(0,1-delta/135):0;
+        if((x>=near&&abs(depth[p-near]-zView)<32)||
+           (x+near<W&&abs(depth[p+near]-zView)<32)||
+           abs(depth[p-W*near]-zView)<32)contact+=.29;
+        R=222+tone-cast*51-contact*48;
+        G=223+tone-cast*56-contact*54;
+        B=226+tone-cast*58-contact*60;
+      }
+      pixels[p*4]=R;pixels[p*4+1]=G;pixels[p*4+2]=B;pixels[p*4+3]=255;
+    }
+  }
+  for(const line of cuts)edgeInk(line);
+  ctx.putImageData(frame,0,0);
+}
+
+// Profiles use (horizontal, height) pairs, extruded back from the cut edge.
+// Swapping the horizontal and depth axes makes an end wall.
+function point(u,d,z,side=false){return side?[d,u,z]:[u,d,z]}
+function panel(color,path,d,side=false,edge=0){
+  paper(color,path.map(([x,z])=>point(x,d,z,side)),edge);
+}
+function prism(color,path,d,end,side=false,edge=1.8,folds=false){
+  const front=path.map(([x,z])=>point(x,d,z,side));
+  const back=path.map(([x,z])=>point(x,end,z,side));
+  paper(color,front,edge);paper(color,back);
+  for(let i=0;i<path.length;i++){
+    const j=(i+1)%path.length;
+    paper(color,[front[i],front[j],back[j],back[i]]);
+    if(folds&&edge)cut([front[i],back[i]],edge);
+  }
+}
+const rect=(a,b,z,h)=>[[a,z],[b,z],[b,h],[a,h]];
+function box(color,x,y,z,w,d,h,edge=1.8){
+  prism(color,rect(x,x+w,z,z+h),y,y+d,false,edge,true);
+}
+function arc(x,z,r,start=0,end=2*PI,n=48){
+  return Array.from({length:n+1},(_,i)=>{
+    const a=start+(end-start)*i/n;
+    return [x+cos(a)*r,z+sin(a)*r];
+  });
+}
+function disk(color,x,z,r,d,side=false,edge=1.4){
+  panel(color,arc(x,z,r),d,side,edge);
+}
+function band(color,x,z,r,width,d,side=false,start=0,end=2*PI,edge=1.4){
+  const outer=arc(x,z,r,start,end),inner=arc(x,z,r-width,start,end);
+  for(let i=0;i<outer.length-1;i++)panel(color,[outer[i],outer[i+1],inner[i+1],inner[i]],d,side);
+  if(edge)cut(outer.map(([u,v])=>point(u,d,v,side)),edge);
+}
+function bar(color,x,z,a,r,s,w,d,side=false,edge=0){
+  panel(color,rect(r,s,-w/2,w/2).map(([u,v])=>[x+u*cos(a)-v*sin(a),z+u*sin(a)+v*cos(a)]),d,side,edge);
+}
+function roundDeck(color,x,y,z,r,h){
+  const path=arc(x,y,r,0,PI*2,64);
+  const top=path.map(([a,b])=>[a,b,z+h]);
+  paper(color,top,2);
+  for(let i=1;i<path.length;i++)paper(color,[top[i-1],top[i],[...path[i],z],[...path[i-1],z]]);
+  cut(path.map(([a,b])=>[a,b,z]),1.4);
+}
+function port(x,z,r,d,trim,side=false,glass=ink){
+  disk(trim,x,z,r,d-1,side,1.6);
+  disk(core,x,z,r*.80,d-2,side,0);
+  disk(ink,x+1,z+1,r*.76,d-3,side,0);
+  disk(glass,x-1,z-2,r*.63,d-4,side,0);
+}
+function slit(x,z,w,h,d,trim,side=false,pane=inside){
+  const b=min(w*.15,h*.12,10);
+  panel(trim,rect(x-w/2,x+w/2,z,z+h),d-1,side,1.2);
+  panel(ink,rect(x-w/2+b,x+w/2-b,z+b,z+h-b),d-2,side);
+  panel(pane,rect(x-w/2+b,x+w/2-b*1.65,z+b,z+h-b*2.2),d-3,side);
+  if(h>w)panel(trim,rect(x-w/2,x+w/2,z+h*.65,z+h*.65+b*.72),d-4,side);
+}
+function vault(color,x,z,r,y,end,side=false){
+  const path=arc(x,z,r,0,PI);
+  prism(color,path,y,end,side,2.6);
+  cut(path.map(([u,v])=>point(u,end,v,side)),1.7);
+  for(const u of [x-r,x+r])cut([point(u,y,z,side),point(u,end,z,side)],2);
+}
+// Leave the arch empty. The inner curve and jambs catch light from the side.
+function arcade(color,x,y,z,w,d,h,count,trim,side=false){
+  const bay=w/count,r=bay*.383,spring=z+h-r-32;
+  for(let i=0;i<count;i++){
+    const X=x+bay*(i+.5);
+    for(const sign of [-1,1]){
+      const a=X+sign*r,b=X+sign*bay/2;
+      prism(color,rect(a,b,z,z+h),y,y+d,side,0);
+      cut([point(a,y,z,side),point(a,y,spring,side)],2);
+    }
+    const p=arc(X,spring,r,0,PI,32);
+    for(let j=1;j<p.length;j++){
+      const [a,u]=p[j-1],[b,v]=p[j];
+      prism(color,[[a,u],[b,v],[b,z+h],[a,z+h]],y,y+d,side,0);
+    }
+    band(trim,X,spring,r+10,10,y-1,side,0,PI,1.6);
+    cut(p.map(([a,b])=>point(a,y-1,b,side)),2);
+  }
+  for(const a of [x,x+w])cut([point(a,y,z,side),point(a,y,z+h,side)],2);
+}
+function stairs(color,x,y,z,w,n,run,height){
+  for(let i=0;i<n;i++)box(color,x,y+i*run,z,w,run,height*(i+1),1.6);
+}
+function hingeRoof(color,x,z,r,h,y,end,open,side=false){
+  const width=r+h*(1-open)*.44;
+  for(const s of [-1,1]){
+    const path=[[x+s*width,z],[x,z+h*open],[x,z+h*open+7],[x+s*width,z+7]];
+    prism(color,path,y,end,side,2.4,true);
+  }
+}
+function pyramid(color,x,y,z,r,h){
+  const base=[[x-r,y-r,z],[x+r,y-r,z],[x+r,y+r,z],[x-r,y+r,z]];
+  for(let j=0;j<4;j++)paper(color,[base[j],base[(j+1)%4],[x,y,z+h]],1.8);
+}
+function wind(t,delay){
+  return ease((t+.84-delay)/.94)*(1-ease((t-3.48+delay*.52)/.84));
+}
+
+function observatory(t,[blue,red,gold]){
+  const walls=.1+.9*wind(t,.06),cap=.05+.95*wind(t,.45),crown=wind(t,.84);
+  const floorZ=108,level=425,eave=743;
+  box(blue,-325,-251,0,650,524,floorZ*.69);
+  box(gold,-335,-261,floorZ*.69,670,544,floorZ*.31);
+  stairs(gold,-194,-396,0,388,6,23,floorZ/6);
+  rise=walls;
+  shift[2]=floorZ*(1-rise);
+  box(blue,-257,-212,floorZ,514,451,level-floorZ-20);
+  // Set the porch back from the cornice to expose the two deep arch reveals.
+  for(const x of [-125,125]){
+    prism(red,[[x+72,floorZ],...arc(x,floorZ+139,72,0,PI),[x-72,floorZ]],-215,-210,false,1.6);
+    port(x,floorZ+143,38,-217,gold,false,inside);
+  }
+  arcade(blue,-257,-274,floorZ,514,57,level-floorZ-20,2,gold);
+  for(const x of [-300,257]){
+    box(red,x,-180,floorZ,43,365,(level-floorZ)*.78);
+    box(gold,x-6,-187,floorZ+(level-floorZ)*.78,55,380,14);
+  }
+  for(const y of [-108,0,108])port(y,floorZ+132,31,-301,gold,true);
+  box(gold,-281,-282,level-21,562,539,21);
+  rise=cap;
+  shift[2]=floorZ+317*walls-level*rise;
+  box(blue,-244,-181,level,488,405,eave-level);
+  for(let i=0;i<5;i++){
+    const y=-127+i*79;
+    slit(y,level+58,46,185,-245,gold,true,inside);
+    prism(blue,[[y-29,level+1],[y-29,eave-18],[y-49,level+1]],-264,-243,true,1.5,true);
+  }
+  // A folded sawtooth frieze below the radial fanlight.
+  for(let i=0;i<9;i++){
+    const x=-216+i*48;
+    const z=level+56;
+    panel(ink,[[x,z],[x+39,z],[x+39,z+76]],-183,false,1.4);
+    prism(gold,[[x,z],[x+39,z+76],[x+39,z+76+9],[x,z+9]],-197,-181,false,1.2,true);
+  }
+  const r=251;
+  vault(red,0,eave,r,-191,233);
+  for(const y of [-195,4,218])vault(gold,0,eave,r+6,y,y+16);
+  const z=eave-128;
+  prism(blue,[[r,z],...arc(0,eave,r,0,PI),[-r,z]],-204,-196,false,2.6);
+  const radius=r*.82;
+  prism(ink,[[radius,z+16],...arc(0,eave,radius,0,PI),[-radius,z+16]],-206,-203,false,1);
+  const inner=radius-10;
+  panel(inside,[[inner,z+26],...arc(0,eave,inner,0,PI),[-inner,z+26]],-207);
+  band(gold,0,eave,radius+6,19,-210,false,0,PI,1.6);
+  for(let i=0;i<9;i++){
+    const angle=PI/2+(i-4)*PI/8*ease((t+.16-i*.04)/.88);
+    bar(gold,0,eave,angle,0,radius-6,10,-212,false,1.1);
+    if(i%2===0){
+      const x=cos(angle)*radius*.97;
+      panel(gold,rect(x-7,x+7,z+16,eave),-212);
+    }
+  }
+  for(const v of [eave,z+18])panel(gold,rect(-radius-4,radius+4,v-7,v+7),-214,false,1);
+  band(gold,0,eave,radius*.59,11,-215,false,0,PI,1.2);
+  disk(red,0,eave,53,-218,false,2);
+  disk(gold,0,eave,33,-220,false,1.6);
+  if(crown>.01){
+    const peak=eave+r,Z=peak+138*crown,a=t*1.4-.9;
+    roundDeck(blue,0,46,peak-12,49,30);
+    box(gold,-6,40,peak,12,12,138*crown);
+    band(gold,0,Z,102*crown,12*crown,38,false,0,2*PI,2);
+    bar(blue,0,Z,a,-130*crown,130*crown,10,36,false,1.6);
+    disk(red,0,Z,32*crown,31,false,2);
+    disk(gold,112*crown*cos(a),Z+112*crown*sin(a),16*crown,32);
+  }
+}
+
+function clockFace(x,z,r,d,t,trim,side=false){
+  disk(ink,x,z,r,d,side,2);
+  disk(trim,x,z,r*.92,d-2,side,1);
+  disk(core,x,z,r*.78,d-4,side,1.3);
+  for(let i=0;i<12;i++)bar(ink,x,z,i*PI/6,r*.64,r*.75,r*.038,d-6,side);
+  bar(ink,x,z,2.6-t*.3,-r*.12,r*.54,r*.084,d-7,side);
+  bar(ink,x,z,PI/2-t*1.8,-r*.17,r*.69,r*.054,d-8,side);
+  disk(trim,x,z,r*.10,d-9,side,0);
+}
+function belfry(t,[steel,yellow,red]){
+  const stand=.21+.79*wind(t,.14),roof=wind(t,.54),dormer=wind(t,.83);
+  const floorZ=95,eave=floorZ+442,peak=eave+632*roof;
+  box(steel,-304,-217,0,608,434,floorZ-19);
+  box(red,-313,-224,floorZ-20,626,448,20);
+  rise=stand;shift[2]=floorZ*(1-stand);
+  box(steel,-248,-173,floorZ,496,346,eave-floorZ);
+  for(const x of [-178,173]){
+    slit(x,floorZ+99,58,210,-174,ink,false,inside);
+    for(const i of [-1,1]){
+      const a=x+56*i,high=x<0?floorZ+307:eave-43;
+      prism(yellow,[[-324,floorZ],[-171,floorZ],[-171,high],[-198,high]],a-13,a+13,true,2,true);
+    }
+  }
+  for(let i=-1;i<=1;i++)slit(i*89,floorZ+53,55,202,-249,ink,true);
+  const ledge=floorZ+312;
+  roundDeck(red,-198,-161,ledge,189,35);
+  roundDeck(yellow,-198,-161,ledge+35,196,10);
+  for(const [x,y] of arc(-198,-161,149,PI,PI*1.5,3)){
+    box(steel,x-12,y-12,-floorZ*(1-stand)/stand,24,24,ledge+floorZ*(1-stand)/stand);
+  }
+  box(steel,-70,-246,floorZ,140,74,ledge-floorZ);
+  slit(0,floorZ,89,211,-248,red,false,ink);
+  rise=1;shift[2]=0;
+  stairs(steel,-81,-349,0,162,5,21,floorZ/5);
+  shift[2]=442*(stand-1);
+  if(roof<.01)return;
+  // Narrow cross vault intersects the long east-west fold.
+  prism(steel,[[-177,eave],[177,eave],[0,peak]],-248,248,true,2);
+  hingeRoof(yellow,0,eave-18,190,650,-269,265,roof,true);
+  port(0,eave+263*roof,62*roof,-250,ink,true,red);
+  for(const y of [-39,39])slit(y,eave+38*roof,38,122*roof,-250,ink,true,red);
+  if(dormer<.01)return;
+  const z=eave-44,tip=z+748*dormer;
+  prism(steel,[[-111,z],[111,z],[0,tip]],-249,5,false,2);
+  box(steel,-111,-249,ledge+45,222,105,z-ledge-45);
+  hingeRoof(yellow,0,z-6,119,754,-257,8,dormer);
+  clockFace(0,z+200*dormer,73*dormer,-252,t,red);
+  port(0,z+397*dormer,30*dormer,-253,ink,false,red);
+  box(red,-118,-259,z-14,236,88,21);
+  box(steel,-4,-155,tip,8,8,116*dormer,1);
+  panel(red,[[0,tip+117*dormer],[93,tip+85*dormer],[0,tip+60*dormer]],-160,false,1.8);
+}
+
+function town(t,colors){
+  const origin=shift;
+  // Stagger the nine plots diagonally. Three pedestrian galleries join the rows.
+  const plots=[
+    [-246,533,420],[77,499,868],[399,474,600],
+    [-365,0,495],[0,0,629],[365,0,395],
+    [-395,-476,295],[-66,-494,278],[252,-523,265]
+  ];
+  const lift=.13+.87*wind(t,.17);
+  box([229,230,233],-570,-728,-28,1140,1456,28,1.7);
+  for(const y of [-46,445,-550]){
+    rise=lift;
+    arcade(colors[1],-272,y,0,539,61,159,3,colors[2]);
+    box(colors[0],-277,y-4,159,554,69,14);
+  }
+  // Elevated passages link the clock square to both of the low outer courts.
+  for(const x of [-395,298]){
+    arcade(colors[2],-383,x,0,310,65,244,2,colors[1],true);
+    box(colors[0],x-6,-388,244,77,320,18);
+  }
+  plots.forEach(([x,y,h],i)=>{
+    const wave=t-i*.115;
+    rise=.18+.82*wind(t,.12+i*.075)*(.98+.055*cos(wave*4.6));
+    shift=[origin[0]+x*unit,origin[1]+y*unit,0];
+    const k=(i+Number(wave>1.18)+Number(wave>2.58))%3;
+    const A=colors[k],B=colors[(k+1)%3],C=colors[(k+2)%3];
+    box(A,-155,-156,0,310,312,23);
+    if(i===0||i===7){
+      box(A,-132,-118,23,264,236,h-23);
+      for(let j=-1;j<=1;j++){
+        slit(j*72,h-139,48,97,-119,B);
+        slit(j*66,h-177,44,101,-133,B,true);
+      }
+      for(let j=0;j<3;j++){
+        const x=-138+j*92;
+        prism(B,[[x,h],[x+92,h],[x+92,h+74]],-130,132,false,2.4,true);
+      }
+      for(let j=0;j<2;j++){
+        const z=h+220-j*76;
+        box(C,-103+j*106,52,h,48,52,z-h);
+        box(B,-111+j*106,44,z,64,68,20);
+        box(ink,-103+j*106,52,z+1,48,52,20);
+      }
+    }else if(i===1||i===3){
+      box(A,-110,-110,23,220,220,h-23);
+      for(const side of [true,false]){
+        for(let j=-1;j<=1;j++)slit(j*54,h-241,34,144,-111,C,side,ink);
+        port(0,h-58,31,-111,B,side);
+      }
+      box(B,-131,-131,h,262,262,20);
+      pyramid(C,0,0,h+20,141,i===1?328:185);
+      for(let j=-1;j<=1;j++){
+        prism(A,[[-157,23],[-106,23],[-106,h*.58]],j*78-9,j*78+9,true,1.9,true);
+      }
+    }else if(i===2||i===6){
+      arcade(A,-141,-142,23,282,110,h*.6,3,B);
+      box(A,-141,-33,23,282,156,h*.6);
+      box(C,-148,-148,h*.6+23,296,277,27);
+      const z=h*.6+50;
+      box(B,-91,-101,z,182,194,h-z);
+      vault(A,0,h,96,-109,99);
+      port(0,h,47,-112,C);
+      for(const y of [-50,44])slit(y,z+12,39,h-z-20,-92,C,true,ink);
+    }else if(i===4){
+      box(A,-114,-114,23,228,228,h-23);
+      for(const side of [true,false]){
+        clockFace(0,h-108,75,-115,t,C,side);
+        for(const x of [-55,55])slit(x,h-362,48,122,-115,B,side);
+      }
+      box(C,-129,-129,h,258,258,23);
+      roundDeck(B,0,0,h+23,92,113);
+      pyramid(A,0,0,h+136,101,148);
+    }else if(i===5){
+      for(let j=0;j<3;j++){
+        const a=142-j*33;
+        box([A,C,B][j],-a,-a,23+j*128,2*a,2*a,128);
+        for(const side of [true,false])for(const x of [-a*.54,0,a*.54])slit(x,j*128+49,26,73,-a-1,ink,side);
+      }
+      roundDeck(A,0,0,407,69,32);
+      roundDeck(C,0,0,439,36,125);
+    }else{
+      box(B,-142,-130,23,284,260,h-23);
+      prism(B,[[-142,h],[142,h],[0,h+211]],-130,130);
+      hingeRoof(C,0,h-7,156,218,-151,144,1);
+      port(0,h+58,39,-131,A);
+      slit(0,23,84,155,-131,A);
+      for(const y of [-82,0,82])slit(y,78,47,108,-143,A,true);
+    }
+  });
+  shift=[0,0,0];rise=1;
+}
+
+function render(now){
+  if(!ready)return;
+  time=now;
+  const shot=floor(now%12/4),t=now%4,next=(shot+1)%3;
+  const slide=ease((t-3.15)/.85);
+  const mix=values=>values[shot]*(1-slide)+values[next]*slide;
+  const yaw=mix([.54,.69,.38])+.13*mx+.065*sin(t*PI/2-2.3);
+  const pitch=mix([.366,.32,.71])+.09*my+.024*cos(t*PI/2);
+  ca=cos(yaw);sa=sin(yaw);ce=cos(pitch);se=sin(pitch);
+  sunX=.67+.18*mx+.085*cos(t*PI/2);sunY=-.78-.21*my;
+  scale=min(W/1040,H/1570);
+  ox=W/2;oy=H/2+scale*mix([509,524,224]);
+  mapScale=mix([.89,.89,.81]);
+  mapX=mix([1164,1164,1010]);mapY=mix([384,384,490]);
+  depth.fill(-1e5);owner.fill(0);shadow.fill(0);
+  faces=[null];cuts=[];
+  // Carry two adjacent models through a shared light field during a pan.
+  const stride=W/scale/2+880;
+  function place(index,local,x){
+    unit=index===2?.75:1;
+    shift=[ca*x,-sa*x,0];rise=1;
+    [observatory,belfry,town][index](local,palettes[(index+palette)%3]);
+  }
+  place(shot,t,-slide*stride);
+  if(slide>0)place(next,t-4,(1-slide)*stride);
+  shade();
+}
+const target=parseFloat(new URLSearchParams(location.search).get('t'));
+const seeking=Number.isFinite(target)&&target>=0;
+const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
+time=seeking?target:reduced?1.5:0;
+let ready=false,rafStarted=false;
+function resize(){
+  const cssW=canvas.clientWidth||innerWidth,cssH=canvas.clientHeight||innerHeight;
+  if(!(cssW>0&&cssH>0)){ready=false;return}
+  const ratio=min(devicePixelRatio||1,2,(seeking||reduced?2200:1320)/max(cssW,cssH));
+  const w=Math.round(cssW*ratio),h=Math.round(cssH*ratio);
+  if(!(w>0&&h>0)){ready=false;return}
+  if(ready&&canvas.width===w&&canvas.height===h)return;
+  W=canvas.width=w;H=canvas.height=h;
+  frame=ctx.createImageData(W,H);depth=new Float32Array(W*H);owner=new Uint16Array(W*H);
+  ready=true;render(time);
+  if(!seeking&&!reduced&&!rafStarted){
+    rafStarted=true;
+    const start=performance.now();
+    function tick(){render((performance.now()-start)/1000);requestAnimationFrame(tick)}
+    requestAnimationFrame(tick);
+  }
+}
+function change(){palette=(palette+1)%3;render(time)}
+canvas.addEventListener('pointermove',e=>{
+  if(!ready)return;
+  mx=e.clientX/innerWidth*2-1;my=1-e.clientY/innerHeight*2;
+  if(seeking||reduced)render(time);
+});
+canvas.addEventListener('click',change);
+addEventListener('keydown',e=>{
+  if(e.code==='Space'){e.preventDefault();if(!e.repeat)change()}
+});
+addEventListener('resize',resize);
+if(typeof ResizeObserver==='function')new ResizeObserver(resize).observe(canvas);
+resize();
+</script>
+</body>
+</html>

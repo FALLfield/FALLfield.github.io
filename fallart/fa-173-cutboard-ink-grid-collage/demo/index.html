@@ -1,0 +1,389 @@
+<!doctype html>
+<html lang="zh-CN" data-reduced-motion-t="1.5">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>剪纸印墨 · 硬切网格与版画拼贴</title>
+<style>
+html,body,canvas{display:block;width:100%;height:100%;margin:0;overflow:hidden}
+canvas{touch-action:none;background:#edbc07}
+</style>
+<script src="seek.js"></script>
+<script src="motion.js"></script>
+</head>
+<body>
+<canvas width="1080" height="1920" aria-label="错拍色浪、黑拱与交叠的印墨长条。移动指针错开卡纸，点击或按空格换色。"></canvas>
+<script>
+'use strict';
+const canvas=document.querySelector('canvas'),ctx=canvas.getContext('2d',{alpha:false});
+const {sin,cos,PI,floor,abs,min,max}=Math;
+const inks=[
+  ['#151216','#ed5525','#f4c909','#274ccc','#fff4bf','#ff8412','#89a6ff'],
+  ['#131225','#df3026','#ffd69c','#303675','#fff6db','#ff6742','#998fcf'],
+  ['#141717','#008658','#dc922c','#194b42','#fff0cd','#bc5730','#82c29b']
+];
+let palette=0,K,R,Y,B,W,O,L,mouseX=0,mouseY=0,time=0;
+function random(seed){
+  return ()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);
+}
+function layer(w,h){
+  const sheet=document.createElement('canvas');
+  sheet.width=2*w;sheet.height=2*h;
+  const g=sheet.getContext('2d');
+  g.scale(2,2);
+  return g;
+}
+function path(points){
+  const p=new Path2D();
+  p.moveTo(points[0],points[1]);
+  for(let i=2;i<points.length;i+=2)p.lineTo(points[i],points[i+1]);
+  p.closePath();
+  return p;
+}
+function cut(g,color,points){
+  // Long cuts carry small bites along the edge. Keep short brush marks intact.
+  g.fillStyle=color;
+  if(points.length<=6){g.fill(path(points));return}
+  const edge=[],rand=random(points.length*109);
+  for(let i=0;i<points.length;i+=2){
+    const j=(i+2)%points.length,x=points[i],y=points[i+1];
+    const dx=points[j]-x,dy=points[j+1]-y,n=floor(Math.hypot(dx,dy)/2.5);
+    edge.push(x,y);
+    for(let k=1;k<n;k++){
+      const r=(rand()-.5)*.23+(rand()-.5)**3*1.6;
+      edge.push(x+(dx*k-dy*r)/n,y+(dy*k+dx*r)/n);
+    }
+  }
+  g.fill(path(edge));
+}
+function spot(g,color,x,y,rx,ry=rx,seed=17){
+  const pts=[],rand=random(seed);
+  for(let i=0;i<23;i++){
+    const a=(i+rand()*.32)*2*PI/23,r=.963+rand()*.065;
+    pts.push(x+cos(a)*rx*r,y+sin(a)*ry*r);
+  }
+  cut(g,color,pts);
+}
+function field(color){ctx.fillStyle=color;ctx.fillRect(0,0,540,960)}
+function ease(x){x=min(1,max(0,x));return x*x*(3-2*x)}
+// Short attacks followed by rests. Sample positions directly even on a seek.
+function beat(t,delay=0){
+  const n=(t-delay)*2,k=floor(n);
+  return sin(k*2.34)+(sin((k+1)*2.34)-sin(k*2.34))*ease((n-k-.65)/.35);
+}
+
+// Overlaid paper stock, with occasional gaps in the ink where fibres caught the roller.
+function paper(){
+  const g=layer(540,960),w=g.canvas.width,h=g.canvas.height,rand=random(8840);
+  const image=g.createImageData(w,h),p=image.data,cloud=new Float32Array(w*h);
+  for(const [step,gain] of [[96,14],[29,10],[7,12],[2,19]]){
+    const nx=Math.ceil(w/step)+1,ny=Math.ceil(h/step)+1;
+    const noise=Float32Array.from({length:nx*ny},()=>rand()-.5);
+    for(let y=0,i=0;y<h;y++){
+      const row=floor(y/step)*nx,v=y%step/step;
+      for(let x=0;x<w;x++,i++){
+        const j=row+floor(x/step),u=x%step/step;
+        cloud[i]+=gain*((1-v)*(noise[j]*(1-u)+noise[j+1]*u)+v*(noise[j+nx]*(1-u)+noise[j+nx+1]*u));
+      }
+    }
+  }
+  for(let i=0;i<cloud.length;i++){
+    const stain=cloud[i]+(rand()+rand()-1)*29;
+    p[i*4]=stain>0?255:37;p[i*4+1]=stain>0?241:17;p[i*4+2]=stain>0?191:12;
+    p[i*4+3]=abs(stain)*(stain>0?1.16:1.42);
+  }
+  g.putImageData(image,0,0);
+  for(let i=0;i<13500;i++){
+    const x=rand()*540,y=rand()*960,length=rand()**4*4+.35,a=rand()*PI;
+    const dx=cos(a)*length,dy=sin(a)*length;
+    g.globalAlpha=.08+.6*rand()**4;
+    g.strokeStyle=rand()<.53?'#1e120a':'#fff4cc';
+    g.lineWidth=.22+rand()**2*.6;
+    g.beginPath();g.moveTo(x,y);g.lineTo(x+dx*.53+.22,y+dy*.5);g.lineTo(x+dx,y+dy);g.stroke();
+  }
+  return g.canvas;
+}
+const stock=paper();
+
+// Cut back each corner twice, keeping the small flats between successive scissor cuts.
+function scallop(g,ink,pts){
+  for(let pass=0;pass<2;pass++){
+    const next=[];
+    for(let i=0;i<pts.length;i+=2){
+      const j=(i+2)%pts.length;
+      for(const t of [.21,.79])next.push(pts[i]*(1-t)+pts[j]*t,pts[i+1]*(1-t)+pts[j+1]*t);
+    }
+    pts=next;
+  }
+  cut(g,ink,pts);
+}
+function stencil(){
+  const g=layer(740,1160);
+  g.fillStyle=Y;g.fillRect(0,0,740,1160);g.translate(100,100);
+  // Two impressions share a diagonal. The lower one is turned end for end.
+  for(let i=0;i<2;i++){
+    g.save();
+    if(i){g.translate(499,960);g.rotate(PI-.13)}
+    const shape=(ink,...pts)=>scallop(g,ink,pts);
+    shape(R,-180,105,45,89,77,62,86,7,101,-62,302,-150,317,50,253,105,
+      193,119,165,170,85,172,53,152,-20,196,-176,204);
+    shape(K,172,-128,376,-168,393,62,329,102,236,96,265,176,130,216,111,176,
+      186,151,155,102,199,80,274,64,271,5,209,42);
+    shape(B,365,-105,488,-150,467,26,416,53,406,113,284,185,196,212,219,151,
+      182,116,283,79,322,25,315,-14);
+    shape(Y,408,-98,511,-110,521,-10,459,12,391,11,362,39,356,95,321,109,297,79,348,32,374,-16);
+    shape(W,258,185,308,131,379,106,404,48,471,42,520,72,691,13,717,98,
+      537,145,472,124,456,170,397,205,359,164,318,176,280,215);
+    shape(K,-155,390,-9,286,118,257,205,182,288,163,350,188,308,246,361,262,
+      305,309,209,302,158,346,91,327,-53,408);
+    shape(R,-175,260,-30,190,54,207,76,243,157,229,198,184,267,192,256,233,167,261,
+      113,287,58,280,77,339,22,363,-20,294,-168,332);
+    shape(B,59,401,132,294,198,263,286,245,339,184,421,194,445,233,363,227,342,267,
+      280,317,212,300,188,352,130,397);
+    shape(Y,128,321,175,284,207,282,213,319,170,332,151,379,76,396);
+    shape(W,-140,523,35,377,112,346,118,410,166,364,245,325,268,360,228,403,
+      150,434,84,487,120,537,69,557,15,489,-124,608);
+    shape(R,246,411,319,323,368,301,416,328,420,263,495,217,504,164,566,138,
+      698,157,715,344,598,296,534,314,502,394,400,404,336,373);
+    shape(K,102,539,156,455,226,427,282,380,304,323,352,302,379,321,
+      341,371,349,430,260,447,230,506,185,526);
+    shape(B,241,517,226,473,263,409,364,394,394,340,461,314,519,251,567,257,534,341,
+      445,378,438,442,369,457,310,434);
+    shape(W,335,477,387,405,458,395,486,343,561,312,718,395,643,530,
+      593,482,511,427,481,514,436,535,429,453);
+    shape(Y,489,304,482,262,511,207,516,169,543,162,569,212,535,254);
+    if(i){
+      shape(W,4,298,138,238,144,198,122,147,131,134,171,148,175,184,
+        234,154,215,222,154,246,124,286,99,266,64,307);
+      shape(R,289,86,347,119,352,170,316,185,279,146,225,148,247,113,306,141);
+      shape(K,239,297,265,283,292,304,284,337,247,343,261,317);
+    }else{
+      shape(R,39,135,94,119,118,127,145,161,125,181,89,142);
+      shape(Y,115,111,135,114,154,136,216,124,237,143,178,168,148,173);
+      shape(K,183,114,202,108,220,113,214,134,198,142,189,131);
+    }
+    shape(Y,85,88,93,52,122,47,153,94,134,121,115,93);
+    g.restore();
+  }
+  scallop(g,Y,[168,502,183,462,216,457,244,496,263,490,254,454,285,438,292,470,324,483,
+    352,514,298,511,262,542,242,540,232,511,203,490]);
+  return g.canvas;
+}
+
+const cols=[0,129,267,408,540],rows=[0,153,317,476,638,801,960];
+function ruling(){
+  const g=layer(540,960),rand=random(159);
+  function stroke(x,y,len,vertical){
+    const lhs=[],rhs=[],slope=(rand()-.5)*5;
+    for(let u=-8;u<len+12;u+=4+rand()*10){
+      const shift=slope*(u/len-.5)+.57*sin(u*.048)+rand()*1.5-.75;
+      const r=1.65+rand()*1.25;
+      lhs.push(u,shift-r);rhs.unshift(u,shift+r);
+    }
+    g.save();g.translate(x,y);
+    if(vertical)g.rotate(PI/2);
+    cut(g,K,lhs.concat(rhs));g.restore();
+  }
+  for(const x of cols)stroke(x===0?1:x===540?539:x,0,960,true);
+  for(const y of rows)stroke(0,y===0?1:y===960?959:y,540,false);
+  return g.canvas;
+}
+let plate,gridLines;
+function grid(t){
+  field(Y);
+  for(let j=0;j<6;j++)for(let i=0;i<4;i++){
+    const left=cols[i],top=rows[j],w=cols[i+1]-left,h=rows[j+1]-top;
+    const n=i+j*4,sgn=n%3===0?-1:1,delay=(i+2*j)%5*.088;
+    const shift=beat(t,delay)-beat(1.5,delay);
+    const dx=shift*22+sin(n*2.6)*10+mouseX*sgn*22;
+    const dy=shift*11+cos(n*1.8)*8+mouseY*18*cos(n);
+    const a=.024*sin(n*3.1+t*2)+mouseX*.11*cos(n*.94)+mouseY*.09*sin(n);
+    ctx.save();ctx.beginPath();ctx.rect(left,top,w,h);ctx.clip();
+    ctx.translate(left+w/2+dx,top+h/2+dy);ctx.rotate(a);
+    ctx.drawImage(plate,-100-left-w/2,-100-top-h/2,740,1160);
+    ctx.restore();
+  }
+  ctx.drawImage(gridLines,0,0,540,960);
+}
+
+// Longitudinal dry brush marks are baked into the cylinder and travel with it.
+function stripes(){
+  const g=layer(320,296),rand=random(5294);
+  g.fillStyle=B;g.fillRect(0,0,320,296);
+  for(let i=-1;i<8;i++){
+    const x=i*46+11;
+    cut(g,K,[x,-5,x+14,-5,x+12,301,x-3,301]);
+    cut(g,L,[x+13,-6,x+30,-5,x+23,301,x+11,302]);
+    g.globalAlpha=.4;
+    cut(g,B,[x+20,-5,x+33,-4,x+34,301,x+16,301]);
+    g.globalAlpha=1;
+    for(let j=0;j<430;j++){
+      const u=x+rand()*45,y=rand()*360-80;
+      g.globalAlpha=.09+rand()**2*.57;
+      const ink=rand()>.53?B:u<x+17?K:L;
+      cut(g,ink,[u,y,u+.17+rand()*.9,y,u-.9,y+rand()*135]);
+    }
+    g.globalAlpha=1;
+  }
+  return g.canvas;
+}
+let brush;
+function arch(t){
+  field(R);
+  const swing=beat(t,.08)-beat(6,.08),lift=beat(t,.31)-beat(6,.31);
+  ctx.save();ctx.translate(mouseX*11,mouseY*14);
+  spot(ctx,Y,378+swing*14,167,97,96,39);
+  ctx.translate(218,458);ctx.rotate(-.024*swing+mouseX*.043);ctx.translate(-218,-458);
+  cut(ctx,K,[-33,628,49,487,134,311,184,252,280,192,364,177,418,198,475,259,508,350,
+    531,530,467,557,403,566,384,424,354,375,298,379,272,406,236,502,236,585,
+    245,675,281,792,179,847,59,865,38,804,9,741]);
+  cut(ctx,K,[384,422,415,360,493,396,571,561,526,640,501,643,425,608,408,569]);
+  cut(ctx,W,[260,478,318,411,350,424,363,458,296,519,256,509]);
+  ctx.restore();
+
+  ctx.save();ctx.translate(214+mouseX*31+lift*15,219+mouseY*21+swing*20);
+  ctx.rotate(-.29+lift*.067+mouseY*.09);
+  cut(ctx,W,[-187,-29,-121,-79,13,-73,101,-81,161,-52,175,-7,122,45,42,43,-118,69,-175,38]);
+  ctx.restore();
+  // A long ivory cut and its displaced echo on the return of the arch.
+  ctx.save();ctx.translate(-mouseX*24+lift*10,mouseY*26);
+  cut(ctx,W,[25,592,47,557,243,454,225,498,99,573,38,618]);
+  cut(ctx,R,[43,649,66,615,176,552,165,578,71,641]);
+  ctx.restore();
+
+  ctx.save();
+  ctx.translate(329+mouseX*32-swing*20,690+lift*25-mouseY*23);
+  ctx.rotate(.122+mouseX*.125+swing*.053);
+  ctx.save();
+  ctx.clip(path([-137,-117,136,-117,149,108,119,126,36,141,-60,139,-121,126,-151,110]));
+  ctx.drawImage(brush,-160,-148,320,296);ctx.restore();
+  spot(ctx,W,0,-116,137,33,51);
+  ctx.restore();
+  spot(ctx,Y,95+mouseX*25,761-lift*20,46,45,71);
+}
+
+// Threshold a tilted, multi-scale ink field. Broken islands share the roller's angle.
+function sponge(){
+  const g=layer(600,236),w=g.canvas.width,h=g.canvas.height,rand=random(308);
+  const rgba=[Y,O,R].map(hex=>[1,3,5].map(i=>parseInt(hex.slice(i,i+2),16)));
+  const im=g.createImageData(w,h),pixels=im.data,density=new Float32Array(w*h);
+  for(const [size,gain] of [[67,.72],[34,.62],[17,.32],[8,.21],[4,.13],[2,.11]]){
+    const stride=Math.ceil(w/size)+2;
+    const a=Float32Array.from({length:stride*(Math.ceil((h+w*.31)*1.65/size)+3)},()=>rand()-.5);
+    for(let y=0,i=0;y<h;y++)for(let x=0;x<w;x++,i++){
+      const u=x/size,v=(y+x*.31)*1.65/size,j=floor(u)+floor(v)*stride;
+      const f=ease(u%1),s=ease(v%1);
+      density[i]+=gain*((1-s)*(a[j]*(1-f)+a[j+1]*f)+s*(a[j+stride]*(1-f)+a[j+stride+1]*f));
+    }
+  }
+  for(let i=0;i<density.length;i++){
+    const d=density[i]+.074*(rand()-.5);
+    const color=rgba[d>.33?2:d>-.082?1:0];
+    pixels[i*4]=color[0];pixels[i*4+1]=color[1];pixels[i*4+2]=color[2];pixels[i*4+3]=255;
+  }
+  g.putImageData(im,0,0);return g.canvas;
+}
+let roller;
+function hoop(){
+  const pts=[],rand=random(984);
+  for(let i=0;i<128;i++){
+    const a=i*PI/64,r=1+.02*sin(a*5)+.027*sin(a*3+.3)+rand()*.009;
+    pts.push([270+236*r*cos(a),481+383*r*sin(a),a]);
+  }
+  const rim=[];
+  for(const [x,y] of pts)rim.push(x,y);
+  rim.push(...pts[0].slice(0,2));
+  for(let i=pts.length;i>=0;i--){
+    const [x,y,a]=pts[i%128],b=7+sin(a*4)*2+rand()*3;
+    rim.push(x-b*cos(a),y-b*sin(a));
+  }
+  cut(ctx,B,rim);
+}
+function beam(x,y,angle,lower){
+  ctx.save();ctx.translate(x,y);ctx.rotate(angle);
+  const rand=random(lower?41:78),edges=[];
+  for(let i=0;i<=128;i++)edges.push(i*4-256,-53+rand()*2.9+i*.025);
+  for(let i=128;i>=0;i--)edges.push(i*4-252,53-rand()*3-i*.013);
+  ctx.clip(path(edges));
+  ctx.drawImage(roller,-300,lower?-168:-58,600,236);
+  ctx.restore();
+}
+function crossing(t){
+  field(K);
+  const swing=beat(t,.21)-beat(10,.21),lift=beat(t)-beat(10);
+  ctx.save();ctx.translate(270+mouseX*8,480+mouseY*18);
+  ctx.rotate(-.078+.034*swing+mouseX*.068);ctx.translate(-270,-480);
+  hoop();ctx.restore();
+  const tilt=-.122+swing*.038+mouseY*.08;
+  beam(269+mouseX*28+lift*18,408+mouseY*16,tilt,false);
+  ctx.save();ctx.translate(270+mouseX*24,480+mouseY*20+swing*18);
+  ctx.rotate(.076+mouseX*.057+lift*.035);ctx.translate(-270,-480);
+  cut(ctx,W,[39,732,86,728,87,662,150,660,146,562,194,561,188,412,
+    239,412,232,298,293,295,289,218,339,211,338,145,423,140,
+    433,286,402,284,410,364,379,366,386,477,337,480,343,605,
+    281,609,285,695,215,699,217,758,146,760,144,815,42,819]);
+  ctx.restore();
+  beam(270-mouseX*31-lift*17,541-mouseY*19,tilt+.017,true);
+  const dots=[[146,242,49,R],[174,326,23,Y],[208,185,17,W],
+    [390,706,62,B],[341,790,24,R],[304,839,11,Y]];
+  dots.forEach(([x,y,r,color],i)=>{
+    const d=beat(t,.1*i)-beat(10,.1*i);
+    const cx=x+mouseX*13+d*6,cy=y-mouseY*13+d*10;
+    spot(ctx,color,cx,cy,r,r*.99,19*i+8);
+    if(i===3)spot(ctx,Y,cx,cy,26,27);
+  });
+}
+
+function inkPlates(){
+  [K,R,Y,B,W,O,L]=inks[palette];
+  plate=stencil();gridLines=ruling();brush=stripes();roller=sponge();
+}
+const scenes=[grid,arch,crossing];
+function draw(now){
+  time=now;
+  const t=now%12,scene=floor(t/4),phase=t%4;
+  scenes[scene](t);
+  // Reveal the incoming print one cut at a time, alternating the feed direction.
+  if(phase>3.42){
+    ctx.save();ctx.beginPath();
+    for(let i=0;i<6;i++){
+      const u=ease((phase-3.42-[0,3,2,5,1,4][i]*.05)/.32);
+      const x=i%2?540-540*u:0;
+      ctx.rect(x,rows[i],540*u,rows[i+1]-rows[i]);
+    }
+    ctx.clip();scenes[(scene+1)%3](scene===2?t-12:t);ctx.restore();
+  }
+  ctx.drawImage(stock,0,0,540,960);
+}
+function resize(){
+  const wide=innerWidth>innerHeight;
+  const ratio=min(2,devicePixelRatio||1,2400/max(innerWidth,innerHeight));
+  canvas.width=Math.round(innerWidth*ratio);canvas.height=Math.round(innerHeight*ratio);
+  if(wide){ctx.translate(0,canvas.height);ctx.rotate(-PI/2)}
+  ctx.scale((wide?canvas.height:canvas.width)/540,(wide?canvas.width:canvas.height)/960);
+  draw(time);
+}
+function nextPalette(){palette=(palette+1)%inks.length;inkPlates();draw(time)}
+window.addEventListener('resize',resize);
+window.addEventListener('pointermove',e=>{
+  const x=e.clientX/innerWidth*2-1,y=e.clientY/innerHeight*2-1;
+  mouseX=innerWidth>innerHeight?-y:x;mouseY=innerWidth>innerHeight?x:y;
+  draw(time);
+});
+canvas.addEventListener('click',nextPalette);
+window.addEventListener('keydown',e=>{
+  if(e.code==='Space'){e.preventDefault();if(!e.repeat)nextPalette()}
+});
+const sample=parseFloat(new URLSearchParams(location.search).get('t'));
+const seek=Number.isFinite(sample)&&sample>=0;
+const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
+time=seek?sample:reduced?1.5:0;
+inkPlates();resize();
+if(!seek&&!reduced){
+  const start=performance.now();
+  function tick(now){draw(max(0,now-start)/1000);requestAnimationFrame(tick)}
+  requestAnimationFrame(tick);
+}
+</script>
+</body>
+</html>
